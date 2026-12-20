@@ -1,13 +1,11 @@
 """`pluto-cli tx wfm`: the signal chain demodulated offline (no hardware)."""
-import contextlib
-import io
 import unittest
 
 import numpy as np
 from gnuradio import blocks, gr
 from scipy.signal import resample_poly
 
-from pluto_cli import app, wfm
+from pluto_cli import wfm
 from tests import wfm_demod
 
 
@@ -89,20 +87,6 @@ class WfmSignal(unittest.TestCase):
     def test_overdrive_stays_within_the_deviation(self):
         mpx, _ = run(("tone", 5000.0, 7000.0, 1.0), audio_gain_db=12)
         self.assertLess(np.max(np.abs(mpx)), 1.05 * 75_000)
-
-
-class WfmBandCheck(unittest.TestCase):
-    def test_band_edges(self):
-        self.assertIsNone(wfm.band_problem(1_299_200_000, 75_000, True))
-        self.assertIsNotNone(wfm.band_problem(100_000_000, 75_000, True))
-        self.assertIsNotNone(wfm.band_problem(430_050_000, 75_000, True))
-
-    def test_refused_before_any_device_is_opened(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = app.main(["tx", "wfm", "--freq", "100e6", "--source", "tone", "--yes"])
-        self.assertEqual(code, 1)
-        self.assertIn("amateur band", out.getvalue())
 
 
 if __name__ == "__main__":

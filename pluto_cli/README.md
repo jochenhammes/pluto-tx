@@ -361,10 +361,9 @@ pluto-cli devices ensure-loopback --tx-input
 pluto-cli tx wfm --device hackrf --freq 1299200000 --power 10 --audio-device "monitor:output.pluto-tx-input" --duration 0
 ```
 
-`--freq` has no default. The command refuses a signal (about +-130 kHz) that is not inside an amateur band;
-`--allow-out-of-band` overrides this for a dummy load or shielded setup. The band check does not know your
-licence's bandwidth limits (on 2 m and below this signal is too wide), and amateur radio does not allow
-broadcasting music.
+`--freq` has no default. The command does not check the frequency against any band: the signal is about
++-130 kHz wide, keeping it inside what your licence allows is up to you (on 2 m and below it is too wide),
+and amateur radio does not allow broadcasting music.
 
 ### File Broadcast round-trip
 

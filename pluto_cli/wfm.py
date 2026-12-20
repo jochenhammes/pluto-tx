@@ -37,11 +37,6 @@ DEVIATION_RANGE_HZ = (5_000.0, 100_000.0)
 TX_AMPLITUDE = 0.8
 
 
-def occupied_half_bandwidth_hz(deviation_hz, stereo):
-    """Carson's rule: deviation plus the highest frequency in the multiplex."""
-    return deviation_hz + (53_000.0 if stereo else 15_000.0)
-
-
 class WfmTxFlowgraph(gr.top_block):
     """source is ("tone", left_hz, right_hz, level), ("file", wav_path) or ("device", alsa_name).
     A tone frequency of 0 is silence on that channel. `device` is a TxDevice, already prepared;
@@ -213,31 +208,14 @@ def add_subparser(subparsers):
                    help=f"Peak deviation (default {DEFAULT_DEVIATION_HZ:.0f}, "
                         f"{DEVIATION_RANGE_HZ[0]:.0f}..{DEVIATION_RANGE_HZ[1]:.0f})")
     p.add_argument("--duration", type=float, default=3.0, help="Seconds to stay keyed; 0 = until Ctrl-C (default: 3)")
-    p.add_argument("--allow-out-of-band", action="store_true",
-                   help="Transmit although the signal is not inside an amateur band (dummy load or shielded setup)")
     p.add_argument("--yes", action="store_true", help='Skip the "Type YES to key up" confirmation prompt')
     p.add_argument("--json", action="store_true", help="Emit one JSON object per line instead of plain text")
     p.set_defaults(func=run_wfm)
 
 
-def band_problem(freq_hz, deviation_hz, stereo):
-    """None if the whole occupied bandwidth lies inside one amateur band."""
-    half = occupied_half_bandwidth_hz(deviation_hz, stereo)
-    low = tx_config.in_amateur_band(freq_hz - half)
-    if low is not None and low == tx_config.in_amateur_band(freq_hz + half):
-        return None
-    return (f"{freq_hz / 1e6:g} MHz +-{half / 1e3:.0f} kHz is not inside an amateur band "
-            "(--allow-out-of-band for a dummy load or shielded setup)")
-
-
 def run_wfm(args):
     emitter = runtime.Emitter(args.json)
     stereo = not args.mono
-    if not args.allow_out_of_band:
-        problem = band_problem(args.freq, args.deviation_hz, stereo)
-        if problem:
-            emitter.error(problem)
-            return 1
     if args.source == "file":
         if not args.wav_file:
             emitter.error("--source file needs --wav-file")
