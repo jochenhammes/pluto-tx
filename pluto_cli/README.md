@@ -139,6 +139,7 @@ Common flags (every mode):
 | `meshcore` | `--kind {advert,group,direct}`, `--to-key HEX64` (addressee of `direct`), `--name`, `--route {flood,direct}`, `--role {chat,repeater,room,sensor}`, `--position LAT LON`, `--text`, `--channel-name`, `--channel-key HEX32`, `--preset NAME` | One MeshCore (LoRa) frame: a signed advert of this app's own node identity (`~/.config/pluto-tx/meshcore_identity.json`) an encrypted group text (Public channel unless `--channel-key`) or an encrypted direct message to `--to-key`; carrier from the preset, `--freq`/`--duration` ignored; 10 % duty cycle enforced; on amateur-band frequencies only adverts with a name (callsign) are allowed. Requires gr-lora_sdr + cryptography |
 | `meshtastic` | `--text` (required), `--region {eu433,eu868}`, `--modem-preset NAME`, `--callsign`, `--node-id HEX`, `--channel`, `--psk`, `--hop-limit` | One Meshtastic (LoRa) broadcast frame; `--freq`/`--duration` ignored (carrier from the preset, hold time from the frame's airtime). carrier and default channel name follow the preset (firmware slot formula); `eu433` = Ham Mode (callsign required, unencrypted); `eu868` = ISM/SRD, 10 % duty cycle enforced. Requires gr-lora_sdr, see `./install.sh lora` |
 | `filebroadcast` | `--file PATH` (repeatable, >=1 required) | round-robin file broadcast; each `--file` is read from disk once at startup |
+| `wfm` | `--source device\|file\|tone`, `--mono`, `--deviation-hz`, `--preemphasis` | wideband FM stereo -- see [Recipes](#7-recipes) |
 | `baseband` | `--deviation-hz` | raw wideband FM passthrough, no audio processing -- see [Recipes](#7-recipes) |
 
 Example:
@@ -343,6 +344,27 @@ pluto-cli tx baseband --freq 432150000 --audio-device "monitor:pluto-tx-input" \
 pluto-cli rx baseband --freq 432150000 --audio-out "pluto-advanced-rx-output" \
     --duration 30
 ```
+
+### WFM (mono or stereo, CLI only)
+
+`tx wfm` is a wideband FM transmitter for `--device pluto` or `hackrf`: peak deviation 75 kHz, audio up to 15 kHz,
+50 us pre-emphasis, stereo with 19 kHz pilot and 38 kHz difference signal (`--mono` to switch it off). There is no
+RDS, and no WFM receiver in the apps.
+
+```bash
+# test tones (left 1 kHz, right 400 Hz), HackRF at low power
+pluto-cli tx wfm --device hackrf --freq 1299200000 --power 10 --source tone --duration 5
+# a WAV file (looped) until Ctrl-C
+pluto-cli tx wfm --device hackrf --freq 1299200000 --power 10 --source file --wav-file take.wav --duration 0
+# whatever other programs play into the loopback node (connect them to input.pluto-tx-input in qpwgraph)
+pluto-cli devices ensure-loopback --tx-input
+pluto-cli tx wfm --device hackrf --freq 1299200000 --power 10 --audio-device "monitor:output.pluto-tx-input" --duration 0
+```
+
+`--freq` has no default. The command refuses a signal (about +-130 kHz) that is not inside an amateur band;
+`--allow-out-of-band` overrides this for a dummy load or shielded setup. The band check does not know your
+licence's bandwidth limits (on 2 m and below this signal is too wide), and amateur radio does not allow
+broadcasting music.
 
 ### File Broadcast round-trip
 
