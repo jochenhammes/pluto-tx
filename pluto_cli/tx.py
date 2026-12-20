@@ -21,7 +21,7 @@ from pluto_tx import aprs_codec as tx_aprs_codec
 from pluto_tx import pocsag_codec as tx_pocsag
 from pluto_tx import devices as tx_devices
 
-from . import runtime
+from . import runtime, wfm
 
 MODES = ("fm", "ssb", "lsb", "m17", "freedv", "rade", "digitext", "psk31", "rtty", "pocsag", "aprs", "jtty", "ft8", "js8", "meshtastic", "meshcore", "filebroadcast", "baseband")
 
@@ -813,3 +813,4 @@ def add_subparsers(tx_subparsers):
     add_meshcore_subparser(tx_subparsers)
     add_filebroadcast_subparser(tx_subparsers)
     add_baseband_subparser(tx_subparsers)
+    wfm.add_subparser(tx_subparsers)

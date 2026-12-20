@@ -139,6 +139,7 @@ Common flags (every mode):
 | `meshcore` | `--kind {advert,group,direct}`, `--to-key HEX64` (addressee of `direct`), `--name`, `--route {flood,direct}`, `--role {chat,repeater,room,sensor}`, `--position LAT LON`, `--text`, `--channel-name`, `--channel-key HEX32`, `--preset NAME` | One MeshCore (LoRa) frame: a signed advert of this app's own node identity (`~/.config/pluto-tx/meshcore_identity.json`) an encrypted group text (Public channel unless `--channel-key`) or an encrypted direct message to `--to-key`; carrier from the preset, `--freq`/`--duration` ignored; 10 % duty cycle enforced; on amateur-band frequencies only adverts with a name (callsign) are allowed. Requires gr-lora_sdr + cryptography |
 | `meshtastic` | `--text` (required), `--region {eu433,eu868}`, `--modem-preset NAME`, `--callsign`, `--node-id HEX`, `--channel`, `--psk`, `--hop-limit` | One Meshtastic (LoRa) broadcast frame; `--freq`/`--duration` ignored (carrier from the preset, hold time from the frame's airtime). carrier and default channel name follow the preset (firmware slot formula); `eu433` = Ham Mode (callsign required, unencrypted); `eu868` = ISM/SRD, 10 % duty cycle enforced. Requires gr-lora_sdr, see `./install.sh lora` |
 | `filebroadcast` | `--file PATH` (repeatable, >=1 required) | round-robin file broadcast; each `--file` is read from disk once at startup |
+| `wfm` | `--source device\|file\|stdin\|tone`, `--mono`, `--deviation-hz`, `--preemphasis` | wideband FM stereo -- see [Recipes](#7-recipes) |
 | `baseband` | `--deviation-hz` | raw wideband FM passthrough, no audio processing -- see [Recipes](#7-recipes) |
 
 Example:
@@ -343,6 +344,72 @@ pluto-cli tx baseband --freq 432150000 --audio-device "monitor:pluto-tx-input" \
 pluto-cli rx baseband --freq 432150000 --audio-out "pluto-advanced-rx-output" \
     --duration 30
 ```
+
+### WFM (mono or stereo, CLI only)
+
+`tx wfm` is a wideband FM transmitter for `--device pluto` or `hackrf`: peak deviation 75 kHz, audio up to 15 kHz,
+50 us pre-emphasis, stereo with 19 kHz pilot and 38 kHz difference signal (`--mono` to switch it off). There is no
+RDS, and no WFM receiver in the apps. `pluto-cli tx wfm --help` lists all options.
+
+#### Sending audio files
+
+The simplest way for any format is `--source stdin`: ffmpeg decodes and resamples, `pluto-cli` expects raw
+**16 bit little-endian, 48000 Hz, 2 channels** (`-f s16le -ac 2 -ar 48000`). The data has no header, so a wrong rate
+or channel count plays at the wrong speed instead of giving an error. The transmitter unkeys when the input ends.
+`--yes` is required because stdin is not available for the confirmation prompt.
+
+```bash
+TX="pluto-cli tx wfm --device hackrf --freq 433000000 --power 10 --source stdin --yes"
+
+# MP3 (also FLAC, OGG, M4A, WAV, a video's sound track: only the file name changes)
+ffmpeg -v error -i take.mp3 -f s16le -ac 2 -ar 48000 - | $TX
+
+# only 30 seconds, starting at 1:00
+ffmpeg -v error -ss 60 -t 30 -i take.mp3 -f s16le -ac 2 -ar 48000 - | $TX
+
+# quiet recording: level it first (--audio-gain DB is the alternative without ffmpeg filters)
+ffmpeg -v error -i take.mp3 -af loudnorm=I=-16:TP=-1.5 -f s16le -ac 2 -ar 48000 - | $TX
+
+# mono file: ffmpeg duplicates it to both channels; add --mono to send without the stereo pilot
+ffmpeg -v error -i speech.wav -f s16le -ac 2 -ar 48000 - | $TX --mono
+
+# all files of a folder in one transmission
+for f in "$PWD"/takes/*.mp3; do
+    ffmpeg -v error -nostdin -i "$f" -f s16le -ac 2 -ar 48000 -
+done | $TX
+
+# endless repetition until Ctrl-C
+ffmpeg -v error -stream_loop -1 -i take.mp3 -f s16le -ac 2 -ar 48000 - | $TX
+
+# sox instead of ffmpeg
+sox take.mp3 -t raw -e signed -b 16 -L -c 2 -r 48000 - | $TX
+```
+
+`--duration N` caps a stdin transmission at N seconds.
+
+A WAV file can also be read directly (any sample rate, mono or stereo, resampled internally). It is **looped**, so
+give its length as `--duration` to send it once. Use an absolute path: the launcher of a checkout install changes
+into the repository before it starts.
+
+```bash
+ffmpeg -i take.mp3 -c:a pcm_s16le "$PWD/take.wav"
+pluto-cli tx wfm --device hackrf --freq 433000000 --power 10 --source file --wav-file "$PWD/take.wav" \
+    --duration "$(ffprobe -v error -show_entries format=duration -of csv=p=0 take.wav)"
+```
+
+#### Live audio and test tones
+
+```bash
+# test tones (left 1 kHz, right 400 Hz)
+pluto-cli tx wfm --device hackrf --freq 433000000 --power 10 --source tone --duration 5
+# whatever other programs play into the loopback node (connect them to input.pluto-tx-input in qpwgraph)
+pluto-cli devices ensure-loopback --tx-input
+pluto-cli tx wfm --device hackrf --freq 433000000 --power 10 --audio-device "monitor:output.pluto-tx-input" --duration 0
+```
+
+`--freq` has no default. The command does not check the frequency against any band: the signal is about
++-130 kHz wide, keeping it inside what your licence allows is up to you (on 2 m and below it is too wide),
+and amateur radio does not allow broadcasting music.
 
 ### File Broadcast round-trip
 

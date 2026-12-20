@@ -11,6 +11,21 @@ transmits (\fBtx\fR), receives (\fBrx\fR) and lists devices (\fBdevices\fR) with
 Run
 .B pluto-cli \-\-help
 for all options.
+.SH WIDEBAND FM
+.B pluto-cli tx wfm
+sends mono or stereo wideband FM (PlutoSDR or HackRF). Audio comes from a capture device, a WAV file, test tones or, with
+.BR "\-\-source stdin" ,
+raw PCM (16 bit little-endian, 48000 Hz, 2 channels). Any audio format, decoded and resampled by ffmpeg:
+.PP
+.nf
+.RS
+ffmpeg \-v error \-i take.mp3 \-f s16le \-ac 2 \-ar 48000 \- |
+  pluto-cli tx wfm \-\-device hackrf \-\-freq 433000000 \-\-source stdin \-\-yes
+.RE
+.fi
+.PP
+.B pluto-cli tx wfm \-\-help
+lists all options. The signal is about 260 kHz wide; the frequency is not checked against any band.
 .SH FILES
 .TP
 .I /usr/share/pluto-tx
