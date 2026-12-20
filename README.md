@@ -28,7 +28,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 
 | | |
 |---|---|
-| **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband |
+| **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
 | **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm, nur FM und M17, experimentell) |
@@ -515,6 +515,19 @@ Audio) — macht beide Apps zu einem Input/Output für externe
 Digimode-Software wie fldigi, verbunden über die eingebauten,
 persistenten PipeWire-Loopback-Knoten. Details und ein vollständiges
 Rezept in [`pluto_cli/README.md`](pluto_cli/README.md#7-recipes).
+
+**WFM-Stereo-Sender (nur `pluto-cli`).** `pluto-cli tx wfm` sendet breitbandiges FM mit Pluto oder HackRF:
+75 kHz Hub, 15 kHz Audio, 50 µs Preemphase, Stereo mit 19-kHz-Pilotton (`--mono` ohne). Quellen: Stdin, WAV-Datei,
+Aufnahmegerät (auch PipeWire) oder Testtöne. Beliebige Audiodateien dekodiert und resampelt `ffmpeg`:
+
+```
+ffmpeg -v error -i take.mp3 -f s16le -ac 2 -ar 48000 - |
+  pluto-cli tx wfm --device hackrf --freq 433000000 --power 10 --source stdin --yes
+```
+
+Das Signal ist rund 260 kHz breit und gehört damit nicht auf 2 m oder darunter. Der Befehl prüft die Frequenz
+gegen kein Band, und Musik darf im Amateurfunk nicht ausgesendet werden. Einen WFM-Empfänger und eine
+GUI-Unterstützung gibt es nicht. Weitere Beispiele: [`pluto_cli/README.md`](pluto_cli/README.md#7-recipes).
 
 **Automatisierung via `pluto_cli`.**
 
