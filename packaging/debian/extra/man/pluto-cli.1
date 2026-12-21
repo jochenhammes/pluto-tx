@@ -26,6 +26,17 @@ ffmpeg \-v error \-i take.mp3 \-f s16le \-ac 2 \-ar 48000 \- |
 .PP
 .B pluto-cli tx wfm \-\-help
 lists all options. The signal is about 260 kHz wide; the frequency is not checked against any band.
+.PP
+.B pluto-cli rx wfm
+is the matching receiver (PlutoSDR, HackRF or RTL-SDR): a stereo decoder that follows the 19 kHz pilot, 50 or 75 us de-emphasis, audio to the default output or
+.BR "\-\-audio-out" .
+No RDS.
+.PP
+.nf
+.RS
+pluto-cli rx wfm \-\-device rtlsdr \-\-freq 100000000 \-\-duration 30
+.RE
+.fi
 .SH FILES
 .TP
 .I /usr/share/pluto-tx
