@@ -55,6 +55,11 @@ PILOT_FLOOR_ON, PILOT_FLOOR_OFF = (0.02 * 0.5) ** 2, (0.013 * 0.5) ** 2  # one-s
 PILOT_POWER_ALPHA = 5e-4
 STEREO_FADE_ALPHA = 5e-3  # per 48 kS/s sample: a few ms between mono and stereo
 DC_HIGHPASS_HZ = 5.0     # a carrier that is not centred leaves a constant at the demodulator output
+# Every SDR leaks its LO into the middle of the band, the HackRF without any correction (-34 dBFS, stronger than a broadcast
+# station on an indoor antenna: the demodulator locks onto it and the station is gone). So the device is always tuned
+# LO_OFFSET_HZ below the station and the signal is mixed back digitally, which puts the spike outside the channel filter.
+# Removing it by averaging would remove a station's own unmodulated carrier, too.
+LO_OFFSET_HZ = 250_000.0
 SUBCARRIER_SIGN = -1.0   # sign of Im(ref^2) against the transmitter's sin(2 w t); fixed by the offline round-trip test
 EXAMPLES = """examples:
   FM broadcast, 100.0 MHz, to the default speakers (HackRF, 2 MS/s), 30 seconds:
@@ -94,10 +99,11 @@ def _channel_width(text):
 
 class WfmRxFlowgraph(gr.top_block):
     """`device` is an RxDevice whose source this builds, or `source` is a ready block of complex samples at
-    `sample_rate` (tests). `sink` is a pair of blocks (left, right) that replaces the audio output (tests)."""
+    `sample_rate` (tests). `sink` is a pair of blocks (left, right) that replaces the audio output (tests).
+    `lo_offset_hz`: the source was tuned that far below the station (see LO_OFFSET_HZ)."""
 
     def __init__(self, device=None, source=None, sample_rate=None, stereo=True, deemphasis_us=50.0,
-                 channel_width_hz=DEFAULT_CHANNEL_WIDTH_HZ, volume_db=0.0, sink=None, audio_device="",
+                 channel_width_hz=DEFAULT_CHANNEL_WIDTH_HZ, volume_db=0.0, sink=None, audio_device="", lo_offset_hz=0.0,
                  gain_mode=None, manual_gain_db=None, gain_values=None, frequency_correction_ppm=0.0):
         super().__init__("WfmRxFlowgraph")
         self.device = device
@@ -120,7 +126,14 @@ class WfmRxFlowgraph(gr.top_block):
         taps = firdes.low_pass(1.0, self.sample_rate, channel_width_hz / 2 + CHANNEL_TRANSITION_HZ / 2, CHANNEL_TRANSITION_HZ,
                                window.WIN_HAMMING)
         channel = filter.fir_filter_ccf(decimation, taps)
-        self.connect(source, channel)
+        if lo_offset_hz:
+            mixer = blocks.multiply_cc()
+            oscillator = analog.sig_source_c(self.sample_rate, analog.GR_COS_WAVE, -lo_offset_hz, 1.0)
+            self.connect(source, (mixer, 0))
+            self.connect(oscillator, (mixer, 1))
+            self.connect(mixer, channel)
+        else:
+            self.connect(source, channel)
         ratio = Fraction(DEMOD_RATE * decimation, self.sample_rate)
         last = channel
         if ratio != 1:
@@ -320,6 +333,9 @@ def add_subparser(subparsers):
                    help=f"Flat width of the channel filter (default {DEFAULT_CHANNEL_WIDTH_HZ:.0f}, "
                         f"{CHANNEL_WIDTH_RANGE_HZ[0]:.0f}..{CHANNEL_WIDTH_RANGE_HZ[1]:.0f}); narrower rejects a neighbour "
                         "better but cuts the stereo signal's edges (the difference signal first)")
+    p.add_argument("--lo-offset-hz", type=float, default=LO_OFFSET_HZ, metavar="HZ",
+                   help=f"Tune the device this far below the station and mix back digitally, to keep the device's LO leakage out "
+                        f"of the channel (default {LO_OFFSET_HZ:.0f}; 0 = tune to the station)")
     p.add_argument("--status-interval", type=float, default=0.0, metavar="SECONDS",
                    help="Emit a wfm_level event (channel level, pilot) this often; 0 = never (default)")
     p.add_argument("--duration", type=float, default=None, help="Seconds to run; omit to run until Ctrl-C")
@@ -332,8 +348,9 @@ def run_wfm_rx(args):
     emitter = runtime.Emitter(args.json)
     device_cls = rx_devices.DEVICE_REGISTRY[args.device]
     lo, hi = device_cls.frequency_range_hz
-    if not lo <= args.freq <= hi:
-        emitter.error(f"the {device_cls.display_name} tunes {lo / 1e6:g}..{hi / 1e6:g} MHz")
+    if not lo + args.lo_offset_hz <= args.freq <= hi:
+        emitter.error(f"the {device_cls.display_name} receives {(lo + args.lo_offset_hz) / 1e6:g}..{hi / 1e6:g} MHz here (it is tuned "
+                      f"{args.lo_offset_hz / 1e3:g} kHz below the station)")
         return 1
     rate = args.bandwidth if args.bandwidth is not None else DEFAULT_SAMPLE_RATES[args.device]
     if rate not in device_cls.sample_rate_hz_choices:
@@ -353,21 +370,22 @@ def run_wfm_rx(args):
         return 1
     connection = runtime.resolve_connection(device_cls, args.uri)
     runtime.probe_or_exit(device_cls, connection, emitter)
+    lo_offset = args.lo_offset_hz
 
     def build():
         device = rx_devices.build_device(
-            args.device, connection=connection, frequency_hz=args.freq, sample_rate_hz=rate,
+            args.device, connection=connection, frequency_hz=args.freq - lo_offset, sample_rate_hz=rate,
             bandwidth_hz=None, buffer_size=args.buffer_size)
         return WfmRxFlowgraph(
             device=device, stereo=not args.mono, deemphasis_us=args.deemphasis,
-            channel_width_hz=args.channel_width_hz, volume_db=args.volume, audio_device=args.audio_out,
+            channel_width_hz=args.channel_width_hz, volume_db=args.volume, audio_device=args.audio_out, lo_offset_hz=lo_offset,
             gain_mode=args.gain_mode, manual_gain_db=args.gain, gain_values=gain_values,
             frequency_correction_ppm=args.freq_correction_ppm)
 
     tb = runtime.build_or_exit(build, device_cls, connection, emitter)
     runtime.install_safety_handlers(tb, emitter)
     emitter.emit("wfm_listen", device=args.device, freq_hz=args.freq, sample_rate_hz=rate, stereo=not args.mono,
-                 deemphasis_us=args.deemphasis, channel_width_hz=args.channel_width_hz)
+                 deemphasis_us=args.deemphasis, channel_width_hz=args.channel_width_hz, lo_offset_hz=lo_offset)
     return run_session(tb, args, emitter)
 
 

@@ -114,6 +114,21 @@ class WfmRoundTrip(unittest.TestCase):
         self.assertAlmostEqual(abs(tone(left, 1000)), 0.5, delta=0.02)
         self.assertGreater(db(tone(left, 1000), tone(right, 1000)), 38)
 
+    def test_lo_leakage_in_the_middle_of_the_band(self):
+        """A device's DC spike stronger than the station: lost when the station is dead centre, fine when the device
+        was tuned wfm_rx.LO_OFFSET_HZ below it (the way run_wfm_rx tunes every device)."""
+        rate = wfm.QUAD_RATES["pluto"]
+        iq = transmit(("tone", 1000.0, 0.0, 0.5), preemphasis_us=0)
+        weak = iq * np.complex64(0.05)
+        spike = np.complex64(0.2)
+        left, _, _ = receive(weak + spike, deemphasis_us=0)
+        self.assertLess(abs(tone(left, 1000)), 0.1)  # the problem: the spike captures the demodulator
+        shift = np.exp(2j * np.pi * wfm_rx.LO_OFFSET_HZ * np.arange(len(iq)) / rate).astype(np.complex64)
+        left, right, tb = receive(weak * shift + spike, deemphasis_us=0, lo_offset_hz=wfm_rx.LO_OFFSET_HZ)
+        self.assertAlmostEqual(abs(tone(left, 1000)), 0.5, delta=0.03)
+        self.assertGreater(db(tone(left, 1000), tone(right, 1000)), 38)
+        self.assertTrue(tb.stereo_active())
+
     def test_tuned_off_centre(self):
         rate = wfm.QUAD_RATES["pluto"]
         iq = transmit(("tone", 1000.0, 0.0, 0.5), preemphasis_us=0)
@@ -186,7 +201,7 @@ class WfmRxCommand(unittest.TestCase):
     def test_frequency_outside_the_device(self):
         code, out = self.run_cli("--device", "rtlsdr", "--freq", "2e9")
         self.assertEqual(code, 1)
-        self.assertIn("tunes", out)
+        self.assertIn("receives", out)
 
     def test_bandwidth_the_device_does_not_offer(self):
         code, out = self.run_cli("--device", "hackrf", "--freq", "100e6", "--bandwidth", "3000000")

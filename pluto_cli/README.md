@@ -208,7 +208,7 @@ for the whole process lifetime via `--digimode` at startup.
 | `fm` | `--no-deemphasis` | turn off the 750 µs de-emphasis (on by default, like a real FM receiver) |
 | `rade` | -- | requires `./install.sh rade` |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
-| `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
+| `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
 Example:
 
@@ -289,7 +289,7 @@ With `--json`, every line on stdout is exactly one JSON object with an
 | `interactive_ready` | TX `--interactive`: ready for input | `hint` |
 | `shutdown` | TX or RX: safe shutdown has completed | -- |
 | `started` | RX: flowgraph is running and unmuted (`--digimode adsl`/`adsb` stay muted: data only) | -- |
-| `wfm_listen` | RX `wfm`: once at startup | `device`, `freq_hz`, `sample_rate_hz`, `stereo` (decoder switched on), `deemphasis_us`, `channel_width_hz` |
+| `wfm_listen` | RX `wfm`: once at startup | `device`, `freq_hz`, `sample_rate_hz`, `stereo` (decoder switched on), `deemphasis_us`, `channel_width_hz`, `lo_offset_hz` (250000: the device is always tuned this far below `freq_hz`, to keep its LO leakage out of the channel) |
 | `wfm_stereo` | RX `wfm`: the stereo decoder switched on or off, because the 19 kHz pilot appeared or went away (not with `--mono`) | `stereo` (bool), `pilot_khz` (the pilot's peak deviation, about 7.5 on a broadcast signal) |
 | `wfm_level` | RX `wfm` with `--status-interval`: every that many seconds | `channel_dbfs` (power in the channel filter, relative to full scale), `pilot_khz`, `stereo` |
 | `repeat_wait` | TX with `--repeat-count` > 1: pause before the next transmission (`keyed` then also carries `repetition` and `of`) | `seconds`, `next`, `of` |
@@ -436,7 +436,7 @@ pluto-cli rx wfm --device rtlsdr --freq 433000000 --status-interval 1 --duration
 The default `--bandwidth` (device sample rate) is 2.5 MS/s for the Pluto, 2 MS/s for the HackRF and 2.4 MS/s for the
 RTL-SDR; any rate the device offers from 960 kS/s up works, a lower one is cheaper for the CPU. The channel
 filter is flat to +-120 kHz and 53 dB down from +-200 kHz on (`--channel-width-hz` changes the width): a neighbour on
-the next 200 kHz channel is rejected, the sidebands of a strong stereo signal are not cut. Gain options are those of
+the next 200 kHz channel is rejected, the sidebands of a strong stereo signal are not cut. The device is always tuned `--lo-offset-hz` (250 kHz) below the station and the signal mixed back digitally, so that the device's own LO leakage, which the HackRF cannot remove and which is stronger than a weak station, stays outside the channel; 0 switches this off. Gain options are those of
 the other `rx` modes (`--gain-mode`/`--gain` on the Pluto and RTL-SDR, `--lna-gain`/`--vga-gain`/`--rf-amp` on the
 HackRF); too much gain on a strong local station overloads the front end and sounds like distortion.
 
