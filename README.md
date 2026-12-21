@@ -29,7 +29,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | | |
 |---|---|
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
-| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF, RTL-SDR) |
+| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm, nur FM und M17, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
@@ -529,9 +529,14 @@ Das Signal ist rund 260 kHz breit und gehört damit nicht auf 2 m oder darunter.
 gegen kein Band, und Musik darf im Amateurfunk nicht ausgesendet werden. Eine GUI-Unterstützung gibt es nicht.
 Weitere Beispiele: [`pluto_cli/README.md`](pluto_cli/README.md#7-recipes).
 
-**WFM-Stereo-Empfänger (nur `pluto-cli`).** `pluto-cli rx wfm` empfängt breitbandiges FM mit Pluto, HackRF oder RTL-SDR
-und gibt es auf der Soundkarte oder einem PipeWire-Knoten aus: Stereodecoder mit Pilotton-PLL (schaltet sich nach dem
-19-kHz-Pilot ein und aus, `--mono` ohne), 50-µs- oder 75-µs-De-Emphasis, kein RDS:
+**WFM-Stereo-Empfänger.** Rundfunk-UKW gibt es in `pluto-advanced-rx` (Eintrag „WFM (Broadcast, Stereo)“ im Demodulator,
+mit Stereo-Schalter, De-Emphasis und Pilot-Anzeige), in Web-TRX (Modus „WFM (Rundfunk, Stereo)“, nur Empfang, 48 kS/s
+Stereo im Browser) und als `pluto-cli rx wfm` mit Pluto, HackRF oder RTL-SDR. Er gibt auf der Soundkarte oder einem
+PipeWire-Knoten aus: Stereodecoder mit Pilotton-PLL (schaltet sich nach dem
+19-kHz-Pilot ein und aus, `--mono` ohne), 50-µs- oder 75-µs-De-Emphasis, kein RDS. Das Gerät stimmt dabei 250 kHz
+unter den Sender ab und das Signal wird digital zurückgemischt, damit der Störpeak in der Bandmitte (beim HackRF
+stark) nicht im Kanal liegt. Der Dekoder (`pluto_advanced_rx/wfm.py`) ist für alle drei derselbe. Er braucht mindestens
+960 kS/s Abtastrate und rund 3 Kerne bei 2,5 MS/s:
 
 ```
 pluto-cli rx wfm --device rtlsdr --freq 100000000 --duration 30

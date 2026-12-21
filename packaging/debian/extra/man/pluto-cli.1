@@ -30,7 +30,11 @@ lists all options. The signal is about 260 kHz wide; the frequency is not checke
 .B pluto-cli rx wfm
 is the matching receiver (PlutoSDR, HackRF or RTL-SDR): a stereo decoder that follows the 19 kHz pilot, 50 or 75 us de-emphasis, audio to the default output or
 .BR "\-\-audio-out" .
-No RDS.
+No RDS. The device is tuned 250 kHz below the station and the signal is mixed back digitally, to keep the device's LO leakage out of the channel
+.RB ( "\-\-lo-offset-hz" ).
+The same decoder is a receive mode of
+.BR pluto-advanced-rx (1)
+and Web-TRX; the transmitter exists only here.
 .PP
 .nf
 .RS

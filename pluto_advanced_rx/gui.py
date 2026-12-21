@@ -1055,6 +1055,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 QtCore.Qt.ToolTipRole,
             )
         self.demod_combo.addItem("Baseband", AdvancedRxFlowgraph.MODE_BASEBAND)
+        self.demod_combo.addItem("WFM (Broadcast, Stereo)", AdvancedRxFlowgraph.MODE_WFM)
         # Always available, same reasoning as pluto_tx's own Baseband entry
         # -- pure GNU Radio blocks, no optional/from-source dependency.
         initial_demod_idx = self.demod_combo.findData(demod_mode)
@@ -1082,6 +1083,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fm_deemph_check.setVisible(demod_mode == AdvancedRxFlowgraph.MODE_FM)
         self.fm_deemph_check.toggled.connect(self._on_fm_deemph_changed)
         demod_row.addWidget(self.fm_deemph_check)
+        # WFM only: stereo decoding on/off, de-emphasis, and what the decoder sees (pilot = stereo broadcast).
+        self.wfm_stereo_check = QtWidgets.QCheckBox("Stereo")
+        self.wfm_stereo_check.setChecked(True)
+        self.wfm_stereo_check.setToolTip("Decode the difference signal when the station sends the 19 kHz pilot; "
+                                         "off: the sum signal only (mono), which is less noisy on a weak station.")
+        self.wfm_stereo_check.toggled.connect(self._on_wfm_stereo_changed)
+        self.wfm_deemph_combo = QtWidgets.QComboBox()
+        for label, us in (("50 µs (Europe)", 50), ("75 µs (Americas)", 75), ("off", 0)):
+            self.wfm_deemph_combo.addItem(label, us)
+        self.wfm_deemph_combo.setToolTip("De-emphasis of the broadcast transmitter's pre-emphasis")
+        self.wfm_deemph_combo.currentIndexChanged.connect(self._on_wfm_deemph_changed)
+        self.wfm_status_label = QtWidgets.QLabel("")
+        self.wfm_widgets = (self.wfm_stereo_check, self.wfm_deemph_combo, self.wfm_status_label)
+        for w in self.wfm_widgets:
+            w.setVisible(demod_mode == AdvancedRxFlowgraph.MODE_WFM)
+            demod_row.addWidget(w)
         audio_tab_layout.addLayout(demod_row)
 
         # RADE status row -- only VISIBLE in RADE mode, same "hide the whole
@@ -1390,6 +1407,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._timer.timeout.connect(self._poll_fft)
         self._timer.timeout.connect(self._poll_filebroadcast)
         self._timer.timeout.connect(self._poll_digimode)
+        self._timer.timeout.connect(self._update_wfm_status)
         self._timer.start(config.WATERFALL_POLL_INTERVAL_MS)
 
         # Everything above builds the window with widgets in their normal
@@ -1536,12 +1554,14 @@ class MainWindow(QtWidgets.QMainWindow):
         supported = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()].supported_rx_modes
         was_enabled = self.__dict__.setdefault("_mode_was_enabled", {})
         demod_names = {AdvancedRxFlowgraph.MODE_FM: "fm", AdvancedRxFlowgraph.MODE_SSB: "ssb", AdvancedRxFlowgraph.MODE_LSB: "lsb",
-                       AdvancedRxFlowgraph.MODE_RADE: "rade", AdvancedRxFlowgraph.MODE_M17: "m17", AdvancedRxFlowgraph.MODE_BASEBAND: "baseband"}
+                       AdvancedRxFlowgraph.MODE_RADE: "rade", AdvancedRxFlowgraph.MODE_M17: "m17", AdvancedRxFlowgraph.MODE_BASEBAND: "baseband",
+                       AdvancedRxFlowgraph.MODE_WFM: "wfm"}
+        no_rf = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()].is_audio_only()  # no 260 kHz of band for WFM
         for combo, name_of in ((self.demod_combo, demod_names.get), (self.digimode_combo, str)):
             for i in range(combo.count()):
                 item = combo.model().item(i)
                 name = name_of(combo.itemData(i))
-                if supported is not None and name not in supported:
+                if (supported is not None and name not in supported) or (no_rf and name == "wfm"):
                     was_enabled.setdefault((id(combo), i), item.isEnabled())
                     item.setEnabled(False)
                 elif (id(combo), i) in was_enabled:
@@ -1622,6 +1642,7 @@ class MainWindow(QtWidgets.QMainWindow):
         default_idx = device_cls.sample_rate_hz_choices.index(device_cls.default_sample_rate_hz)
         self.bandwidth_combo.setCurrentIndex(default_idx)
         self.bandwidth_combo.blockSignals(False)
+        self._update_wfm_bandwidth_items()
 
         self.buffer_size_label.setVisible(device_cls.supports_buffer_size)
         self.buffer_size_combo.setVisible(device_cls.supports_buffer_size)
@@ -1756,6 +1777,42 @@ class MainWindow(QtWidgets.QMainWindow):
                        for name, (widget, _label, stage) in self._manual_gain_controls.items()}
         return dict(gain_mode=config.DEFAULT_GAIN_MODE, manual_gain_db=0.0, gain_values=gain_values, **options)
 
+    def _effective_demod_mode(self):
+        """The demodulator combo's mode, except that WFM has no digimode next to it (its tuning is shifted, its audio is stereo):
+        a digimode shows the FM it would otherwise sit next to."""
+        mode = self.demod_combo.currentData()
+        if mode == AdvancedRxFlowgraph.MODE_WFM and self._active_digimode is not None:
+            return AdvancedRxFlowgraph.MODE_FM
+        return mode
+
+    def _wfm_kwargs(self):
+        return dict(wfm_stereo=self.wfm_stereo_check.isChecked(), wfm_deemphasis_us=self.wfm_deemph_combo.currentData())
+
+    def _on_wfm_stereo_changed(self, checked):
+        if self.tb is not None:
+            self.tb.set_wfm_stereo(checked)
+
+    def _on_wfm_deemph_changed(self, idx):
+        if self.tb is not None:
+            self.tb.set_wfm_deemphasis(self.wfm_deemph_combo.currentData())
+
+    def _update_wfm_status(self):
+        if self.tb is None or self.tb.wfm is None:
+            self.wfm_status_label.setText("")
+            return
+        w = self.tb.wfm
+        pilot = w.pilot_present()
+        text = (f"Stereo ({w.pilot_deviation_hz() / 1000:.1f} kHz pilot)" if pilot and self.wfm_stereo_check.isChecked()
+                else "Mono (pilot found, stereo off)" if pilot else "Mono (no pilot)")
+        self.wfm_status_label.setText(f"{text}, channel {w.channel_power_dbfs():.0f} dBFS")
+
+    def _update_wfm_bandwidth_items(self):
+        """In WFM the device rate must hold the 260 kHz signal and its offset: the low rates cannot be chosen."""
+        wfm_mode = self.demod_combo.currentData() == AdvancedRxFlowgraph.MODE_WFM
+        for i in range(self.bandwidth_combo.count()):
+            item = self.bandwidth_combo.model().item(i)
+            item.setEnabled(not (wfm_mode and self.bandwidth_combo.itemData(i) < config.WFM_MIN_SAMPLE_RATE_HZ))
+
     def _digimode_kwargs(self, active_digimode):
         """PSK31/RTTY callback+setting kwargs shared by every
         AdvancedRxFlowgraph(...) construction site (fresh connect,
@@ -1829,7 +1886,7 @@ class MainWindow(QtWidgets.QMainWindow):
             positive_span = zoomed_span / 2
             self.waterfall.set_frequency_range(positive_span / 2, positive_span)
         else:
-            self.waterfall.set_frequency_range(freq + self.tb.fft_probe.view_offset_hz, zoomed_span)
+            self.waterfall.set_frequency_range(self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, zoomed_span)
         self.waterfall.set_tuned_frequency(freq)
         # Exactly one digimode (or none) is ever active at a time (see
         # AdvancedRxFlowgraph.active_digimode) -- show that one's
@@ -1881,6 +1938,8 @@ class MainWindow(QtWidgets.QMainWindow):
         elif mode == AdvancedRxFlowgraph.MODE_BASEBAND:
             half_bw = self.tb.baseband_width_hz / 2
             self.waterfall.set_demod_band(freq - half_bw, freq + half_bw)
+        elif mode == AdvancedRxFlowgraph.MODE_WFM and self.tb.wfm is not None:
+            self.waterfall.set_demod_band(freq - config.WFM_BAND_HALF_WIDTH_HZ, freq + config.WFM_BAND_HALF_WIDTH_HZ)
 
     def _update_link_status(self):
         """Surface a dropping/returning network link (rtl_tcp) in the status line --
@@ -2964,8 +3023,12 @@ class MainWindow(QtWidgets.QMainWindow):
         # whole width control rather than leave it interactive-but-
         # meaningless, same "hide, don't just grey out" reasoning as the
         # RADE/M17 status rows.
-        self.width_slider.setVisible(not is_rade_mode and not is_m17_mode)
-        self.width_label.setVisible(not is_rade_mode and not is_m17_mode)
+        is_wfm_mode = mode == AdvancedRxFlowgraph.MODE_WFM
+        self.width_slider.setVisible(not is_rade_mode and not is_m17_mode and not is_wfm_mode)
+        self.width_label.setVisible(not is_rade_mode and not is_m17_mode and not is_wfm_mode)
+        for w in self.wfm_widgets:
+            w.setVisible(is_wfm_mode)
+        self._update_wfm_bandwidth_items()
         self.rade_row_widget.setVisible(is_rade_mode)
         if not is_rade_mode:
             self.rade_status_label.setText("Not synced")
@@ -2974,7 +3037,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.m17_status_label.setText("No signal")
         self.fm_deemph_check.setVisible(mode == AdvancedRxFlowgraph.MODE_FM)
 
-        if not is_rade_mode and not is_m17_mode:
+        if not is_rade_mode and not is_m17_mode and not is_wfm_mode:
             # The width slider always shows/edits whichever mode is now
             # selected -- its range and current value come straight from
             # the flowgraph's own per-mode state (tb.fm_demod_width_hz /
@@ -2999,7 +3062,20 @@ class MainWindow(QtWidgets.QMainWindow):
 
         if self.tb is None:
             return
-        self.tb.set_demod_mode(mode)
+        if is_wfm_mode != (self.tb.demod_mode == AdvancedRxFlowgraph.MODE_WFM):
+            # WFM tunes the device elsewhere and has its own decoder and stereo audio: a rebuild, like a digimode.
+            if is_wfm_mode and (self.tb.device.is_audio_only() or self.tb.sample_rate < config.WFM_MIN_SAMPLE_RATE_HZ):
+                self.status_label.setText(f"WFM needs a sample rate of at least {config.WFM_MIN_SAMPLE_RATE_HZ / 1e6:g} MS/s: "
+                                          "choose a higher Bandwidth first.")
+                self.demod_combo.blockSignals(True)
+                self.demod_combo.setCurrentIndex(self.demod_combo.findData(self.tb.demod_mode))
+                self.demod_combo.blockSignals(False)
+                self._on_demod_changed(self.demod_combo.currentIndex())
+                return
+            self._rebuild_for_digimode(self._active_digimode, force=True)
+            return
+        if not is_wfm_mode:
+            self.tb.set_demod_mode(mode)
         self._sync_waterfall()
 
     def _on_fm_deemph_changed(self, checked):
@@ -3424,7 +3500,7 @@ class MainWindow(QtWidgets.QMainWindow):
         new_rate = self.bandwidth_combo.currentData()
         freq = self.tb.nominal_freq_hz
         fine = self.tb.fine_offset_hz
-        demod_mode = self.demod_combo.currentData()
+        demod_mode = self._effective_demod_mode()
         nf_gain = self.nf_gain_slider.value() / 100.0
         fft_size = self.fft_size_combo.currentData()
         fm_width = self.tb.fm_demod_width_hz
@@ -3440,7 +3516,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
                 audio_device=self._audio_device, on_m17_fields=self._on_m17_fields,
                 buffer_size=self.buffer_size_combo.currentData(),
-                **self._digimode_kwargs(self.tb.active_digimode),
+                **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
             )
         except Exception as e:
@@ -3482,7 +3558,7 @@ class MainWindow(QtWidgets.QMainWindow):
         new_buffer_size = self.buffer_size_combo.currentData()
         freq = self.tb.nominal_freq_hz
         fine = self.tb.fine_offset_hz
-        demod_mode = self.demod_combo.currentData()
+        demod_mode = self._effective_demod_mode()
         nf_gain = self.nf_gain_slider.value() / 100.0
         fft_size = self.fft_size_combo.currentData()
         fm_width = self.tb.fm_demod_width_hz
@@ -3498,7 +3574,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
                 audio_device=self._audio_device, on_m17_fields=self._on_m17_fields,
                 buffer_size=new_buffer_size,
-                **self._digimode_kwargs(self.tb.active_digimode),
+                **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
             )
         except Exception as e:
@@ -3566,7 +3642,7 @@ class MainWindow(QtWidgets.QMainWindow):
             freq = self._freq_before_lora
             self._freq_before_lora = None
         fine = self.tb.fine_offset_hz
-        demod_mode = self.demod_combo.currentData()
+        demod_mode = self._effective_demod_mode()
         nf_gain = self.nf_gain_slider.value() / 100.0
         fft_size = self.fft_size_combo.currentData()
         fm_width = self.tb.fm_demod_width_hz
@@ -3582,11 +3658,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
                 audio_device=self._audio_device, on_m17_fields=self._on_m17_fields,
                 buffer_size=self.buffer_size_combo.currentData(),
-                **self._digimode_kwargs(new_digimode),
+                **self._digimode_kwargs(new_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
             )
         except Exception as e:
-            self.status_label.setText(f"Could not switch digimode: {e}")
+            self.status_label.setText(f"Could not switch mode: {e}")
             self._active_digimode = old_digimode
             self._apply_fixed_tune_gain(old_digimode)
             self._apply_fixed_tune_view(old_digimode)
@@ -3635,7 +3711,7 @@ class MainWindow(QtWidgets.QMainWindow):
         device_cls = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()]
         freq = self.tb.nominal_freq_hz
         fine = self.tb.fine_offset_hz
-        demod_mode = self.demod_combo.currentData()
+        demod_mode = self._effective_demod_mode()
         nf_gain = self.nf_gain_slider.value() / 100.0
         fft_size = self.fft_size_combo.currentData()
         fm_width = self.tb.fm_demod_width_hz
@@ -3651,7 +3727,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
                 audio_device=new_device, on_m17_fields=self._on_m17_fields,
                 buffer_size=self.buffer_size_combo.currentData(),
-                **self._digimode_kwargs(self.tb.active_digimode),
+                **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
             )
         except Exception as e:
@@ -3810,7 +3886,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 frequency=frequency_hz,
                 sample_rate=self.bandwidth_combo.currentData(),
                 buffer_size=self.buffer_size_combo.currentData(),
-                demod_mode=self.demod_combo.currentData(),
+                demod_mode=self._effective_demod_mode(),
                 nf_gain=self.nf_gain_slider.value() / 100.0,
                 fft_size=self.fft_size_combo.currentData(),
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
@@ -3818,7 +3894,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
                 on_m17_fields=self._on_m17_fields,
                 audio_device=self._audio_device,
-                **self._digimode_kwargs(self._active_digimode),
+                **self._digimode_kwargs(self._active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
             )
         except Exception as e:

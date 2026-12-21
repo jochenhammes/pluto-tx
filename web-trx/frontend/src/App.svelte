@@ -27,7 +27,7 @@
   const MODE_LABELS: Record<string, string> = {
     fm: "FM", ssb: "SSB (USB)", lsb: "SSB (LSB)", m17: "M17", rade: "RADE",
     pocsag: "POCSAG", rtty: "RTTY", digitext: "Waterfall Writer", ft8: "FT8", js8: "JS8 (JS8Call)",
-    adsl: "ADS-L (Luftfahrt, 868 MHz)", adsb: "ADS-B (Luftfahrt, 1090 MHz)", aprs: "APRS", meshcore: "MeshCore (LoRa)", jtty: "JTTY (WSJT-X)",
+    wfm: "WFM (Rundfunk, Stereo)", adsl: "ADS-L (Luftfahrt, 868 MHz)", adsb: "ADS-B (Luftfahrt, 1090 MHz)", aprs: "APRS", meshcore: "MeshCore (LoRa)", jtty: "JTTY (WSJT-X)",
   };
   // Which modes exist comes from the backend (features.rx_modes/tx_modes:
   // e.g. RADE only where librade is installed).
@@ -273,6 +273,11 @@
   }
   audioPlayer.onStats = (st) => (rxAudioStats = st);
   let rxDeemphasis = true;
+  // WFM: stereo decoding and de-emphasis (changed live by the server), and what the decoder sees of the station.
+  let rxWfmStereo = true;
+  let rxWfmDeemph = 50;
+  let wfmPilot: boolean | null = null;
+  let wfmPilotKhz = 0;
 
   // Choice lists come from the backend's 'hello' (web_trx/modes.py), which
   // in turn is test-checked against pluto-tx's config -- no third
@@ -545,6 +550,10 @@
       if (typeof p.preemphasis === "boolean") fmPreemphasis = p.preemphasis;
     }
     if (rx.mode === "fm" && typeof rx.mode_params?.deemphasis === "boolean") rxDeemphasis = rx.mode_params.deemphasis;
+    if (rx.mode === "wfm") {
+      if (typeof rx.mode_params?.stereo === "boolean") rxWfmStereo = rx.mode_params.stereo;
+      if (typeof rx.mode_params?.deemphasis_us === "number") rxWfmDeemph = rx.mode_params.deemphasis_us;
+    }
     if (rx.mode === "rtty") rxRtty = { ...rxRtty, ...(rx.mode_params as typeof rxRtty) };
     if (rx.mode === "ft8" && typeof rx.mode_params?.decoder === "string") rxFt8Decoder = rx.mode_params.decoder;
     if (rx.mode === "meshcore" && typeof rx.mode_params?.preset === "number") meshcoreRxPreset = rx.mode_params.preset;
@@ -756,7 +765,15 @@
       squelchOpen = Boolean(e.squelch_open);
       return; // 5x per second -- not worth an event-log line
     }
-    if (e.event === "mode" && e.direction === "rx") radeStatus = null;
+    if (e.event === "wfm_status") {
+      wfmPilot = Boolean(e.pilot);
+      wfmPilotKhz = Number(e.pilot_khz);
+      return; // once a second and on every change -- not worth an event-log line
+    }
+    if (e.event === "mode" && e.direction === "rx") {
+      radeStatus = null;
+      wfmPilot = null;
+    }
     if (e.event === "disconnected") {
       if (e.direction === "rx") rxConnected = false;
       if (e.direction === "tx") {
@@ -811,7 +828,7 @@
   };
   client.onSpectrum = (s: SpectrumRow) => waterfall?.enqueueRow(s.row, s.centerHz, s.spanHz);
   client.onAudio = (a: AudioChunk) => {
-    if (audioOn) audioPlayer.push(a.pcm16, a.sampleRateHz);
+    if (audioOn) audioPlayer.push(a.pcm16, a.sampleRateHz, a.channels);
   };
 
   function connectWs(): void {
@@ -944,6 +961,7 @@
   }
   function selectRxMode(): void {
     const params = rxMode === "fm" ? { deemphasis: rxDeemphasis } : rxMode === "rtty" ? rxRtty
+      : rxMode === "wfm" ? { stereo: rxWfmStereo, deemphasis_us: Number(rxWfmDeemph) }
       : rxMode === "ft8" ? { decoder: rxFt8Decoder } : rxMode === "js8" ? { ...rxJs8 }
       : rxMode === "jtty" ? { freq_hz: Math.round(Number(rxJtty.freq_hz)), tolerance_hz: Math.round(Number(rxJtty.tolerance_hz)) }
       : rxMode === "meshcore" ? { preset: Number(meshcoreRxPreset) } : {};
@@ -1499,6 +1517,26 @@
             De-Emphasis 750 &micro;s
           </label>
         </div>
+      {/if}
+      {#if rxMode === "wfm"}
+        <div class="field narrow">
+          <span class="field-spacer" aria-hidden="true">&nbsp;</span>
+          <label class="check" title="Das Stereo-Differenzsignal dekodieren, sobald der Sender den 19-kHz-Pilotton sendet. Aus: nur die Summe (Mono), rauschärmer bei schwachem Sender.">
+            <input type="checkbox" bind:checked={rxWfmStereo} on:change={selectRxMode} disabled={!rxConnected} />
+            Stereo
+          </label>
+        </div>
+        <div class="field narrow">
+          <label for="rxWfmDeemph">De-Emphasis</label>
+          <select id="rxWfmDeemph" bind:value={rxWfmDeemph} on:change={selectRxMode} disabled={!rxConnected}>
+            <option value={50}>50 µs (Europa)</option>
+            <option value={75}>75 µs (Amerika)</option>
+            <option value={0}>aus</option>
+          </select>
+        </div>
+        <span class="dim" title="Pilotton des Senders: Stereo-Sendung">
+          {wfmPilot === null ? "—" : wfmPilot ? (rxWfmStereo ? `Stereo · Pilot ${wfmPilotKhz.toFixed(1)} kHz` : "Pilot da, Stereo aus") : "Mono (kein Pilot)"}
+        </span>
       {/if}
     </div>
     {#if rxGainInfo}

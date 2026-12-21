@@ -27,6 +27,8 @@ AUDIO_SAMPLE_RATE_HZ = 8000
 AUDIO_CHUNK_S = 0.1
 # Distinct tone per mode purely so a human listening while developing can
 # tell modes apart -- not a claim that SimBackend demodulates anything.
+WFM_AUDIO_SAMPLE_RATE_HZ = 48000
+WFM_TONES_HZ = (440.0, 660.0)  # left, right: a stereo player is audible as two pitches
 AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "rade": 520.0, "pocsag": 300.0,
                  "rtty": 2125.0}
 
@@ -34,7 +36,7 @@ AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "rade": 
 # alongside ssb the same way pluto-tx exposes both as separate
 # sideband-fixed modes rather than one mode with a sideband flag).
 TX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
-RX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "pocsag", "rtty", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
+RX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "wfm", "pocsag", "rtty", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
 
 # MeshCore receive: invented nodes and messages built with the real codec from throwaway identities (never the real
 # identity file) and reported by the real state class. The channel key store has the real backend's refusals.
@@ -1029,6 +1031,14 @@ class SimBackend(SessionBackend):
         while True:
             await asyncio.sleep(AUDIO_CHUNK_S)
             if self.rx.connection is None or self.rx.mode is None or self.rx.mode in FIXED_TUNE_HZ:
+                continue
+            if self.rx.mode == "wfm":
+                m = int(WFM_AUDIO_SAMPLE_RATE_HZ * AUDIO_CHUNK_S)
+                t = (np.arange(m) + self._audio_phase) / WFM_AUDIO_SAMPLE_RATE_HZ
+                pair = np.stack([0.2 * np.sin(2 * np.pi * f * t) for f in WFM_TONES_HZ], axis=1)
+                self._audio_phase += m
+                await self._on_audio(AudioFrame(pcm16=(pair * 32767).astype("<i2").tobytes(),
+                                                sample_rate_hz=WFM_AUDIO_SAMPLE_RATE_HZ, channels=2))
                 continue
             freq_hz = AUDIO_TONE_HZ.get(self.rx.mode, 500.0)
             t = (np.arange(n) + self._audio_phase) / AUDIO_SAMPLE_RATE_HZ

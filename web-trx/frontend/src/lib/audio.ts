@@ -21,7 +21,7 @@ export class AudioPlayer {
   private node: AudioWorkletNode | null = null;
   private gain: GainNode | null = null;
   private volume = 1;
-  private pending: Array<{ pcm16: Int16Array; rate: number }> = [];
+  private pending: Array<{ pcm16: Int16Array; rate: number; channels: number }> = [];
 
   onStats: (s: PlayerStats) => void = () => {};
 
@@ -37,28 +37,29 @@ export class AudioPlayer {
       this.ctx = ctx;
       void ctx.audioWorklet.addModule(rxWorkletUrl).then(() => {
         if (this.ctx !== ctx) return; // stopped meanwhile
-        const node = new AudioWorkletNode(ctx, "rx-player", { outputChannelCount: [1] });
+        const node = new AudioWorkletNode(ctx, "rx-player", { outputChannelCount: [2] });
         node.port.onmessage = (e) => this.onStats(e.data as PlayerStats);
         const gain = ctx.createGain();
         gain.gain.value = this.volume;
         node.connect(gain).connect(ctx.destination);
         this.node = node;
         this.gain = gain;
-        for (const p of this.pending) this.post(p.pcm16, p.rate);
+        for (const p of this.pending) this.post(p.pcm16, p.rate, p.channels);
         this.pending = [];
       });
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
   }
 
-  push(pcm16: Int16Array, sampleRateHz: number): void {
+  /** `channels` 2: `pcm16` is interleaved left/right (WFM); a mono chunk plays on both sides. */
+  push(pcm16: Int16Array, sampleRateHz: number, channels = 1): void {
     this.ensureStarted();
-    if (this.node) this.post(pcm16, sampleRateHz);
-    else if (this.pending.length < 50) this.pending.push({ pcm16, rate: sampleRateHz });
+    if (this.node) this.post(pcm16, sampleRateHz, channels);
+    else if (this.pending.length < 50) this.pending.push({ pcm16, rate: sampleRateHz, channels });
   }
 
-  private post(pcm16: Int16Array, rate: number): void {
-    this.node!.port.postMessage({ pcm16, rate }, [pcm16.buffer]);
+  private post(pcm16: Int16Array, rate: number, channels: number): void {
+    this.node!.port.postMessage({ pcm16, rate, channels }, [pcm16.buffer]);
   }
 
   stop(): void {

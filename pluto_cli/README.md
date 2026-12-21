@@ -353,7 +353,7 @@ pluto-cli rx baseband --freq 432150000 --audio-out "pluto-advanced-rx-output" \
 
 `tx wfm` is a wideband FM transmitter for `--device pluto` or `hackrf`: peak deviation 75 kHz, audio up to 15 kHz,
 50 us pre-emphasis, stereo with 19 kHz pilot and 38 kHz difference signal (`--mono` to switch it off). There is no
-RDS, and no WFM support in the apps. `pluto-cli tx wfm --help` lists all options. `rx wfm` is the receiver, see
+RDS, and no WFM transmitter in the apps. `pluto-cli tx wfm --help` lists all options. `rx wfm` is the receiver, see
 [Receiving](#receiving-wfm).
 
 #### Sending audio files
@@ -423,7 +423,8 @@ audio output (or `--audio-out`, e.g. a PipeWire loopback node). It decodes the s
 the 19 kHz pilot is tracked with a PLL, the 38 kHz difference signal is mixed down, and L/R are matrixed from it.
 Stereo is switched in while the pilot stands out of the noise and out again when it goes (the `wfm_stereo` event
 says when); `--mono` decodes the sum signal only. De-emphasis is 50 us (`--deemphasis 75` for the Americas).
-There is no RDS, no automatic blend and no search or scan: `--freq` is required.
+There is no RDS, no automatic blend and no search or scan: `--freq` is required. The decoder
+(`pluto_advanced_rx/wfm.py`) is the one of pluto-advanced-rx and Web-TRX, which have WFM as a receive mode, too.
 
 ```bash
 pluto-cli rx wfm --device rtlsdr --freq 100000000 --duration 30
