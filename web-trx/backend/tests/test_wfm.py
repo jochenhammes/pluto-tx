@@ -15,7 +15,7 @@ try:
 except RuntimeError as e:  # no pluto-tx checkout, see pluto_path.py
     pytest.skip(str(e), allow_module_level=True)
 
-from .test_radio_backend import _adsl_backend, _repo_module, _settle  # noqa: E402
+from .test_radio_backend import _adsl_backend, _repo_module, _settle
 
 RATE = 2_500_000
 LO_OFFSET_HZ = 250_000.0
@@ -91,7 +91,7 @@ def _pcm(frames):
 
 
 async def test_wfm_reaches_the_browser_as_stereo_at_48_khz(tmp_path, monkeypatch):
-    b, events, audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq())
+    b, _events, audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq())
     b._loop = asyncio.get_running_loop()
     b.rx.freq_hz = 90_300_000.0
     await b.select_mode("rx", "wfm", {"deemphasis_us": 0})
@@ -111,7 +111,7 @@ async def test_wfm_reaches_the_browser_as_stereo_at_48_khz(tmp_path, monkeypatch
 
 
 async def test_stereo_and_deemphasis_change_without_a_rebuild(tmp_path, monkeypatch):
-    b, events, audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq())
+    b, _events, _audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq())
     b._loop = asyncio.get_running_loop()
     b.rx.freq_hz = 90_300_000.0
     await b.select_mode("rx", "wfm", {})
@@ -124,7 +124,7 @@ async def test_stereo_and_deemphasis_change_without_a_rebuild(tmp_path, monkeypa
 
 
 async def test_wfm_needs_a_high_enough_sample_rate_and_an_rf_device(tmp_path, monkeypatch):
-    b, events, audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq(0.2))
+    b, _events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq(0.2))
     b.rx.gains["sample_rate"] = 1_000_000  # enough
     await b.select_mode("rx", "wfm", {})
     assert b.rx.tb.sample_rate == 1_000_000
@@ -143,7 +143,7 @@ def test_the_waterfall_marker_and_mode_lists_know_wfm():
 
 
 async def test_the_pilot_is_reported_as_an_event(tmp_path, monkeypatch):
-    b, events, audio, built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq(2.0))
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, RATE, _station_iq(2.0))
     b._loop = asyncio.get_running_loop()
     b.rx.freq_hz = 90_300_000.0
     b.start_background_tasks()
