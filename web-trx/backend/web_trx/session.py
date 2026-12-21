@@ -69,6 +69,7 @@ class SpectrumFrame:
 class AudioFrame:
     pcm16: bytes
     sample_rate_hz: int
+    channels: int = 1  # 2: interleaved left/right
 
 
 EventSink = Callable[[str, dict], Awaitable[None]]
@@ -560,7 +561,7 @@ class SessionManager:
         await self._broadcast_bytes(payload)
 
     async def _on_audio(self, frame: AudioFrame) -> None:
-        payload = protocol.encode_rx_audio(frame.pcm16, frame.sample_rate_hz)
+        payload = protocol.encode_rx_audio(frame.pcm16, frame.sample_rate_hz, frame.channels)
         await self._broadcast_bytes(payload)
 
     async def _broadcast_json(self, payload: dict) -> None:

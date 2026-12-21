@@ -11,6 +11,8 @@ web-trx \- start, stop and query the Web-TRX browser interface
 controls the Web-TRX server (default https://<host>:8321). The login password is generated on the first start and kept in ~/.config/pluto-tx/web-trx.env.
 \fBservice enable\fR sets it up as a system service for headless operation (starts at boot without login) \- a deliberate step, as the station can then transmit without anybody logged in.
 .PP
+The web interface also receives wideband FM broadcast in stereo (mode WFM, receive only, 48 kS/s to the browser).
+.PP
 Run
 .B web-trx \-\-help
 for all options.

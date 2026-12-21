@@ -36,6 +36,7 @@ from gnuradio.fft import window
 
 from . import config
 from . import devices
+from . import wfm as wfm_decoder
 from . import rade_autotune
 from .fft_probe import FftProbe
 from .filebroadcast_deframer import FileBroadcastDeframer
@@ -97,6 +98,7 @@ class AdvancedRxFlowgraph(gr.top_block):
     MODE_M17 = 3
     MODE_BASEBAND = 4
     MODE_LSB = 5  # shares the SSB branch/selector port; only the filter's side differs
+    MODE_WFM = 6  # broadcast FM, stereo: its own decoder (wfm.py) and two audio channels, fixed at construction like a digimode
 
     def __init__(self, uri=None, frequency=config.DEFAULT_FREQUENCY,
                  sample_rate=None, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -117,7 +119,8 @@ class AdvancedRxFlowgraph(gr.top_block):
                  ft8_backend=config.FT8_DECODER_BACKEND, ft8_my_call="", ft8_my_grid="",
                  on_js8_decodes=None, js8_submodes=config.JS8_DEFAULT_SUBMODES,
                  js8_backend=config.JS8_DECODER_BACKEND, on_adsl_packet=None, on_adsb_message=None, on_aprs_frame=None,
-                 on_jtty_update=None, jtty_rxfreq_hz=config.JTTY_RX_FREQ_HZ, jtty_tolerance_hz=config.JTTY_RX_TOLERANCE_HZ):
+                 on_jtty_update=None, jtty_rxfreq_hz=config.JTTY_RX_FREQ_HZ, jtty_tolerance_hz=config.JTTY_RX_TOLERANCE_HZ,
+                 wfm_stereo=True, wfm_deemphasis_us=config.WFM_DEEMPHASIS_DEFAULT_US):
         """uri doubles as the generic "connection" string for every backend
         (a libiio URI for Pluto, a serial/Soapy-args string for HackRF) --
         default is None, NOT config.DEFAULT_URI: that Pluto-specific default
@@ -162,6 +165,10 @@ class AdvancedRxFlowgraph(gr.top_block):
             demod_mode = self.MODE_FM
         if demod_mode == self.MODE_M17 and not M17_AVAILABLE:
             demod_mode = self.MODE_FM  # same reasoning as MODE_RADE's fallback above
+        self.wfm = None  # the WfmDecoder of MODE_WFM, else None
+        # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
+        # outside the 240 kHz channel. nominal_freq_hz stays the station; the waterfall's centre is the device's.
+        self.lo_offset_hz = wfm_decoder.LO_OFFSET_HZ if demod_mode == self.MODE_WFM else 0.0
         self.demod_mode = demod_mode  # tracked so set_demod_mode() knows the PREVIOUS producer to swap away from
 
         self.nominal_freq_hz = float(frequency)
@@ -169,7 +176,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         self._freq_lock = threading.RLock()  # a poll of the radio must not undo a retune in progress on another thread
 
         self.device = devices.build_device(
-            device_type, connection=uri, frequency_hz=self.nominal_freq_hz,
+            device_type, connection=uri, frequency_hz=self.nominal_freq_hz - self.lo_offset_hz,
             sample_rate_hz=sample_rate, bandwidth_hz=None, buffer_size=buffer_size,
         )
         self.uri = self.device.connection  # the actual (possibly defaulted) connection string
@@ -196,6 +203,14 @@ class AdvancedRxFlowgraph(gr.top_block):
         # enable/disable toggle is needed.
         self.fft_probe = FftProbe(fft_size, self.sample_rate, config.WATERFALL_WINDOW, config.FFT_COMPUTE_RATE_HZ)
         self.connect(self.pluto_source, self.fft_probe)
+
+        if demod_mode == self.MODE_WFM:
+            if self.device.is_audio_only() or self.sample_rate < wfm_decoder.MIN_SAMPLE_RATE_HZ:
+                raise ValueError(f"WFM needs an RF device with at least {wfm_decoder.MIN_SAMPLE_RATE_HZ / 1e6:g} MS/s")
+            self.wfm = wfm_decoder.WfmDecoder(self.sample_rate, stereo=True, deemphasis_us=wfm_deemphasis_us,
+                                              lo_offset_hz=self.lo_offset_hz)
+            self.wfm.build(self, self.pluto_source)
+            self.wfm.set_stereo_enabled(wfm_stereo)
 
         # --- File Broadcast branch (repetitive file-broadcast mode, 23cm
         # broadband GFSK -- see filebroadcast_deframer.py and the plan).
@@ -230,7 +245,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         # branch point wide enough for this mode.
         self.filebroadcast_deframer = None  # stays None for audio-only devices -- see gui.py's own None-check
         # Also off for ADS-L, the one mode that may well run for hours on a small machine: saves 20-30 % of a core (measured).
-        if not self.device.is_audio_only() and active_digimode not in ("adsl", "adsb"):
+        if not self.device.is_audio_only() and active_digimode not in ("adsl", "adsb") and demod_mode != self.MODE_WFM:
             g_fb = math.gcd(int(self.sample_rate), int(config.FILEBROADCAST_WORKING_RATE_HZ))
             fb_interp = int(config.FILEBROADCAST_WORKING_RATE_HZ) // g_fb
             fb_decim = int(self.sample_rate) // g_fb
@@ -276,8 +291,10 @@ class AdvancedRxFlowgraph(gr.top_block):
         # pure decimation) with auto-designed taps -- beats a
         # firdes.low_pass'd filter with a fixed absolute-Hz transition
         # width (thousands of taps at wider presets for no accuracy benefit).
-        decim = max(1, round(self.sample_rate / config.DEMOD_IF_RATE))
-        self.if_rate = self.sample_rate / decim
+        # MODE_WFM feeds it from the decoder's 384 kS/s channel: nothing narrow-band runs on the full sample rate there.
+        if_source_rate = wfm_decoder.DEMOD_RATE if self.wfm is not None else self.sample_rate
+        decim = max(1, round(if_source_rate / config.DEMOD_IF_RATE))
+        self.if_rate = if_source_rate / decim
         self.if_filter = filter.rational_resampler_ccf(
             interpolation=1, decimation=decim, taps=[], fractional_bw=0.4,
         )
@@ -299,7 +316,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.connect(self.audio_rotator, self.if_filter)
         else:
             self.audio_rotator = None
-            self.connect(self.pluto_source, self.if_filter)
+            self.connect(self.wfm.channel if self.wfm is not None else self.pluto_source, self.if_filter)
 
         # --- FM branch: quadrature demod, then an audio low-pass to clean
         # up demod noise above the voice band. fm_channel_filter is a
@@ -985,25 +1002,37 @@ class AdvancedRxFlowgraph(gr.top_block):
         # depends on (or interferes with) whatever volume is currently set.
         self.rx_mute = blocks.multiply_const_ff(0.0)
         self.connect(self.nf_gain, self.rx_mute)
+        # Stereo (MODE_WFM) only: the right channel next to it, with the same gain and mute settings.
+        self.nf_gain_right = self.rx_mute_right = None
+        if self.wfm is not None:
+            self.nf_gain_right = blocks.multiply_const_ff(nf_gain)
+            self.rx_mute_right = blocks.multiply_const_ff(0.0)
+            self.connect(self.wfm.right, self.nf_gain_right, self.rx_mute_right)
 
         # audio_device selects a real ALSA device, a PipeWire sink
         # monitor, or the persistent qpwgraph loopback node -- "" (system
         # default) unless the GUI's Audio Output combo picked something
         # else, see gui.py's audio_device_combo/_on_audio_device_changed().
         self.audio_sink = audio_devices.open_output_device(config.AUDIO_RATE, audio_device)
-        self.connect(self.rx_mute, self.audio_sink)
+        self.connect(self.rx_mute, (self.audio_sink, 0))
+        if self.rx_mute_right is not None:
+            self.connect(self.rx_mute_right, (self.audio_sink, 1))
 
     def _audio_tuning_hz(self):
         """What the rotator shifts on an audio device. A transceiver tunes itself: an RF frequency here would move its audio
         out of the band."""
         return 0.0 if self.device.has_frequency_control() else self.nominal_freq_hz + self.fine_offset_hz
 
+    def spectrum_center_hz(self):
+        """The frequency in the middle of the (unzoomed) spectrum rows: where the device is tuned."""
+        return self.nominal_freq_hz + self.fine_offset_hz - self.lo_offset_hz
+
     def _retune(self):
         actual = self.nominal_freq_hz + self.fine_offset_hz
         if self.audio_rotator is not None:
             self.audio_rotator.set_phase_inc(-2 * math.pi * self._audio_tuning_hz() / self.sample_rate)
         if self.audio_rotator is None or self.device.has_frequency_control():
-            self.device.set_frequency(actual)
+            self.device.set_frequency(actual - self.lo_offset_hz)
         for channel_hz, xlate, _demod, _deframer in self.adsl_channels:
             xlate.set_center_freq(channel_hz - actual)
         if self.adsl_channels:
@@ -1109,6 +1138,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             producers[self.MODE_RADE] = self.rade_audio_resampler_up
         if M17_AVAILABLE:
             producers[self.MODE_M17] = self.m17_audio_resampler_up
+        if self.wfm is not None:
+            producers[self.MODE_WFM] = self.wfm.left  # the right channel follows on its own path, see rx_mute_right
         return producers
 
     def _null_sink_for_audio(self, producer):
@@ -1122,6 +1153,8 @@ class AdvancedRxFlowgraph(gr.top_block):
 
     def set_demod_mode(self, mode: int):
         prev_mode = self.demod_mode
+        if (mode == self.MODE_WFM) != (prev_mode == self.MODE_WFM):
+            raise ValueError("WFM has its own tuning and decoder: leaving or entering it rebuilds the flowgraph")
         producers = self._audio_producer_map()
         prev_producer = producers[prev_mode]
         new_producer = producers[mode]
@@ -1153,9 +1186,22 @@ class AdvancedRxFlowgraph(gr.top_block):
 
     def set_nf_gain(self, gain: float):
         self.nf_gain.set_k(gain)
+        if self.nf_gain_right is not None:
+            self.nf_gain_right.set_k(gain)
 
     def set_rx_muted(self, muted: bool):
         self.rx_mute.set_k(0.0 if muted else 1.0)
+        if self.rx_mute_right is not None:
+            self.rx_mute_right.set_k(0.0 if muted else 1.0)
+
+    def set_wfm_stereo(self, enabled: bool):
+        """MODE_WFM: decode the difference signal (when the station sends a pilot) or the sum only."""
+        if self.wfm is not None:
+            self.wfm.set_stereo_enabled(enabled)
+
+    def set_wfm_deemphasis(self, us: int):
+        if self.wfm is not None:
+            self.wfm.set_deemphasis(us)
 
     def set_fft_size(self, n: int):
         self.fft_probe.set_fft_size(n)

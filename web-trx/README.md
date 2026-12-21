@@ -13,7 +13,7 @@ und Stoppen geht per `web-trx start|stop`, mit den Skripten unter
 `scripts/` oder mit der Zeile „Web-TRX“ in der TX- und der RX-App.
 
 **Stand:**
-- **Empfang:** FM, SSB (USB/LSB) und M17 mit Audio im Browser. POCSAG wird dekodiert.
+- **Empfang:** FM, SSB (USB/LSB), M17 und WFM-Rundfunk (Stereo) mit Audio im Browser. POCSAG wird dekodiert.
 - **APRS:** Stationen auf der Karte und Nachrichten, nur über Funk.
 - **Wasserfall:** echtes Zoom-FFT, Mittelung, automatischer Pegel.
 - **Senden:** FM, SSB (USB/LSB) und M17 mit Audio aus dem Browser, mit Audio-Aufbereitung und Leistungsregler.
@@ -412,7 +412,7 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
   für FT8, JS8 und als M17-Vorbelegung. Startwert aus `WEB_TRX_STATION_CALL` /
   `WEB_TRX_STATION_LOCATOR` in `web-trx.env`.
 - Empfang: FM (mit De-Emphasis), SSB (USB/LSB), M17 mit Anzeige des
-  Rufzeichens, RADE (Sync/SNR), RTTY- und POCSAG-Dekodierung im Panel
+  Rufzeichens, WFM-Rundfunk in Stereo (48 kS/s, Stereo-Schalter, De-Emphasis, Pilot-Anzeige; nur Empfang, ab 1 MS/s Abtastrate), RADE (Sync/SNR), RTTY- und POCSAG-Dekodierung im Panel
   „Empfang“; Demod-Audio im Browser.
 - Wasserfall und Spektrum im SDR++-Stil:
   - Klick-zum-Tunen, echtes Zoom-FFT ×1…×64, Mittelung, FFT-Größe.

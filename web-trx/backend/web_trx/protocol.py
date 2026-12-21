@@ -24,6 +24,7 @@ class BinaryFrameType(enum.IntEnum):
     SPECTRUM_ROW = 0x01  # server -> client
     RX_AUDIO = 0x02  # server -> client
     TX_AUDIO = 0x03  # client -> server (microphone)
+    RX_AUDIO_STEREO = 0x04  # server -> client: like RX_AUDIO, but interleaved left/right (WFM)
 
 
 _SPECTRUM_HEADER = struct.Struct("<BIdd")  # type, generation, center_hz, span_hz
@@ -48,8 +49,11 @@ def decode_spectrum_row(frame: bytes) -> dict:
     return {"generation": generation, "center_hz": center_hz, "span_hz": span_hz, "row": row}
 
 
-def encode_rx_audio(pcm16: bytes, sample_rate_hz: int) -> bytes:
-    return _AUDIO_HEADER.pack(BinaryFrameType.RX_AUDIO, sample_rate_hz) + pcm16
+def encode_rx_audio(pcm16: bytes, sample_rate_hz: int, channels: int = 1) -> bytes:
+    """`pcm16`: little-endian int16, interleaved left/right when `channels` is 2 (its own frame type: a client that only
+    knows mono audio never sees it)."""
+    frame_type = BinaryFrameType.RX_AUDIO_STEREO if channels == 2 else BinaryFrameType.RX_AUDIO
+    return _AUDIO_HEADER.pack(frame_type, sample_rate_hz) + pcm16
 
 
 def decode_tx_audio(frame: bytes) -> tuple[int, bytes]:

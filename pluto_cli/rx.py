@@ -29,7 +29,7 @@ from pluto_advanced_rx.pocsag_state import PocsagState
 from pluto_advanced_rx.psk31_state import Psk31ChatState
 from pluto_advanced_rx.rtty_state import RttyChatState
 
-from . import runtime
+from . import runtime, wfm_rx
 
 MODES = ("fm", "ssb", "lsb", "rade", "m17", "baseband")
 
@@ -635,3 +635,4 @@ def add_subparsers(rx_subparsers):
     add_rade_subparser(rx_subparsers)
     add_m17_subparser(rx_subparsers)
     add_baseband_subparser(rx_subparsers)
+    wfm_rx.add_subparser(rx_subparsers)

@@ -8,6 +8,7 @@
 const FRAME_SPECTRUM = 0x01;
 const FRAME_RX_AUDIO = 0x02;
 const FRAME_TX_AUDIO = 0x03;
+const FRAME_RX_AUDIO_STEREO = 0x04;
 
 export interface SpectrumRow {
   generation: number;
@@ -18,7 +19,9 @@ export interface SpectrumRow {
 
 export interface AudioChunk {
   sampleRateHz: number;
+  /** Interleaved left/right when `channels` is 2. */
   pcm16: Int16Array;
+  channels: 1 | 2;
 }
 
 export interface ServerEvent {
@@ -98,11 +101,11 @@ export class WebTrxClient {
       const spanHz = view.getFloat64(13, true);
       const row = new Float32Array(buf.slice(21));
       this.onSpectrum({ generation, centerHz, spanHz, row });
-    } else if (type === FRAME_RX_AUDIO) {
+    } else if (type === FRAME_RX_AUDIO || type === FRAME_RX_AUDIO_STEREO) {
       // Matches protocol._AUDIO_HEADER = struct.Struct("<BI"): 1 + 4 = 5 bytes.
       const sampleRateHz = view.getUint32(1, true);
       const pcm16 = new Int16Array(buf.slice(5));
-      this.onAudio({ sampleRateHz, pcm16 });
+      this.onAudio({ sampleRateHz, pcm16, channels: type === FRAME_RX_AUDIO_STEREO ? 2 : 1 });
     }
   }
 

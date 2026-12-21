@@ -545,8 +545,13 @@ def fixed_tune_frequency(mode):
     return {"adsl": ADSL_LO_HZ, "adsb": ADSB_FREQ_HZ}.get(mode)
 
 
+WFM_MIN_SAMPLE_RATE_HZ = 960_000  # wfm.MIN_SAMPLE_RATE_HZ (tests/test_wfm_rx_app.py checks they agree)
+WFM_DEEMPHASIS_DEFAULT_US = 50
+WFM_BAND_HALF_WIDTH_HZ = 120_000  # the waterfall marker: a stereo signal's sidebands
+
+
 def fixed_tune_min_rate(mode):
-    return {"adsl": ADSL_MIN_SAMPLE_RATE_HZ, "adsb": ADSB_MIN_SAMPLE_RATE_HZ}.get(mode, 0)
+    return {"adsl": ADSL_MIN_SAMPLE_RATE_HZ, "adsb": ADSB_MIN_SAMPLE_RATE_HZ, "wfm": WFM_MIN_SAMPLE_RATE_HZ}.get(mode, 0)
 
 
 def fixed_tune_rtl_gain(mode):

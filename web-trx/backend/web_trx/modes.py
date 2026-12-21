@@ -99,6 +99,8 @@ JTTY_TONE_DEFAULT_HZ = 1500.0
 JTTY_RX_FREQ_DEFAULT_HZ = 1500
 JTTY_RX_TOLERANCE_DEFAULT_HZ = 50
 JTTY_RX_TOLERANCE_RANGE_HZ = (10, 500)
+WFM_DEEMPHASIS_CHOICES_US = (50, 75, 0)  # pluto_advanced_rx.wfm.DEEMPHASIS_CHOICES_US, checked by tests/test_modes.py
+WFM_DEEMPHASIS_DEFAULT_US = 50
 JTTY_DIAL_FREQS_HZ = (1_839_000, 3_572_000, 7_078_000, 10_140_000, 14_090_000, 18_104_000, 21_090_000, 24_920_000,
                       28_090_000, 50_160_000, 144_160_000)
 
@@ -114,6 +116,7 @@ def client_options() -> dict:
             "deemphasis_default": FM_DEEMPHASIS_DEFAULT,
             "ctcss_tones_hz": list(CTCSS_TONES_HZ),
         },
+        "wfm": {"deemphasis_choices_us": list(WFM_DEEMPHASIS_CHOICES_US), "deemphasis_default_us": WFM_DEEMPHASIS_DEFAULT_US},
         "rtty": {
             "mark_hz_default": RTTY_MARK_HZ_DEFAULT, "mark_hz_range": list(RTTY_MARK_HZ_RANGE),
             "shift_hz_default": RTTY_SHIFT_HZ_DEFAULT, "shift_hz_choices": list(RTTY_SHIFT_HZ_PRESETS),
@@ -150,6 +153,12 @@ def client_options() -> dict:
 def normalize_params(direction: str, mode: str, params: dict) -> dict:
     if mode == "fm":
         return _fm_tx(params) if direction == "tx" else _fm_rx(params)
+    if mode == "wfm" and direction == "rx":
+        _reject_unknown(params, {"stereo", "deemphasis_us"}, "wfm")
+        deemphasis = _number(params, "deemphasis_us", WFM_DEEMPHASIS_DEFAULT_US, "wfm")
+        if deemphasis not in WFM_DEEMPHASIS_CHOICES_US:
+            raise ValueError(f"wfm: deemphasis_us must be one of {WFM_DEEMPHASIS_CHOICES_US}")
+        return {"stereo": _bool(params, "stereo", True), "deemphasis_us": int(deemphasis)}
     if mode == "rtty":
         return _rtty(params, with_text=direction == "tx")
     if mode == "digitext" and direction == "tx":

@@ -88,6 +88,9 @@ SCAN_TIMEOUT_S = 5.0
 AUDIO_DECIMATION = 3
 AUDIO_RATE_HZ = rx_config.AUDIO_RATE // AUDIO_DECIMATION
 AUDIO_CHUNK_SAMPLES = AUDIO_RATE_HZ // 10  # 100 ms per WS frame, same cadence as SimBackend
+WFM_AUDIO_RATE_HZ = rx_config.AUDIO_RATE  # music: the flowgraph's own 48 kS/s, left and right, no decimation
+WFM_AUDIO_CHUNK_SAMPLES = WFM_AUDIO_RATE_HZ // 10
+WFM_STATUS_S = 1.0
 
 RX_DEMOD_MODES = {
     "fm": AdvancedRxFlowgraph.MODE_FM,
@@ -95,6 +98,7 @@ RX_DEMOD_MODES = {
     "lsb": AdvancedRxFlowgraph.MODE_LSB,
     "m17": AdvancedRxFlowgraph.MODE_M17,
     "rade": AdvancedRxFlowgraph.MODE_RADE,
+    "wfm": AdvancedRxFlowgraph.MODE_WFM,  # broadcast FM: stereo, 48 kS/s to the browser, its own tuning (flowgraph.lo_offset_hz)
     # Digimodes run as a parallel branch next to a demodulator (one at a
     # time, fixed at construction -- pluto_cli/rx.py): POCSAG next to FM,
     # RTTY next to USB so the tones are audible too.
@@ -137,6 +141,7 @@ def rx_bands() -> dict[str, list[float]]:
         "lsb": [-ssb_hi, -ssb_lo],
         "rade": [rx_config.RADE_OFDM_LOW_HZ, rx_config.RADE_OFDM_HIGH_HZ],
         "m17": [-m17_half, m17_half],
+        "wfm": [-rx_config.WFM_BAND_HALF_WIDTH_HZ, rx_config.WFM_BAND_HALF_WIDTH_HZ],
         "adsl": [min(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ - ADSL_CHANNEL_HALF_HZ,
                  max(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ + ADSL_CHANNEL_HALF_HZ],
         "adsb": [-ADSB_HALF_BAND_HZ, ADSB_HALF_BAND_HZ],
@@ -256,6 +261,29 @@ class _AudioTap(gr.sync_block):
             pcm16 = (np.clip(chunk, -1.0, 1.0) * 32767).astype("<i2")
             self._deliver(pcm16.tobytes())
         return len(samples)
+
+
+class _StereoAudioTap(gr.sync_block):
+    """WFM: left and right float audio -> interleaved 16-bit PCM chunks for `deliver(pcm16_bytes, channels)`. A sink, like
+    _AudioTap."""
+
+    def __init__(self, deliver):
+        gr.sync_block.__init__(self, name="web_trx_stereo_audio_tap", in_sig=[np.float32, np.float32], out_sig=None)
+        self._deliver = deliver
+        self._pending: list[np.ndarray] = []
+        self._pending_len = 0
+
+    def work(self, input_items, output_items):
+        n = len(input_items[0])
+        self._pending.append(np.stack((input_items[0], input_items[1]), axis=1))
+        self._pending_len += n
+        if self._pending_len >= WFM_AUDIO_CHUNK_SAMPLES:
+            chunk = np.concatenate(self._pending)
+            self._pending.clear()
+            self._pending_len = 0
+            pcm16 = (np.clip(chunk, -1.0, 1.0) * 32767).astype("<i2")
+            self._deliver(pcm16.tobytes(), 2)
+        return n
 
 
 class _BrowserMicSource(gr.sync_block):
@@ -457,7 +485,14 @@ class GnuRadioBackend(SessionBackend):
         if st.connection is None:
             raise SessionError(f"{direction}: not connected")
         if direction == "rx":
-            await self._select_rx_mode(mode, params)
+            tb = st.tb
+            if mode == "wfm" and st.mode == "wfm" and tb is not None and tb.wfm is not None:
+                # Stereo and de-emphasis only change constants and taps: no rebuild, no gap in the audio.
+                await asyncio.to_thread(tb.set_wfm_stereo, bool(params.get("stereo", True)))
+                await asyncio.to_thread(tb.set_wfm_deemphasis, int(params.get("deemphasis_us", rx_config.WFM_DEEMPHASIS_DEFAULT_US)))
+                st.mode_params = dict(params)
+            else:
+                await self._select_rx_mode(mode, params)
         else:
             await self._select_tx_mode(mode, params)
         self._save_settings()
@@ -857,6 +892,8 @@ class GnuRadioBackend(SessionBackend):
                              if _supports_direct_sampling(st.device_type) else 0),
             frequency_correction_ppm=float(st.gains.get("freq_correction_ppm", 0.0)),
             fm_deemphasis=bool(params.get("deemphasis", rx_config.FM_DEEMPH_DEFAULT)),
+            wfm_stereo=bool(params.get("stereo", True)),
+            wfm_deemphasis_us=int(params.get("deemphasis_us", rx_config.WFM_DEEMPHASIS_DEFAULT_US)),
             active_digimode=RX_DIGIMODES.get(mode),
             on_pocsag_message=self._on_pocsag_message,
             on_adsl_packet=self._on_adsl_packet,
@@ -884,17 +921,23 @@ class GnuRadioBackend(SessionBackend):
             js8_backend=params.get("decoder", "auto"),
         )
         try:
-            decim = gr_filter.rational_resampler_fff(1, AUDIO_DECIMATION)
-            tap = _AudioTap(self._deliver_audio)
-            tb.connect(tb.nf_gain, decim, tap)
-            # connect() holds no Python reference -- without this, the
-            # gateway block gets garbage-collected under the running
-            # scheduler (seen as a C++ terminate on real hardware).
-            tb.web_trx_audio_tap = (decim, tap)
+            if tb.wfm is not None:
+                tap = _StereoAudioTap(self._deliver_audio)
+                tb.connect(tb.nf_gain, (tap, 0))
+                tb.connect(tb.nf_gain_right, (tap, 1))
+                tb.web_trx_audio_tap = (tap,)
+            else:
+                decim = gr_filter.rational_resampler_fff(1, AUDIO_DECIMATION)
+                tap = _AudioTap(self._deliver_audio)
+                tb.connect(tb.nf_gain, decim, tap)
+                # connect() holds no Python reference -- without this, the
+                # gateway block gets garbage-collected under the running
+                # scheduler (seen as a C++ terminate on real hardware).
+                tb.web_trx_audio_tap = (decim, tap)
             # Channel power for squelch and level meter: after the FM
-            # channel filter, or the SSB filter for sideband modes.
+            # channel filter, or the SSB filter for sideband modes; WFM has its own 240 kHz channel.
             probe = analog.probe_avg_mag_sqrd_c(0.0, LEVEL_PROBE_ALPHA)
-            tb.connect(tb.ssb_filter if mode in SIDEBAND_RX_MODES else tb.fm_channel_filter, probe)
+            tb.connect(tb.wfm.channel if tb.wfm is not None else tb.ssb_filter if mode in SIDEBAND_RX_MODES else tb.fm_channel_filter, probe)
             tb.web_trx_level_probe = probe
             tb.set_fft_size(int(st.gains.get("fft_size", DEFAULT_FFT_SIZE)))
             for name in ("fft_zoom", "fft_avg"):
@@ -968,7 +1011,7 @@ class GnuRadioBackend(SessionBackend):
                 span_hz = tb.sample_rate / probe.zoom
                 for row in rows:
                     await self._on_spectrum(SpectrumFrame(
-                        row=row, center_hz=tb.nominal_freq_hz + probe.view_offset_hz, span_hz=span_hz, generation=generation,
+                        row=row, center_hz=tb.spectrum_center_hz() + probe.view_offset_hz, span_hz=span_hz, generation=generation,
                     ))
             except Exception:  # keep the loop alive across rebuilds
                 logger.exception("spectrum poll failed")
@@ -977,7 +1020,8 @@ class GnuRadioBackend(SessionBackend):
         """Opens at the threshold, closes SQUELCH_HYSTERESIS_DB below it
         after SQUELCH_HANG_S (no chopping on fades/syllable gaps). Reports
         the level for the frontend's meter."""
-        last_report = closed_since = 0.0
+        last_report = closed_since = last_wfm = 0.0
+        last_pilot = None
         while True:
             await asyncio.sleep(SQUELCH_POLL_S)
             tb = self.rx.tb
@@ -997,11 +1041,20 @@ class GnuRadioBackend(SessionBackend):
             if now - last_report >= LEVEL_REPORT_S:
                 last_report = now
                 await self._emit_event("rx_level", {"level_db": round(level_db, 1), "squelch_open": self._squelch_open})
+            wfm = getattr(tb, "wfm", None)
+            if wfm is not None:
+                pilot = wfm.pilot_present()
+                if pilot != last_pilot or now - last_wfm >= WFM_STATUS_S:
+                    last_pilot, last_wfm = pilot, now
+                    await self._emit_event("wfm_status", {"pilot": pilot, "pilot_khz": round(wfm.pilot_deviation_hz() / 1000, 2)})
+            else:
+                last_pilot = None
 
-    def _deliver_audio(self, pcm16: bytes) -> None:
+    def _deliver_audio(self, pcm16: bytes, channels: int = 1) -> None:
         if not self._squelch_open or _rx_silent(self.rx.mode):
             return  # the browser's player just runs dry (silence), no bandwidth used
-        self._from_gr_thread(self._on_audio(AudioFrame(pcm16=pcm16, sample_rate_hz=AUDIO_RATE_HZ)))
+        rate = WFM_AUDIO_RATE_HZ if channels == 2 else AUDIO_RATE_HZ
+        self._from_gr_thread(self._on_audio(AudioFrame(pcm16=pcm16, sample_rate_hz=rate, channels=channels)))
 
     def _on_pocsag_message(self, msg: dict) -> None:
         if msg.get("uncorrectable"):
