@@ -343,7 +343,7 @@ pluto-cli devices ensure-loopback --rx-output
 # and Playback to a device patched from "pluto-advanced-rx-output".
 # (Use qpwgraph, or `pluto-cli devices list-audio-monitors`, to patch them.)
 
-pluto-cli tx baseband --freq 432150000 --audio-device "monitor:pluto-tx-input" \
+pluto-cli tx baseband --freq 432150000 --audio-device "monitor:output.pluto-tx-input" \
     --duration 30 --yes
 pluto-cli rx baseband --freq 432150000 --audio-out "pluto-advanced-rx-output" \
     --duration 30
