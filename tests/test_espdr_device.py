@@ -100,10 +100,11 @@ class EspdrDeviceTests(unittest.TestCase):
         self.assertEqual(config.in_amateur_band(2.345e9), "13cm")
         self.assertLessEqual(cls.default_power_ceiling, 0.0)
 
-    def test_only_constant_envelope_modes_are_supported(self):
+    def test_only_the_modes_received_on_the_air_are_offered(self):
         cls = devices.DEVICE_REGISTRY["espdr"]
-        self.assertTrue(cls.supports_mode("fm") and cls.supports_mode("m17"))
-        for name in ("ssb", "lsb", "freedv", "rade", "psk31", "ft8", "js8", "digitext", "meshtastic", "meshcore", "filebroadcast", "pocsag"):
+        for name in ("fm", "m17", "rtty", "psk31", "freedv", "rade"):
+            self.assertTrue(cls.supports_mode(name), name)
+        for name in ("ssb", "lsb", "ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "pocsag", "baseband"):
             self.assertFalse(cls.supports_mode(name), name)
         for kind in ("pluto", "hackrf", "soundcard", "aioc"):
             if kind in devices.DEVICE_REGISTRY:
@@ -242,7 +243,7 @@ class EspdrDeviceTests(unittest.TestCase):
         rc = cli_tx._run(args, FG.MODE_SSB, Emitter())
         self.assertEqual(rc, 1)
         self.assertIn("cannot send ssb", messages[0])
-        self.assertIn("fm, m17", messages[0])
+        self.assertIn("fm, freedv, m17, psk31, rade, rtty", messages[0])
 
     # ---- the I/Q path
     def device(self, mode, frequency=2.345e9):
@@ -293,6 +294,18 @@ class EspdrDeviceTests(unittest.TestCase):
             d.pre_key()
             d.post_unkey()
         self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "iq-heat-X.json")))
+
+    def test_the_model_is_found_when_the_bridge_is_named_by_a_link(self):
+        link = os.path.join(self.tmp.name, "usb-bridge")
+        os.symlink("/dev/null", link)
+        asked = []
+        with mock.patch.object(espdr_config, "board_model", lambda bridge=None: asked.append(bridge)):
+            d = devices.build_device("espdr", "," + link, 2.345e9)
+            self.addCleanup(d.force_safe_state)
+            d.prepare_for_start()
+            d.pre_key()
+            d.post_unkey()
+        self.assertEqual(asked, ["/dev/null"])
 
     def test_the_power_changes_during_an_iq_session(self):
         d = self.device("rtty")
@@ -441,7 +454,7 @@ class EspdrGuiTests(unittest.TestCase):
         before = {m: self.enabled(w, m) for m in FG.MODE_NAMES if m not in (FG.MODE_MESHTASTIC, FG.MODE_MESHCORE) or True}
         self.select(w, "espdr")
         self.assertTrue(self.enabled(w, FG.MODE_FM))
-        for m in (FG.MODE_SSB, FG.MODE_LSB, FG.MODE_PSK31, FG.MODE_RTTY, FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
+        for m in (FG.MODE_SSB, FG.MODE_LSB, FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
             self.assertFalse(self.enabled(w, m), FG.MODE_NAMES[m])
         self.assertEqual(self.enabled(w, FG.MODE_M17), txf.M17_AVAILABLE)
         self.select(w, "fake")

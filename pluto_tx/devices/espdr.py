@@ -7,6 +7,8 @@ I/Q (every other mode): the chip's playback engine, 100 000 complex samples a se
 baseband's magnitude 1 is full scale there, IQ_SCALE brings each mode's level to it. This way is the less precise one in frequency: the
 carrier starts some hundred Hz off and only its change during the transmission is cancelled.
 
+supported_modes lists what has been received on the air: the receiver needs AFC for the I/Q modes, RTTY and PSK31 above all.
+
 The host side is the `espdr` package, shipped in this repository as ./espdr (a copy of github.com/jochenhammes/esp32-sdr-trx,
 synchronised by tools/sync-espdr.sh; do not edit it here). Needs numpy and pyserial, and esptool 5 or newer to load the firmware into
 the board's RAM (`pipx install esptool`; see ./install.sh espdr).
@@ -20,6 +22,7 @@ The frequency cannot change while a session runs: set_frequency() while keyed is
 Connection string: "" (find the board), "NATIVE_PORT" (the board's own USB port, the firmware must already run), or "NATIVE_PORT,BRIDGE_PORT"
 (the board's USB-UART port loads the firmware: "/dev/ttyACM1,/dev/ttyACM0", or ",/dev/ttyACM0" if only the bridge is known)."""
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -40,6 +43,7 @@ SESSION_LIMIT_S = 3600                # the chip's own limit on one session
 SWITCH_ON_DRIFT_HZ = 210              # espdr-tx's default of --drift (the first seconds of a cold start)
 PUSH_TIMEOUT_S = 2.0
 POLAR_MODES = frozenset({"fm", "m17"})  # constant envelope: only the frequency is sent
+NARROW_MODES = frozenset({"rtty", "psk31"})  # narrow enough that the carrier's drift matters to the receiver
 # Factor on the flowgraph's baseband per mode (1.0 where none is given), so that its peak sits near 0.9 of full scale: measured peaks are
 # RTTY and PSK31 0.73, FreeDV 0.51, RADE 1.30, SSB 0.93. Above 1.0 the Shaper limits and counts.
 IQ_SCALE = {"rtty": 1.25, "psk31": 1.25, "freedv": 1.75, "rade": 0.7}
@@ -129,8 +133,8 @@ class EspdrDevice(TxDevice):
     supports_persistent_sink = True       # the sink object stays; it drops samples while no session runs
     supports_frequency_correction = True  # the board's crystal is off by some ppm (a few kHz at 2.3 GHz)
     tx_end_loss_s = 0.0                   # post_unkey() waits until the chip has played everything
-    # What a constant-envelope baseband can carry: the frequency is all that is sent.
-    supported_modes = frozenset({"fm", "m17"})
+    supported_modes = POLAR_MODES | {"rtty", "psk31", "freedv", "rade"}
+    supported_modes_reason = "its carrier drifts by some hundred Hz, and only modes received on the air are offered"
 
     # One stage, in dB against the strongest gain code of the chip (code 64); 0.28 dB per code over 17.9 dB. "Off" is the end of the session.
     power_stages = (
@@ -199,7 +203,8 @@ class EspdrDevice(TxDevice):
 
     def _make_thermal(self, session, carrier_hz, rate):
         """-> (thermal model of this board, its file), or (None, None) if the board has none."""
-        path = espdr_config.board_model(self._bridge)
+        bridge = os.path.realpath(self._bridge) if self._bridge else None    # the model is named after the port's serial number: not a link
+        path = espdr_config.board_model(bridge)
         if not path:
             return None, None
         params = espdr_thermal.load_params(path)
@@ -241,6 +246,9 @@ class EspdrDevice(TxDevice):
         lo_hz, _, offset = iqengine.tune(self.frequency_hz, self._frequency_correction_ppm)
         if not (lowest <= self.frequency_hz <= highest and lowest <= lo_hz <= highest):
             raise ValueError(f"{self._mode.upper()} on the ESP32-S3 works from {lowest / 1e6:.2f} to {highest / 1e6:.2f} MHz only")
+        if self._mode in NARROW_MODES:
+            log.warning("the ESP32-S3's carrier drifts by some hundred Hz: the receiver of %s needs AFC, the start may be lost",
+                        self._mode.upper())
         (gain, phase), dc = self._iq_correction()
         thermal, model = self._make_thermal(session, self.frequency_hz, iqengine.HOST_RATE)
         drift = iqengine.Drift(thermal, espdr_config.heat_file(model)) if thermal else None

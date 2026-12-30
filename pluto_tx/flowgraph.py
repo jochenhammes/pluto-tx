@@ -233,7 +233,7 @@ class PlutoTxFlowgraph(gr.top_block):
             # LoRa is RF-only (125-500 kHz wide) -- a 48 kHz soundcard can't carry it.
             mode = self.MODE_FM
         if not device_cls.supports_mode(self.MODE_NAMES.get(mode, "")):
-            # a device that carries only some modes (the ESP32-S3: constant-envelope ones; the X6200: no FM over USB audio)
+            # a device that carries only some modes (the ESP32-S3: those received on the air; the X6200: no FM over USB audio)
             mode = self.MODE_FM if device_cls.supports_mode("fm") else self.MODE_RTTY
         self.mode = mode  # the ACTUAL mode (post-fallback) -- GUI reads this
         # to sync mode_combo's initial selection, otherwise it always shows
