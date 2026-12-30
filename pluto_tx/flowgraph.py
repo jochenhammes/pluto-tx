@@ -2500,6 +2500,8 @@ class PlutoTxFlowgraph(gr.top_block):
             self._followed_hz = self.follow_device_frequency()  # pre_key() tunes the radio: not back to where it was
             self.device.set_power(self.device.primary_stage.name, self.target_power)
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))
+        else:
+            self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))  # the ESP32-S3 sends some modes one way, others another
         self._m17_ending = False
         self._rade_ending = False
         if self.mode == self.MODE_MESHTASTIC and self._meshtastic_pending is None:
