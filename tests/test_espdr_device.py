@@ -12,6 +12,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
+from scipy import signal
 
 from pluto_tx import config, devices
 from pluto_tx import flowgraph as txf
@@ -102,9 +103,9 @@ class EspdrDeviceTests(unittest.TestCase):
 
     def test_only_the_modes_received_on_the_air_are_offered(self):
         cls = devices.DEVICE_REGISTRY["espdr"]
-        for name in ("fm", "m17", "rtty", "psk31", "freedv", "rade"):
+        for name in ("fm", "m17", "rtty", "psk31", "freedv", "rade", "pocsag"):
             self.assertTrue(cls.supports_mode(name), name)
-        for name in ("ssb", "lsb", "ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "pocsag", "baseband"):
+        for name in ("ssb", "lsb", "ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "baseband"):
             self.assertFalse(cls.supports_mode(name), name)
         for kind in ("pluto", "hackrf", "soundcard", "aioc"):
             if kind in devices.DEVICE_REGISTRY:
@@ -243,7 +244,7 @@ class EspdrDeviceTests(unittest.TestCase):
         rc = cli_tx._run(args, FG.MODE_SSB, Emitter())
         self.assertEqual(rc, 1)
         self.assertIn("cannot send ssb", messages[0])
-        self.assertIn("fm, freedv, m17, psk31, rade, rtty", messages[0])
+        self.assertIn("fm, freedv, m17, pocsag, psk31, rade, rtty", messages[0])
 
     # ---- the I/Q path
     def device(self, mode, frequency=2.345e9):
@@ -306,6 +307,34 @@ class EspdrDeviceTests(unittest.TestCase):
             d.pre_key()
             d.post_unkey()
         self.assertEqual(asked, ["/dev/null"])
+
+    def test_pocsag_goes_the_polar_way_and_decodes_from_the_records(self):
+        from espdr import txmodes
+        from pluto_tx import pocsag_codec
+        from tests.test_pocsag_flowgraph import RATE, rx_messages
+        text = "DA2JH ESP32 POCSAG ENDE123"
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_POCSAG, source=FG.SRC_FILE, wav_path=self.wav,
+                pocsag_text=text, pocsag_ric=1234567, pocsag_baud=1200)
+        self.addCleanup(fg.shutdown_safe)
+        self.assertEqual(fg.mode, FG.MODE_POCSAG)
+        fg.start()
+        for _ in range(2):                  # a repeat series keys once per call
+            self.esp.played.clear()
+            fg.key_ptt()
+            time.sleep(fg.pocsag_hold_s)
+            static_hz = fg.device._active.plan["static_hz"]
+            fg.unkey_ptt()
+            self.assertEqual([op for op, _ in self.esp.ops if op == txlink.TX_OP_IQ_BEGIN], [])
+            rec = np.array(self.esp.played, dtype=np.uint32)
+            hz = (rec & 0xFFFF).astype(np.uint16).view(np.int16) * txmodes.Q4_HZ
+            hz = signal.resample_poly(hz - static_hz, int(RATE), dev.UPDATE_RATE)
+            self.assertLess(np.abs(hz).max(), 6000)
+            self.assertGreater(np.percentile(np.abs(hz), 90), 4000)
+            iq = np.exp(2j * np.pi * np.cumsum(hz) / RATE).astype(np.complex64)
+            messages, _ = rx_messages(iq)
+            self.assertEqual([(m["ric"], pocsag_codec.decode_message(m)) for m in messages], [(1234567, text)])
+        fg.stop()
+        fg.wait()
 
     def test_the_power_changes_during_an_iq_session(self):
         d = self.device("rtty")

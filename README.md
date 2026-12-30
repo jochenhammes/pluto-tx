@@ -31,7 +31,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
 | **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
-| **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, M17, RTTY, PSK31, FreeDV und RADE, experimentell) |
+| **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
 | **Fernbetrieb** | `web-trx` — Browser-Oberfläche (FastAPI + Svelte) auf derselben Codebasis, ein Betreiber, Login, HTTPS |
 | **Sicherheit** | NOTAUS, von GNU Radio unabhängige Abschalt-Logik, Live-Hardware-Readout |
@@ -107,7 +107,7 @@ z. B. für eine TTS-Pipe ohne die GUI) nutzt dieselbe PTT-Logik
 Der Gerätetyp "ESP32-S3 (13 cm)" sendet mit einem ESP32-S3-Entwicklungsboard (mit **zwei** USB-Ports) im 13-cm-Band (2320–2450 MHz). Das Board hat
 keinen Sender im üblichen Sinn; `pluto-tx` nutzt zwei Wege, je nach Betriebsart:
 
-- **FM und M17** (konstante Hüllkurve): Der Testton des WLAN-Funkteils wird 40 000-mal pro Sekunde in der Frequenz gesteuert.
+- **FM, M17 und POCSAG** (konstante Hüllkurve): Der Testton des WLAN-Funkteils wird 40 000-mal pro Sekunde in der Frequenz gesteuert.
 - **RTTY, PSK31, FreeDV und RADE**: I/Q mit Amplitude, 100 000 Werte pro Sekunde, über die Wiedergabe-Einheit des Chips.
 
 Alle anderen Betriebsarten sind bei diesem Gerät gesperrt (GUI: ausgegraut mit Hinweis, `pluto-cli`: Fehlermeldung, Flowgraph: Rückfall auf FM).
@@ -126,7 +126,7 @@ Vor der ersten Sendung einmal den Lizenzhinweis bestätigen (das sendet nichts):
 [`espdr/` → docs/research/PLAN-M17.md in esp32-sdr-trx](https://github.com/jochenhammes/esp32-sdr-trx/blob/feature/m17/docs/research/PLAN-M17.md), Abschnitt 10):
 - Die M17-Kette von `pluto-tx` dekodiert das Signal (Rufzeichen und Sprache), auch noch am Ende einer 120-s-Sendung.
 - Mit dem Gerät selbst (`pluto-cli`, ein Board, ein PlutoSDR als Empfänger, 2345 MHz, −6 dB) getestet: M17 von einer WAV-Datei wird dekodiert (Rufzeichen, 4,5 s Sprache);
-  FM sendet und endet sauber; fünf Sendungen hintereinander ohne hängenden Träger (Träger innerhalb der Messauflösung von 0,22 s beim Tasten und beim Loslassen).
+  FM sendet und endet sauber; POCSAG (1200 Bd, 2350 MHz) liest `pluto-cli` live ohne Bitfehler, auch zweimal hintereinander; fünf Sendungen hintereinander ohne hängenden Träger (Träger innerhalb der Messauflösung von 0,22 s beim Tasten und beim Loslassen).
   **Nicht getestet:** die GUI im echten Betrieb, Mikrofonbetrieb über längere Zeit (Taktdrift Soundkarte gegen Chip), mehr als ein Board, 600-s-Sendungen.
 - **Außerhalb des Kanals ist der Sender nicht sauber**: die Nachbarfenster (9 kHz) liegen 37 dB (±12,5 kHz) und 46 dB (±25 kHz) unter der Kanalleistung,
   weiter draußen etwa −55 dBc bis ±200 kHz (FM/M17-Weg). Oberwellen sind **nicht gemessen**, die Leistung ist **nicht kalibriert**. Eine eigene Leistungsgrenze gibt es
@@ -574,7 +574,7 @@ weitere Rezepte) in [`pluto_cli/README.md`](pluto_cli/README.md).
 | **Soundkarte / externes Funkgerät** | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY | alle Modi außer LoRa, ADS-L und ADS-B (Audio Input, z.B. für RADE über ein SSB-Funkgerät) |
 | **Xiegu X6200** mit OpenX6X00 (USB-Audio und Hamlib-CAT, siehe [`docs/x6200/SPEC.md`](docs/x6200/SPEC.md)) | SSB, LSB, FreeDV 2020, RADE, Waterfall Writer, PSK31, RTTY, FT8, JS8, JTTY | SSB, LSB, RADE, die Digimodes über Audio; Abstimmung über CAT |
 | **AIOC-Adapter / analoges Funkgerät** (z. B. Quansheng UV-K5) | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY (Audio + echtes serielles PTT) | — (kein RX-Backend) |
-| **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, M17, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
+| **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, M17, POCSAG, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
 
 Geräteauswahl per editierbarem Dropdown ("Device") plus Scan- und
 Connect/Disconnect-Buttons. **Nur `pluto-tx`** hat zusätzlich ein

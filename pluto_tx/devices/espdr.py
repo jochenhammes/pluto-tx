@@ -1,7 +1,7 @@
 """ESP32-S3 TX backend: a Wi-Fi chip on 13 cm (2320..2450 MHz), which can send in two ways.
 
 Polar (POLAR_MODES): the chip's test tone, steered in frequency 40 000 times a second. The device keeps the instantaneous frequency of the
-flowgraph's complex baseband (espdr.polar.IqToPolar), which is all a signal with a CONSTANT ENVELOPE needs (FM, M17).
+flowgraph's complex baseband (espdr.polar.IqToPolar), which is all a signal with a CONSTANT ENVELOPE needs (FM, M17, POCSAG).
 
 I/Q (every other mode): the chip's playback engine, 100 000 complex samples a second (espdr.iqengine), so the amplitude is sent too. The
 baseband's magnitude 1 is full scale there, IQ_SCALE brings each mode's level to it. This way is the less precise one in frequency: the
@@ -39,10 +39,11 @@ log = logging.getLogger(__name__)
 UPDATE_RATE = 40_000                  # records the chip plays a second
 SAMPLE_RATE = 80_000                  # what the flowgraph runs this device at (2 samples per record, 5/3 of M17's 48 kHz)
 DEVIATION_RESERVE_HZ = 4_000.0        # of the +-19.2 kHz range of the records, kept free for the signal itself (M17 peaks at 3.5 kHz)
+POCSAG_RESERVE_HZ = 5_000.0           # POCSAG swings +-4.5 kHz
 SESSION_LIMIT_S = 3600                # the chip's own limit on one session
 SWITCH_ON_DRIFT_HZ = 210              # espdr-tx's default of --drift (the first seconds of a cold start)
 PUSH_TIMEOUT_S = 2.0
-POLAR_MODES = frozenset({"fm", "m17"})  # constant envelope: only the frequency is sent
+POLAR_MODES = frozenset({"fm", "m17", "pocsag"})  # constant envelope: only the frequency is sent
 NARROW_MODES = frozenset({"rtty", "psk31"})  # narrow enough that the carrier's drift matters to the receiver
 # Factor on the flowgraph's baseband per mode (1.0 where none is given), so that its peak sits near 0.9 of full scale: measured peaks are
 # RTTY and PSK31 0.73, FreeDV 0.51, RADE 1.30, SSB 0.93. Above 1.0 the Shaper limits and counts.
@@ -229,7 +230,8 @@ class EspdrDevice(TxDevice):
 
     def _start_polar(self, session):
         # the correction for the board's crystal is the flowgraph's ppm (set_frequency_correction_ppm), applied by plan_lo
-        plan = txlink.plan_lo(self.frequency_hz, self._frequency_correction_ppm, DEVIATION_RESERVE_HZ)
+        reserve = POCSAG_RESERVE_HZ if self._mode == "pocsag" else DEVIATION_RESERVE_HZ
+        plan = txlink.plan_lo(self.frequency_hz, self._frequency_correction_ppm, reserve)
         if abs(plan["miss_hz"]) > 20:
             log.warning("the ESP32's PLL word cannot reach %.6f MHz here; the signal will be at %.6f MHz (%+.0f Hz). Change the frequency "
                         "by a few kHz or tune the receiver there", self.frequency_hz / 1e6, plan["center_hz"] / 1e6, plan["miss_hz"])
