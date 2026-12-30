@@ -1416,6 +1416,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self.connect(gain_block, self._soundcard_sink)
 
     def set_mode(self, mode: int):
+        self._restore_rade_path()
         prev_mode = self.mode
         producers = self._tx_gain_producer_map()
         prev_producer = producers[prev_mode]
@@ -2504,6 +2505,7 @@ class PlutoTxFlowgraph(gr.top_block):
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))  # the ESP32-S3 sends some modes one way, others another
         self._m17_ending = False
         self._rade_ending = False
+        self._restore_rade_path()  # keyed again while the End-of-Over tail was still on the air
         if self.mode == self.MODE_MESHTASTIC and self._meshtastic_pending is None:
             ok, message, _info = self.prepare_meshtastic_tx()
             if not ok:
@@ -2889,6 +2891,7 @@ class PlutoTxFlowgraph(gr.top_block):
             self.lock()
             try:
                 self.disconnect(self.rade_tx_resampler, self.tx_gain)
+                self.connect(self.rade_tx_resampler, self._null_sink_rade)    # no output may be left open, unlock() refuses that
                 self.connect(self._rade_eoo_source, self.tx_gain)
             finally:
                 self.unlock()
@@ -2943,15 +2946,22 @@ class PlutoTxFlowgraph(gr.top_block):
         self.device.post_unkey()
         if not self.device.supports_persistent_sink:
             self._rebuild_device_sink()
+        self._restore_rade_path()
+        self._rade_ending = False
+        self._keyed = False
+
+    def _restore_rade_path(self):
+        """Puts the RADE encoder's resampler back on tx_gain in place of the End-of-Over tail; nothing to do without one."""
+        if self._rade_eoo_source is None:
+            return
         self.lock()
         try:
             self.disconnect(self._rade_eoo_source, self.tx_gain)
+            self.disconnect(self.rade_tx_resampler, self._null_sink_rade)
             self.connect(self.rade_tx_resampler, self.tx_gain)
         finally:
             self.unlock()
         self._rade_eoo_source = None
-        self._rade_ending = False
-        self._keyed = False
 
     def set_rade_eoo_enabled(self, enabled: bool):
         self.rade_eoo_enabled = enabled
@@ -2979,11 +2989,34 @@ class PlutoTxFlowgraph(gr.top_block):
         finally:
             self.unlock()
 
+    def emergency_stop(self):
+        """E-STOP: off the air now, without any tail. Never raises; the flowgraph stays up for the next over."""
+        self._unkey_now()
+        self.device.force_safe_state()
+
+    def _unkey_now(self):
+        """unkey_ptt() and the end of its tail at once. Never raises: if that fails, the transmitter is turned down step by step,
+        so that the caller still gets to force_safe_state()."""
+        try:
+            self.unkey_ptt()
+            self.finish_unkey_m17()
+            self.finish_unkey_rade()
+        except Exception as e:  # noqa: BLE001 -- nothing may keep the caller from forcing the safe state
+            print(f"WARNING: unkeying failed, turning the transmitter off: {e}", file=sys.stderr)
+            stage = self.device.primary_stage
+            for step in (lambda: self.tx_gain.set_k(0.0 + 0j), lambda: self.device.set_power(stage.name, stage.off_value),
+                         self.device.post_unkey):
+                try:
+                    step()
+                except Exception as step_error:  # noqa: BLE001
+                    print(f"WARNING: {step_error}", file=sys.stderr)
+            self._keyed = self._m17_ending = self._rade_ending = False
+
     def shutdown_safe(self):
         """Stop the flowgraph and force the TX chain dark. Safe to call more than once."""
         self.js8_cancel()
         if self._keyed:
-            self.unkey_ptt()
+            self._unkey_now()
         try:
             self.stop()
             self.wait()
