@@ -127,7 +127,8 @@ Vor der ersten Sendung einmal den Lizenzhinweis bestätigen (das sendet nichts):
 - Die M17-Kette von `pluto-tx` dekodiert das Signal (Rufzeichen und Sprache), auch noch am Ende einer 120-s-Sendung.
 - Mit dem Gerät selbst (`pluto-cli`, ein Board, ein PlutoSDR als Empfänger, 2345 MHz, −6 dB) getestet: M17 von einer WAV-Datei wird dekodiert (Rufzeichen, 4,5 s Sprache);
   FM sendet und endet sauber; POCSAG (1200 Bd, 2350 MHz) liest `pluto-cli` live ohne Bitfehler, auch zweimal hintereinander; fünf Sendungen hintereinander ohne hängenden Träger (Träger innerhalb der Messauflösung von 0,22 s beim Tasten und beim Loslassen).
-  **Nicht getestet:** die GUI im echten Betrieb, Mikrofonbetrieb über längere Zeit (Taktdrift Soundkarte gegen Chip), mehr als ein Board, 600-s-Sendungen.
+  Am 2026-12-30 mit der Desktop-App am Board ausprobiert: FM, USB, LSB, M17, POCSAG und RTTY funktionieren.
+  **Nicht getestet:** Mikrofonbetrieb über längere Zeit (Taktdrift Soundkarte gegen Chip), mehr als ein Board, 600-s-Sendungen.
 - **Außerhalb des Kanals ist der Sender nicht sauber**: die Nachbarfenster (9 kHz) liegen 37 dB (±12,5 kHz) und 46 dB (±25 kHz) unter der Kanalleistung,
   weiter draußen etwa −55 dBc bis ±200 kHz (FM/M17-Weg). Oberwellen sind **nicht gemessen**, die Leistung ist **nicht kalibriert**. Eine eigene Leistungsgrenze gibt es
   nicht: Regler und `--power` reichen von −17,9 bis 0 dB.
