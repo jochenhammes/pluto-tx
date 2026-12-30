@@ -12,7 +12,7 @@
 # The firmware images (rx.bin, tx.bin, bootloader.bin, partition-table.bin) are build products and not in git: they are copied from
 # src/espdr/images/ of the checkout (staged by its scripts/stage-images.sh after `make -C firmware images`, or taken from a release) and
 # their SHA-256 sums go into espdr/UPSTREAM. The script stops if they are missing; the device in pluto-tx needs tx.bin.
-# Never edit espdr/ here: change it in esp32-sdr-trx and run this script again. tests/test_espdr_sync.py checks that the copy and
+# Never edit espdr/ here: change it in esp32-sdr-trx and run this script again. tests/test_espdr_device.py (EspdrCopyTests) checks that the copy and
 # UPSTREAM agree with each other.
 set -euo pipefail
 
@@ -32,19 +32,20 @@ done
 [ -f "$src/src/espdr/txlink.py" ] || { echo "$src does not look like esp32-sdr-trx (src/espdr/txlink.py is missing)" >&2; exit 1; }
 ref="${ref:-$(git -C "$src" rev-parse HEAD)}"
 commit="$(git -C "$src" rev-parse --verify "$ref^{commit}")"
-if [ -n "$(git -C "$src" status --porcelain -- src/espdr LICENSE NOTICE)" ] && [ "$ref" = "$(git -C "$src" rev-parse HEAD)" ]; then
+if [ -n "$(git -C "$src" status --porcelain -- src/espdr LICENSE LICENSES NOTICE)" ] && [ "$ref" = "$(git -C "$src" rev-parse HEAD)" ]; then
     echo "note: $src has uncommitted changes in src/espdr; only the committed state $commit is copied" >&2
 fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-git -C "$src" archive "$commit" src/espdr LICENSE NOTICE | tar -x -C "$tmp"
+git -C "$src" archive "$commit" src/espdr LICENSE LICENSES NOTICE | tar -x -C "$tmp"
 
 rm -rf "$here/espdr"
 mkdir -p "$here/espdr"
 cp -a "$tmp/src/espdr/." "$here/espdr/"
 cp "$tmp/LICENSE" "$here/espdr/LICENSE"
 cp "$tmp/NOTICE" "$here/espdr/NOTICE"
+cp -a "$tmp/LICENSES" "$here/espdr/LICENSES"
 find "$here/espdr" -name __pycache__ -type d -prune -exec rm -rf {} +
 images="$src/src/espdr/images"
 for f in rx.bin tx.bin bootloader.bin partition-table.bin; do
@@ -58,7 +59,8 @@ cp "$images"/rx.bin "$images"/tx.bin "$images"/bootloader.bin "$images"/partitio
     echo "commit: $commit"
     echo "subject: $(git -C "$src" log -1 --format=%s "$commit")"
     echo "date: $(git -C "$src" log -1 --format=%cI "$commit")"
-    echo "licence: 0BSD (espdr/LICENSE); the rest of pluto-tx is GPL-3.0"
+    echo "licence: the Python code is 0BSD (espdr/LICENSE); images/tx.bin is GPL-3.0-or-later as a whole, and the images contain Espressif"
+    echo "  code under Apache-2.0 (espdr/NOTICE, espdr/LICENSES/); pluto-tx itself is GPL-3.0-or-later"
     echo "images (build products of the firmware of that repository, copied as they were; sha256 in espdr/images/SHA256SUMS.txt):"
     sed 's/^/  /' "$here/espdr/images/SHA256SUMS.txt"
 } > "$here/espdr/UPSTREAM"

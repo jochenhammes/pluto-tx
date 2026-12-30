@@ -2860,7 +2860,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 "Leave blank to find the ESP32-S3 board by its USB ports. Otherwise the board's own USB "
                 "port, optionally followed by its USB-UART port that loads the firmware: "
                 "/dev/ttyACM1,/dev/ttyACM0. Use Scan to list attached boards. The firmware is loaded "
-                "into the board's RAM when needed (nothing is written to its flash)."
+                "into the board's RAM when needed (nothing is written to its flash). The carrier drifts by "
+                "some hundred Hz: the receiver needs AFC, above all for RTTY and PSK31."
             )
         else:
             self.device_label.setText("HackRF Serial (blank = auto):")

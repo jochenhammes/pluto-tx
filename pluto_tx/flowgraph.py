@@ -233,7 +233,7 @@ class PlutoTxFlowgraph(gr.top_block):
             # LoRa is RF-only (125-500 kHz wide) -- a 48 kHz soundcard can't carry it.
             mode = self.MODE_FM
         if not device_cls.supports_mode(self.MODE_NAMES.get(mode, "")):
-            # a device that carries only some modes (the ESP32-S3: constant-envelope ones; the X6200: no FM over USB audio)
+            # a device that carries only some modes (the ESP32-S3: those received on the air; the X6200: no FM over USB audio)
             mode = self.MODE_FM if device_cls.supports_mode("fm") else self.MODE_RTTY
         self.mode = mode  # the ACTUAL mode (post-fallback) -- GUI reads this
         # to sync mode_combo's initial selection, otherwise it always shows
@@ -2500,6 +2500,8 @@ class PlutoTxFlowgraph(gr.top_block):
             self._followed_hz = self.follow_device_frequency()  # pre_key() tunes the radio: not back to where it was
             self.device.set_power(self.device.primary_stage.name, self.target_power)
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))
+        else:
+            self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))  # the ESP32-S3 sends some modes one way, others another
         self._m17_ending = False
         self._rade_ending = False
         if self.mode == self.MODE_MESHTASTIC and self._meshtastic_pending is None:

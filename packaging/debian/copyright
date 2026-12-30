@@ -64,8 +64,15 @@ Files: usr/share/pluto-tx/espdr/*
 Copyright: h0m3us3r (eSpDR), 2026 Jochen Hammes (esp32-sdr-trx)
 License: 0BSD
 Comment: Host side of https://github.com/jochenhammes/esp32-sdr-trx, see its NOTICE.
- espdr/images holds the prebuilt firmware; at build time it is linked with the
- vendor PHY library (libphy.a) of ESP-IDF v5.5, under Espressif's own terms.
+
+Files: usr/share/pluto-tx/espdr/images/*
+Copyright: h0m3us3r (eSpDR), 2026 Jochen Hammes (esp32-sdr-trx), Espressif Systems
+License: GPL-3.0-or-later and Apache-2.0
+Comment: Prebuilt firmware of that repository at the commit in espdr/UPSTREAM.
+ tx.bin is GPL-3.0-or-later as a whole (it contains iq_stream.c). The images
+ contain ESP-IDF code, Espressif's PHY library (libphy.a, published as a binary
+ only), bootloader and partition table under Apache-2.0, and libgcc (GPL-3.0 with
+ the GCC Runtime Library Exception). See espdr/NOTICE.
 
 License: GPL-3.0-or-later
  On Debian systems, the complete text of the GNU General Public License
@@ -88,6 +95,10 @@ License: BSD-3-Clause
 
 License: MIT
  See /usr/share/doc/pluto-tx/licenses/ft8_lib/LICENSE.
+
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License version 2.0 can be
+ found in /usr/share/common-licenses/Apache-2.0.
 
 License: public-domain
  See /usr/share/doc/pluto-tx/licenses/gr-m17/tinier-aes/LICENSE.

@@ -12,6 +12,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
+from scipy import signal
 
 from pluto_tx import config, devices
 from pluto_tx import flowgraph as txf
@@ -21,8 +22,9 @@ Q4_HZ = 30e6 / 65536 / 16                 # one unit of the frequency field of a
 
 espdr_available = devices.ESPDR_AVAILABLE
 if espdr_available:
-    from espdr import config as espdr_config, nb, sim, txlink
+    from espdr import board, config as espdr_config, iqengine, nb, rtty, sim, txlink
     from pluto_tx.devices import espdr as dev
+    REAL_OPEN_LINK = dev.EspdrDevice._open_link          # the tests below replace it
 
 
 def tone_wav(path, seconds=3.0, rate=8000):
@@ -40,6 +42,13 @@ def record_freq_hz(rec):
     return (rec & 0xFFFF).astype(np.uint16).view(np.int16).astype(float) * Q4_HZ
 
 
+def record_iq(rec):
+    """The complex samples (in DAC units) of the records of an I/Q session."""
+    i = (rec & 0xFFFF).astype(np.uint16).view(np.int16) / 64.0
+    q = (rec >> 16).astype(np.uint16).view(np.int16) / 64.0
+    return i + 1j * q
+
+
 @unittest.skipUnless(espdr_available, "the espdr package (./espdr) is not importable here")
 class EspdrDeviceTests(unittest.TestCase):
     def setUp(self):
@@ -55,6 +64,9 @@ class EspdrDeviceTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         p = mock.patch.object(espdr_config, "board_model", lambda bridge=None: None)       # no thermal model of a real board here
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.tmp.name})                # and no I/Q correction of one
         p.start()
         self.addCleanup(p.stop)
 
@@ -89,10 +101,11 @@ class EspdrDeviceTests(unittest.TestCase):
         self.assertEqual(config.in_amateur_band(2.345e9), "13cm")
         self.assertLessEqual(cls.default_power_ceiling, 0.0)
 
-    def test_only_constant_envelope_modes_are_supported(self):
+    def test_only_the_modes_received_on_the_air_are_offered(self):
         cls = devices.DEVICE_REGISTRY["espdr"]
-        self.assertTrue(cls.supports_mode("fm") and cls.supports_mode("m17"))
-        for name in ("ssb", "lsb", "freedv", "rade", "psk31", "ft8", "js8", "digitext", "meshtastic", "meshcore", "filebroadcast", "pocsag"):
+        for name in ("fm", "m17", "pocsag", "ssb", "lsb", "rtty", "psk31", "freedv", "rade"):
+            self.assertTrue(cls.supports_mode(name), name)
+        for name in ("ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "baseband"):
             self.assertFalse(cls.supports_mode(name), name)
         for kind in ("pluto", "hackrf", "soundcard", "aioc"):
             if kind in devices.DEVICE_REGISTRY:
@@ -182,7 +195,8 @@ class EspdrDeviceTests(unittest.TestCase):
         fg.set_target_power(-6.0)
         self.assertEqual(self.middle_code(self.transmit(fg, 1.5)), txmodes.peak_code(-6.0))
 
-    def test_the_default_power_is_the_conservative_ceiling(self):
+    def test_the_default_power_is_the_full_range(self):
+        self.assertEqual(dev.EspdrDevice.default_power_ceiling, 0.0)
         from espdr import txmodes
         self.assertEqual(self.middle_code(self.transmit(self.flowgraph(FG.MODE_FM), 1.5)),
                          txmodes.peak_code(dev.EspdrDevice.default_power_ceiling))
@@ -214,7 +228,7 @@ class EspdrDeviceTests(unittest.TestCase):
         fg.wait()
 
     def test_an_unsupported_mode_falls_back_to_fm(self):
-        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_SSB, source=FG.SRC_FILE, wav_path=self.wav)
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_BASEBAND, source=FG.SRC_FILE, wav_path=self.wav)
         self.addCleanup(fg.shutdown_safe)
         self.assertEqual(fg.mode, FG.MODE_FM)
 
@@ -227,10 +241,174 @@ class EspdrDeviceTests(unittest.TestCase):
                 messages.append(message)
 
         args = mock.Mock(device="espdr", uri="")
-        rc = cli_tx._run(args, FG.MODE_SSB, Emitter())
+        rc = cli_tx._run(args, FG.MODE_BASEBAND, Emitter())
         self.assertEqual(rc, 1)
-        self.assertIn("cannot send ssb", messages[0])
-        self.assertIn("fm, m17", messages[0])
+        self.assertIn("cannot send baseband", messages[0])
+        self.assertIn("fm, freedv, lsb, m17, pocsag, psk31, rade, rtty, ssb", messages[0])
+
+    # ---- the I/Q path
+    def device(self, mode, frequency=2.345e9):
+        d = devices.build_device("espdr", "", frequency)
+        self.addCleanup(d.force_safe_state)
+        d.prepare_for_start()
+        d.select_mode(mode)
+        return d
+
+    def test_the_mode_decides_which_way_a_session_goes(self):
+        for mode, op in (("fm", txlink.TX_OP_BEGIN), ("m17", txlink.TX_OP_BEGIN), ("rtty", txlink.TX_OP_IQ_BEGIN), ("ssb", txlink.TX_OP_IQ_BEGIN)):
+            self.esp.ops.clear()
+            d = self.device(mode)
+            d.pre_key()
+            d.post_unkey()
+            begins = [o for o, _ in self.esp.ops if o in (txlink.TX_OP_BEGIN, txlink.TX_OP_IQ_BEGIN)]
+            self.assertEqual(begins, [op], mode)
+
+    def test_an_iq_session_keeps_the_band_edges_free(self):
+        d = self.device("rtty", 2.320e9)
+        with self.assertRaises(ValueError):
+            d.pre_key()
+        self.assertNotIn(txlink.TX_OP_IQ_BEGIN, [o for o, _ in self.esp.ops])
+        d.select_mode("fm")                                    # the polar path reaches the edge
+        d.pre_key()
+        d.post_unkey()
+
+    def test_missing_model_and_correction_are_named_in_the_log(self):
+        d = self.device("rtty")
+        with self.assertLogs("pluto_tx.devices.espdr", level="WARNING") as log:
+            d.pre_key()
+        d.post_unkey()
+        self.assertIn("no I/Q correction", "".join(log.output))
+        self.assertIn("no thermal model", "".join(log.output))
+        espdr_config.iq_correction_file().parent.mkdir(parents=True)
+        espdr_config.iq_correction_file().write_text("{")
+        with self.assertLogs("pluto_tx.devices.espdr", level="WARNING") as log:
+            d.pre_key()
+        d.post_unkey()
+        self.assertIn("cannot be read", "".join(log.output))
+
+    def test_a_board_with_a_thermal_model_remembers_how_warm_it_was_left(self):
+        model = os.path.join(self.tmp.name, "thermal-X.json")
+        with open(model, "w") as fh:
+            fh.write("{}")
+        with mock.patch.object(espdr_config, "board_model", lambda bridge=None: model):
+            d = self.device("rtty")
+            d.pre_key()
+            d.post_unkey()
+        self.assertTrue(os.path.exists(os.path.join(self.tmp.name, "iq-heat-X.json")))
+
+    def test_the_model_is_found_when_the_bridge_is_named_by_a_link(self):
+        link = os.path.join(self.tmp.name, "usb-bridge")
+        os.symlink("/dev/null", link)
+        asked = []
+        with mock.patch.object(espdr_config, "board_model", lambda bridge=None: asked.append(bridge)):
+            d = devices.build_device("espdr", "," + link, 2.345e9)
+            self.addCleanup(d.force_safe_state)
+            d.prepare_for_start()
+            d.pre_key()
+            d.post_unkey()
+        self.assertEqual(asked, ["/dev/null"])
+
+    def test_pocsag_goes_the_polar_way_and_decodes_from_the_records(self):
+        from espdr import txmodes
+        from pluto_tx import pocsag_codec
+        from tests.test_pocsag_flowgraph import RATE, rx_messages
+        text = "DA2JH ESP32 POCSAG ENDE123"
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_POCSAG, source=FG.SRC_FILE, wav_path=self.wav,
+                pocsag_text=text, pocsag_ric=1234567, pocsag_baud=1200)
+        self.addCleanup(fg.shutdown_safe)
+        self.assertEqual(fg.mode, FG.MODE_POCSAG)
+        fg.start()
+        for _ in range(2):                  # a repeat series keys once per call
+            self.esp.played.clear()
+            fg.key_ptt()
+            time.sleep(fg.pocsag_hold_s)
+            static_hz = fg.device._active.plan["static_hz"]
+            fg.unkey_ptt()
+            self.assertEqual([op for op, _ in self.esp.ops if op == txlink.TX_OP_IQ_BEGIN], [])
+            rec = np.array(self.esp.played, dtype=np.uint32)
+            hz = (rec & 0xFFFF).astype(np.uint16).view(np.int16) * txmodes.Q4_HZ
+            hz = signal.resample_poly(hz - static_hz, int(RATE), dev.UPDATE_RATE)
+            self.assertLess(np.abs(hz).max(), 6000)
+            self.assertGreater(np.percentile(np.abs(hz), 90), 4000)
+            iq = np.exp(2j * np.pi * np.cumsum(hz) / RATE).astype(np.complex64)
+            messages, _ = rx_messages(iq)
+            self.assertEqual([(m["ric"], pocsag_codec.decode_message(m)) for m in messages], [(1234567, text)])
+        fg.stop()
+        fg.wait()
+
+    def test_the_power_changes_during_an_iq_session(self):
+        d = self.device("rtty")
+        d.pre_key()
+        d.set_power("gain", -6.0)
+        x = np.full(8000, 0.5, dtype=np.complex64)
+        peak = np.abs(record_iq(d._active.modulator.process(x)[-1000:])).max()
+        d.post_unkey()
+        self.assertAlmostEqual(peak, 0.5 * 1.25 * iqengine.FULL_PEAK * 10 ** (-6 / 20), delta=2)     # IQ_SCALE of RTTY
+
+    def test_the_firmware_has_to_have_the_iq_engine(self):
+        seen = {}
+
+        def ensure(kind, **kw):
+            seen.update(kw, kind=kind)
+            return "/dev/fake"
+
+        d = devices.build_device("espdr", "", 2.345e9)
+        with mock.patch.object(dev.board, "ensure", ensure), mock.patch.object(dev.nb, "open_link", lambda port: object()):
+            REAL_OPEN_LINK(d)
+        self.assertEqual(seen["need"], board.CTL_BUILD_TX_IQ)
+
+    def iq_transmission(self, mode, seconds=None, **kw):
+        """A whole transmission of the flowgraph in a mode of the I/Q path, which is not offered to the user by this alone."""
+        p = mock.patch.object(dev.EspdrDevice, "supported_modes", frozenset({"fm", "m17", mode}))
+        p.start()
+        self.addCleanup(p.stop)
+        m = getattr(FG, "MODE_" + mode.upper())
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=m, source=FG.SRC_FILE, wav_path=self.wav, **kw)
+        self.addCleanup(fg.shutdown_safe)
+        self.assertEqual(fg.mode, m)
+        rec = self.transmit(fg, seconds or 3.0)
+        self.assertIn(txlink.TX_OP_IQ_BEGIN, [o for o, _ in self.esp.ops])
+        x = record_iq(rec[:-1])
+        offset = iqengine.tune(2.345e9)[2]
+        return fg, x * np.exp(-2j * np.pi * offset * np.arange(len(x)) / iqengine.HOST_RATE)
+
+    def test_rtty_arrives_whole_with_its_end(self):
+        from scipy import signal
+        text = "DE DA2JH TEST ENDE 123"
+        p = mock.patch.object(dev.EspdrDevice, "supported_modes", frozenset({"fm", "rtty"}))
+        p.start()
+        self.addCleanup(p.stop)
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_RTTY, source=FG.SRC_FILE, wav_path=self.wav, rtty_text=text)
+        self.addCleanup(fg.shutdown_safe)
+        fg.start()
+        time.sleep(0.3)
+        fg.key_ptt()
+        time.sleep(fg.rtty_duration_s)
+        fg.unkey_ptt()
+        x = record_iq(np.array(self.esp.played[:-1], dtype=np.uint32))
+        x = x * np.exp(-2j * np.pi * iqengine.tune(2.345e9)[2] * np.arange(len(x)) / iqengine.HOST_RATE)
+        lead = int(0.25 * iqengine.HOST_RATE)
+        self.assertLess(np.abs(x[:lead]).max(), 2.0)                       # the silence queued ahead
+        self.assertAlmostEqual(np.percentile(np.abs(x[np.abs(x) > 2.0]), 99) / iqengine.FULL_PEAK, 0.9, delta=0.05)
+        self.assertLessEqual(np.abs(x).max() / iqengine.FULL_PEAK, 1.001)   # nor beyond full scale where the signal sets in
+        z = signal.resample_poly(x, 2, 25)
+        centre = config.RTTY_MARK_HZ_DEFAULT + config.RTTY_SHIFT_HZ_DEFAULT / 2
+        z = z * np.exp(-2j * np.pi * centre * np.arange(len(z)) / 8000)
+        z = signal.fftconvolve(z, signal.firwin(255, 200, fs=8000), mode="same")
+        z = z[np.abs(z) > 0.3 * np.percentile(np.abs(z), 90)]
+        inst = np.angle(z[1:] * np.conj(z[:-1])) * 8000 / (2 * np.pi)
+        self.assertIn(text, rtty.decode_frequency(inst, 8000, baud_rate=config.RTTY_BAUD_RATE_DEFAULT))
+
+    def test_ssb_and_lsb_arrive_on_their_sideband(self):
+        for mode, sign in (("ssb", 1), ("lsb", -1)):
+            with self.subTest(mode):
+                self.esp = sim.SimTx(speed=1.0)
+                _, x = self.iq_transmission(mode, 2.0)
+                f = np.fft.fftfreq(len(x), 1 / iqengine.HOST_RATE)
+                power = np.abs(np.fft.fft(x)) ** 2
+                wanted = power[(sign * f > 300) & (sign * f < 2700)].sum()
+                other = power[(sign * f < -300) & (sign * f > -2700)].sum()
+                self.assertGreater(10 * np.log10(wanted / other), 20.0)
 
     # ---- M17
     @unittest.skipUnless(txf.M17_AVAILABLE, "gr-m17 is not available")
@@ -305,7 +483,7 @@ class EspdrGuiTests(unittest.TestCase):
         before = {m: self.enabled(w, m) for m in FG.MODE_NAMES if m not in (FG.MODE_MESHTASTIC, FG.MODE_MESHCORE) or True}
         self.select(w, "espdr")
         self.assertTrue(self.enabled(w, FG.MODE_FM))
-        for m in (FG.MODE_SSB, FG.MODE_LSB, FG.MODE_PSK31, FG.MODE_RTTY, FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
+        for m in (FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
             self.assertFalse(self.enabled(w, m), FG.MODE_NAMES[m])
         self.assertEqual(self.enabled(w, FG.MODE_M17), txf.M17_AVAILABLE)
         self.select(w, "fake")
@@ -320,8 +498,8 @@ class EspdrGuiTests(unittest.TestCase):
 
     def test_the_current_mode_goes_to_fm_when_the_device_cannot_carry_it(self):
         w = self.window()
-        w.mode_combo.setCurrentIndex(w.mode_combo.findData(FG.MODE_SSB))
-        w._current_mode = FG.MODE_SSB
+        w.mode_combo.setCurrentIndex(w.mode_combo.findData(FG.MODE_BASEBAND))
+        w._current_mode = FG.MODE_BASEBAND
         self.select(w, "espdr")
         self.assertEqual(w.mode_combo.currentData(), FG.MODE_FM)
 
@@ -350,6 +528,9 @@ class EspdrCopyTests(unittest.TestCase):
         self.assertIn("repository: https://github.com/jochenhammes/esp32-sdr-trx", text)
         self.assertRegex(text, r"commit: [0-9a-f]{40}")
         self.assertIn("0BSD", text)
+        self.assertIn("GPL-3.0-or-later", text)                                                   # tx.bin
+        self.assertTrue(os.path.exists(os.path.join(self.root, "LICENSES", "GPL-3.0-or-later.txt")))
+        self.assertTrue(os.path.exists(os.path.join(self.root, "LICENSES", "Apache-2.0.txt")))
         with open(os.path.join(self.root, "LICENSE")) as fh:
             self.assertIn("Zero-Clause BSD", fh.read())                                          # the licence text itself
 
