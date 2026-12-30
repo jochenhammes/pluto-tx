@@ -3663,7 +3663,7 @@ class MainWindow(QtWidgets.QMainWindow):
         up for its tail (see flowgraph.py's unkey_ptt() docstring), so the
         indicator shows an intermediate state instead of jumping straight
         back to READY, and a bounded timer finishes the job. E-STOP is
-        NOT routed through here -- it calls tb.unkey_ptt() + force_safe_state()
+        NOT routed through here -- it calls tb.emergency_stop()
         directly, an unconditional override of any pending M17 tail."""
         self._ft8_cancel_wait()
         self._js8_cancel_sequence()
@@ -4094,8 +4094,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if checked:
             self._repeat_cancel("E-STOP: repeat stopped.")
             self._js8_cancel_sequence()
-            self.tb.unkey_ptt()
-            self.tb.device.force_safe_state()
+            self.tb.emergency_stop()
             self._armed = False
             self._reset_ptt_button_visual()
             self.ptt_button.setEnabled(False)
