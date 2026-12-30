@@ -134,7 +134,7 @@ class EspdrDevice(TxDevice):
     supports_persistent_sink = True       # the sink object stays; it drops samples while no session runs
     supports_frequency_correction = True  # the board's crystal is off by some ppm (a few kHz at 2.3 GHz)
     tx_end_loss_s = 0.0                   # post_unkey() waits until the chip has played everything
-    supported_modes = POLAR_MODES | {"rtty", "psk31", "freedv", "rade"}
+    supported_modes = POLAR_MODES | {"ssb", "lsb", "rtty", "psk31", "freedv", "rade"}
     supported_modes_reason = "its carrier drifts by some hundred Hz, and only modes received on the air are offered"
 
     # One stage, in dB against the strongest gain code of the chip (code 64); 0.28 dB per code over 17.9 dB. "Off" is the end of the session.

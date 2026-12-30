@@ -31,7 +31,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
 | **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
-| **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
+| **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
 | **Fernbetrieb** | `web-trx` — Browser-Oberfläche (FastAPI + Svelte) auf derselben Codebasis, ein Betreiber, Login, HTTPS |
 | **Sicherheit** | NOTAUS, von GNU Radio unabhängige Abschalt-Logik, Live-Hardware-Readout |
@@ -108,7 +108,7 @@ Der Gerätetyp "ESP32-S3 (13 cm)" sendet mit einem ESP32-S3-Entwicklungsboard (m
 keinen Sender im üblichen Sinn; `pluto-tx` nutzt zwei Wege, je nach Betriebsart:
 
 - **FM, M17 und POCSAG** (konstante Hüllkurve): Der Testton des WLAN-Funkteils wird 40 000-mal pro Sekunde in der Frequenz gesteuert.
-- **RTTY, PSK31, FreeDV und RADE**: I/Q mit Amplitude, 100 000 Werte pro Sekunde, über die Wiedergabe-Einheit des Chips.
+- **SSB, LSB, RTTY, PSK31, FreeDV und RADE**: I/Q mit Amplitude, 100 000 Werte pro Sekunde, über die Wiedergabe-Einheit des Chips.
 
 Alle anderen Betriebsarten sind bei diesem Gerät gesperrt (GUI: ausgegraut mit Hinweis, `pluto-cli`: Fehlermeldung, Flowgraph: Rückfall auf FM).
 
@@ -133,10 +133,10 @@ Vor der ersten Sendung einmal den Lizenzhinweis bestätigen (das sendet nichts):
   nicht: Regler und `--power` reichen von −17,9 bis 0 dB.
 - Die Trägerfrequenz **weicht ab** (der Quarz des Boards, einige kHz, je nach Temperatur) und **driftet** (1,5 kHz in 106 s, gemessen mit aktivem Thermalmodell des Boards und ohne ppm-Korrektur);
   M17-Empfänger folgen dem. Bei etwa 10 % der Frequenzen liegt das Signal wegen der Einstellmöglichkeiten des Chips ein paar kHz neben dem Wunsch (die Warnung nennt die tatsächliche Frequenz).
-- **RTTY, PSK31, FreeDV und RADE brauchen einen Empfänger mit AFC.** Die Frequenz schwankt während der Sendung um etwa 150 bis 250 Hz, nach einer Pause von nur wenigen
+- **RTTY, PSK31, FreeDV und RADE brauchen einen Empfänger mit AFC**, bei SSB/LSB muss man eventuell nachstimmen. Die Frequenz schwankt während der Sendung um etwa 150 bis 250 Hz, nach einer Pause von nur wenigen
   Sekunden um etwa 600 Hz. Gemessen (2350 MHz, PlutoSDR): Mit im Nachhinein ideal nachgeführter Frequenz kommen RTTY und PSK31 vollständig an, RADE in 96 von 99 und FreeDV
   in 65 von 68 Frames; fest abgestimmt RADE 64 von 99, FreeDV 56 von 76, PSK31 unlesbar. **Die Livedekodierung von `pluto-cli` liest RTTY nur mit Fehlern**, PSK31 nach dem
-  Anlauf fast vollständig. Der Anfang einer Sendung geht oft verloren: mit Vorspann arbeiten (Rufzeichen wiederholen).
+  Anlauf fast vollständig. SSB- und LSB-Sprache (Testaufnahme, fest abgestimmt nach 90 s Sendepause) klingt gut; nach kurzen Pausen wandert die Tonhöhe stärker. Der Anfang einer Sendung geht oft verloren: mit Vorspann arbeiten (Rufzeichen wiederholen).
 - Der I/Q-Weg braucht das Wärmemodell des Boards und dessen I/Q-Abgleich (`~/.config/espdr/`, siehe esp32-sdr-trx; fehlt etwas, steht eine Warnung im Log), arbeitet
   nur von 2320,05 bis 2449,95 MHz und stellt 0,3 s Stille voran: Der Träger kommt und geht entsprechend später.
 - Die Latenz von PTT bis Träger beträgt mindestens 100 ms, das Ende des Trägers kommt etwa 125 ms nach dem Loslassen; die Frequenz lässt sich während der Sendung nicht ändern.
@@ -574,7 +574,7 @@ weitere Rezepte) in [`pluto_cli/README.md`](pluto_cli/README.md).
 | **Soundkarte / externes Funkgerät** | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY | alle Modi außer LoRa, ADS-L und ADS-B (Audio Input, z.B. für RADE über ein SSB-Funkgerät) |
 | **Xiegu X6200** mit OpenX6X00 (USB-Audio und Hamlib-CAT, siehe [`docs/x6200/SPEC.md`](docs/x6200/SPEC.md)) | SSB, LSB, FreeDV 2020, RADE, Waterfall Writer, PSK31, RTTY, FT8, JS8, JTTY | SSB, LSB, RADE, die Digimodes über Audio; Abstimmung über CAT |
 | **AIOC-Adapter / analoges Funkgerät** (z. B. Quansheng UV-K5) | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY (Audio + echtes serielles PTT) | — (kein RX-Backend) |
-| **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, M17, POCSAG, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
+| **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
 
 Geräteauswahl per editierbarem Dropdown ("Device") plus Scan- und
 Connect/Disconnect-Buttons. **Nur `pluto-tx`** hat zusätzlich ein

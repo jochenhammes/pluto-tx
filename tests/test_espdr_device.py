@@ -103,9 +103,9 @@ class EspdrDeviceTests(unittest.TestCase):
 
     def test_only_the_modes_received_on_the_air_are_offered(self):
         cls = devices.DEVICE_REGISTRY["espdr"]
-        for name in ("fm", "m17", "rtty", "psk31", "freedv", "rade", "pocsag"):
+        for name in ("fm", "m17", "pocsag", "ssb", "lsb", "rtty", "psk31", "freedv", "rade"):
             self.assertTrue(cls.supports_mode(name), name)
-        for name in ("ssb", "lsb", "ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "baseband"):
+        for name in ("ft8", "js8", "jtty", "aprs", "digitext", "meshtastic", "meshcore", "filebroadcast", "baseband"):
             self.assertFalse(cls.supports_mode(name), name)
         for kind in ("pluto", "hackrf", "soundcard", "aioc"):
             if kind in devices.DEVICE_REGISTRY:
@@ -228,7 +228,7 @@ class EspdrDeviceTests(unittest.TestCase):
         fg.wait()
 
     def test_an_unsupported_mode_falls_back_to_fm(self):
-        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_SSB, source=FG.SRC_FILE, wav_path=self.wav)
+        fg = FG(device_type="espdr", connection="", frequency=2.345e9, mode=FG.MODE_BASEBAND, source=FG.SRC_FILE, wav_path=self.wav)
         self.addCleanup(fg.shutdown_safe)
         self.assertEqual(fg.mode, FG.MODE_FM)
 
@@ -241,10 +241,10 @@ class EspdrDeviceTests(unittest.TestCase):
                 messages.append(message)
 
         args = mock.Mock(device="espdr", uri="")
-        rc = cli_tx._run(args, FG.MODE_SSB, Emitter())
+        rc = cli_tx._run(args, FG.MODE_BASEBAND, Emitter())
         self.assertEqual(rc, 1)
-        self.assertIn("cannot send ssb", messages[0])
-        self.assertIn("fm, freedv, m17, pocsag, psk31, rade, rtty", messages[0])
+        self.assertIn("cannot send baseband", messages[0])
+        self.assertIn("fm, freedv, lsb, m17, pocsag, psk31, rade, rtty, ssb", messages[0])
 
     # ---- the I/Q path
     def device(self, mode, frequency=2.345e9):
@@ -483,7 +483,7 @@ class EspdrGuiTests(unittest.TestCase):
         before = {m: self.enabled(w, m) for m in FG.MODE_NAMES if m not in (FG.MODE_MESHTASTIC, FG.MODE_MESHCORE) or True}
         self.select(w, "espdr")
         self.assertTrue(self.enabled(w, FG.MODE_FM))
-        for m in (FG.MODE_SSB, FG.MODE_LSB, FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
+        for m in (FG.MODE_FT8, FG.MODE_DIGITEXT, FG.MODE_BASEBAND, FG.MODE_FILEBROADCAST):
             self.assertFalse(self.enabled(w, m), FG.MODE_NAMES[m])
         self.assertEqual(self.enabled(w, FG.MODE_M17), txf.M17_AVAILABLE)
         self.select(w, "fake")
@@ -498,8 +498,8 @@ class EspdrGuiTests(unittest.TestCase):
 
     def test_the_current_mode_goes_to_fm_when_the_device_cannot_carry_it(self):
         w = self.window()
-        w.mode_combo.setCurrentIndex(w.mode_combo.findData(FG.MODE_SSB))
-        w._current_mode = FG.MODE_SSB
+        w.mode_combo.setCurrentIndex(w.mode_combo.findData(FG.MODE_BASEBAND))
+        w._current_mode = FG.MODE_BASEBAND
         self.select(w, "espdr")
         self.assertEqual(w.mode_combo.currentData(), FG.MODE_FM)
 
