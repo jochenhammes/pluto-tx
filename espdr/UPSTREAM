@@ -1,7 +1,7 @@
 repository: https://github.com/jochenhammes/esp32-sdr-trx
-commit: 9a25511eda08f686a0ad1597603697c63c1c1ab4
+commit: 4047d3f9c6033250599046eb3802308e1810d3b8
 subject: iqengine: shared helpers for other front ends
-date: 2026-12-30T15:56:37+01:00
+date: 2026-12-30T18:55:29+01:00
 licence: the Python code is 0BSD (espdr/LICENSE); images/tx.bin is GPL-3.0-or-later as a whole, and the images contain Espressif
   code under Apache-2.0 (espdr/NOTICE, espdr/LICENSES/); pluto-tx itself is GPL-3.0-or-later
 images (build products of the firmware of that repository, copied as they were; sha256 in espdr/images/SHA256SUMS.txt):
