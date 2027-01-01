@@ -51,6 +51,7 @@ from . import dmr_ctypes
 from .dmr_decoder import DmrDecoder
 from .dstar_rx import DstarReceiver
 from .dv_decoder import DvDecoder
+from .ysf_rx import YsfReceiver
 from . import dv_rx
 from pluto_tx import dv_voice
 from . import adsl_demod
@@ -99,7 +100,7 @@ except ImportError:
 # DMR receive is optional too: ./install.sh digital builds libplutodv.so (see dmr_ctypes.py).
 DMR_AVAILABLE = dmr_ctypes.DMR_AVAILABLE
 # D-STAR: the framing is Python (dstar_rx.py), the speech needs the same library.
-DSTAR_AVAILABLE = dv_voice.VOICE_AVAILABLE
+DSTAR_AVAILABLE = C4FM_AVAILABLE = dv_voice.VOICE_AVAILABLE  # likewise C4FM (ysf_rx.py)
 
 
 class LevelNormalizer(gr.hier_block2):
@@ -128,7 +129,8 @@ class AdvancedRxFlowgraph(gr.top_block):
     MODE_WFM = 6  # broadcast FM, stereo: its own decoder (wfm.py) and two audio channels, fixed at construction like a digimode
     MODE_DMR = 7  # digital voice (dmr_decoder.py), a producer of its own like RADE and M17
     MODE_DSTAR = 8  # digital voice (dv_decoder.py around dstar_rx.py), likewise
-    DV_MODES = (MODE_DMR, MODE_DSTAR)
+    MODE_C4FM = 9  # digital voice (dv_decoder.py around ysf_rx.py), likewise
+    DV_MODES = (MODE_DMR, MODE_DSTAR, MODE_C4FM)
 
     def __init__(self, uri=None, frequency=config.DEFAULT_FREQUENCY,
                  sample_rate=None, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -139,7 +141,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  ssb_demod_width_hz=config.SSB_DEMOD_WIDTH_DEFAULT_HZ, device_type="pluto",
                  gain_values=None, on_filebroadcast_frame=None, on_psk31_char=None,
                  psk31_tone_hz=config.PSK31_DEFAULT_TONE_HZ, audio_device="",
-                 on_m17_fields=None, on_dmr_event=None, on_dstar_event=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
+                 on_m17_fields=None, on_dmr_event=None, on_dstar_event=None, on_c4fm_event=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
                  on_rtty_char=None, rtty_mark_hz=config.RTTY_MARK_HZ_DEFAULT,
                  rtty_shift_hz=config.RTTY_SHIFT_HZ_DEFAULT, rtty_baud_rate=config.RTTY_BAUD_RATE_DEFAULT,
                  rtty_reverse=False, active_digimode=None, buffer_size=None,
@@ -195,7 +197,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             demod_mode = self.MODE_FM
         if demod_mode == self.MODE_M17 and not M17_AVAILABLE:
             demod_mode = self.MODE_FM  # same reasoning as MODE_RADE's fallback above
-        if demod_mode in self.DV_MODES and not {self.MODE_DMR: DMR_AVAILABLE, self.MODE_DSTAR: DSTAR_AVAILABLE}[demod_mode]:
+        if demod_mode in self.DV_MODES and not {self.MODE_DMR: DMR_AVAILABLE, self.MODE_DSTAR: DSTAR_AVAILABLE,
+                                                self.MODE_C4FM: C4FM_AVAILABLE}[demod_mode]:
             demod_mode = self.MODE_FM
         self.wfm = None  # the WfmDecoder of MODE_WFM, else None
         # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
@@ -609,7 +612,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         # --- Digital voice branches (optional, see DMR_AVAILABLE above). Tap if_filter like RADE and M17; each decoder
         # has its own channel filter and FM discriminator and puts out 48 kHz speech (== config.AUDIO_RATE). A
         # decoder only works while its mode is selected (set_demod_mode()). self.dv_decoders: mode -> decoder block.
-        self.dmr_decoder = self.dstar_decoder = None
+        self.dmr_decoder = self.dstar_decoder = self.c4fm_decoder = None
         self.dv_decoders = {}
         khz = self.nominal_freq_hz / 1e3
         if DMR_AVAILABLE:
@@ -622,6 +625,11 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.dstar_decoder = DvDecoder(DstarReceiver(), on_dstar_event, khz=khz, active=demod_mode == self.MODE_DSTAR)
             self.connect(self.if_filter, self.dstar_rx_resampler, self.dstar_decoder)
             self.dv_decoders[self.MODE_DSTAR] = self.dstar_decoder
+        if C4FM_AVAILABLE:
+            self.c4fm_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
+            self.c4fm_decoder = DvDecoder(YsfReceiver(), on_c4fm_event, khz=khz, active=demod_mode == self.MODE_C4FM)
+            self.connect(self.if_filter, self.c4fm_rx_resampler, self.c4fm_decoder)
+            self.dv_decoders[self.MODE_C4FM] = self.c4fm_decoder
 
         # --- Digimodes (PSK31, RTTY -- more may be added later). `self.
         # active_digimode` (None/"psk31"/"rtty") selects which ONE

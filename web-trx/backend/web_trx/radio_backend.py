@@ -2077,7 +2077,7 @@ class GnuRadioBackend(SessionBackend):
             tb = self.tx.tb
             if tb is not None:
                 await asyncio.to_thread(tb.unkey_ptt)
-                if self.tx.mode in ("dmr", "dstar"):
+                if self.tx.mode in ("dmr", "dstar", "c4fm"):
                     # The end of the superframe and the terminator, then RF down -- pluto_cli.runtime._tail_wait_tx().
                     deadline = time.monotonic() + tx_config.DV_TAIL_TIMEOUT_S
                     while not tb.dv_done and time.monotonic() < deadline:

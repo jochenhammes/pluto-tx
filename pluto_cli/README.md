@@ -129,6 +129,7 @@ Common flags (every mode):
 | `m17` | `--src-callsign`, `--dst-callsign` | requires `./install.sh m17`; holds keyed briefly after unkey to send the EOT frame |
 | `freedv` | `--variant {2020,2020b}`, `--callsign` | digital voice |
 | `dstar` | `--callsign` (required), `--suffix`, `--ur` (CQCQCQ), `--rpt1`, `--rpt2` (DIRECT), `--text` | D-STAR digital voice (DV), experimental; requires `./install.sh digital`; RF devices only; after unkey the rest of the speech and the end pattern are still sent |
+| `c4fm` | `--callsign` (required), `--destination` (ALL), `--downlink`, `--uplink`, `--dgid` (0), `--narrow` | System Fusion digital narrow (V/D mode 2), experimental; requires `./install.sh digital`; RF devices only; after unkey the rest of the speech and the terminator are still sent |
 | `dmr` | `--src-id` (required), `--dst-id` (9), `--private`, `--color-code` (1), `--callsign` | direct mode (simplex) voice, experimental; requires `./install.sh digital`; RF devices only; the callsign is sent as talker alias; after unkey the superframe and the terminator are still sent |
 | `rade` | `--eoo` | requires `./install.sh rade`; `--eoo` sends an End-Of-Over marker after unkey and waits for it to finish |
 | `digitext` | `--text` (required), `--layout {horizontal,vertical}`, `--zoom`, `--min-freq-hz` | waterfall-drawn text; `--duration` is ignored -- the transmission runs exactly once for however long the rendered text takes |
@@ -212,6 +213,7 @@ for the whole process lifetime via `--digimode` at startup.
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
 | `dmr` | -- | receive only, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
 | `dstar` | -- | receive, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, header, text and positions are emitted as `dstar_message` events; tune to within about 2 kHz |
+| `c4fm` | -- | receive, experimental; requires `./install.sh digital`; decodes digital narrow (DN), names VW and the other modes; callsigns are emitted as `c4fm_message` events |
 | `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
 Example:

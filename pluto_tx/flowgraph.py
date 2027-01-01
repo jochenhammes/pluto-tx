@@ -34,6 +34,7 @@ from . import devices
 from . import digitext
 from . import dmr_codec
 from . import dstar_codec
+from . import ysf_codec
 from . import dv_voice
 from . import dynamics
 from . import emphasis
@@ -148,7 +149,7 @@ def _opposite_chirp(audio, drift_hz_s, rate):
 # DMR (direct mode) is optional: from-source build (./install.sh digital) of the channel coder and mbelib-neo's AMBE+2.
 DMR_AVAILABLE = dmr_codec.DMR_TX_AVAILABLE
 # D-STAR needs the same library for its speech; its framing and modulation are Python (dstar_codec.py).
-DSTAR_AVAILABLE = dv_voice.VOICE_AVAILABLE
+DSTAR_AVAILABLE = C4FM_AVAILABLE = dv_voice.VOICE_AVAILABLE  # likewise C4FM (ysf_codec.py)
 if DMR_AVAILABLE or DSTAR_AVAILABLE:
     from .dv_block import DvEncoder
 
@@ -176,11 +177,12 @@ class PlutoTxFlowgraph(gr.top_block):
     MODE_JTTY = 17
     MODE_DMR = 18  # direct mode (simplex), see pluto_tx/dmr_codec.py
     MODE_DSTAR = 19  # digital voice (DV), see pluto_tx/dstar_codec.py
-    DV_MODES = (MODE_DMR, MODE_DSTAR)  # digital voice: bursts or a stream of their own, RF up until the end is sent
+    MODE_C4FM = 20  # System Fusion, digital narrow, see pluto_tx/ysf_codec.py
+    DV_MODES = (MODE_DMR, MODE_DSTAR, MODE_C4FM)  # digital voice: bursts or a stream of their own, RF up until the end is sent
     # The names the CLI and TxDevice.supported_modes use for the modes.
     _aprs_last_sent = -1e9  # per process, across rebuilt flowgraphs, so a rebuild does not hide how recent the last one was
     MODE_NAMES = {0: "fm", 1: "ssb", 2: "m17", 3: "freedv", 4: "rade", 5: "digitext", 6: "filebroadcast", 7: "psk31", 8: "baseband",
-                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty", 18: "dmr", 19: "dstar"}
+                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty", 18: "dmr", 19: "dstar", 20: "c4fm"}
 
     def __init__(self, device_type="pluto", connection=None, frequency=config.DEFAULT_FREQUENCY,
                  power_ceiling=None, audio_device="",
@@ -210,7 +212,9 @@ class PlutoTxFlowgraph(gr.top_block):
                  dmr_source_id=0, dmr_destination_id=dmr_codec.DEFAULT_TALKGROUP,
                  dmr_color_code=dmr_codec.DEFAULT_COLOR_CODE, dmr_group=True, dmr_callsign="",
                  dstar_callsign="", dstar_ur=dstar_codec.CQ, dstar_rpt1=dstar_codec.DIRECT, dstar_rpt2=dstar_codec.DIRECT,
-                 dstar_suffix="", dstar_text=""):
+                 dstar_suffix="", dstar_text="",
+                 c4fm_callsign="", c4fm_destination=ysf_codec.DEFAULT_DESTINATION, c4fm_downlink="", c4fm_uplink="",
+                 c4fm_dgid=0, c4fm_narrow=False):
         super().__init__("PlutoTxFlowgraph")
 
         device_cls = devices.DEVICE_REGISTRY[device_type]
@@ -245,7 +249,8 @@ class PlutoTxFlowgraph(gr.top_block):
         if mode == self.MODE_FREEDV and not FREEDV_AVAILABLE:
             mode = self.MODE_FM
         if mode in self.DV_MODES and (device_cls.is_audio_only()
-                                      or not {self.MODE_DMR: DMR_AVAILABLE, self.MODE_DSTAR: DSTAR_AVAILABLE}[mode]):
+                                      or not {self.MODE_DMR: DMR_AVAILABLE, self.MODE_DSTAR: DSTAR_AVAILABLE,
+                                              self.MODE_C4FM: C4FM_AVAILABLE}[mode]):
             mode = self.MODE_FM  # 4FSK and GMSK need the I/Q of an RF device
         if mode == self.MODE_RADE and not RADE_AVAILABLE:
             mode = self.MODE_FM
@@ -513,7 +518,7 @@ class PlutoTxFlowgraph(gr.top_block):
         # wants no compressor ahead of it), only the audio gain, then the mode's own 48 kHz baseband -- DMR's bursts
         # with the gaps without a carrier, D-STAR's GMSK. self.dv_branches: mode -> (gain, audio resampler, encoder,
         # resampler to the device's rate), also as attributes dmr_gain, ..., dstar_tx_resampler.
-        self.dmr_encoder = self.dstar_encoder = None
+        self.dmr_encoder = self.dstar_encoder = self.c4fm_encoder = None
         self.dv_branches = {}
         if DMR_AVAILABLE:
             self._build_dv_branch(self.MODE_DMR, "dmr", dmr_codec.DmrTransmitter(), quad_rate)
@@ -521,6 +526,9 @@ class PlutoTxFlowgraph(gr.top_block):
         if DSTAR_AVAILABLE:
             self._build_dv_branch(self.MODE_DSTAR, "dstar", dstar_codec.DstarTransmitter(), quad_rate)
             self.set_dstar_call(dstar_callsign, dstar_ur, dstar_rpt1, dstar_rpt2, dstar_suffix, dstar_text)
+        if C4FM_AVAILABLE:
+            self._build_dv_branch(self.MODE_C4FM, "c4fm", ysf_codec.YsfTransmitter(), quad_rate)
+            self.set_c4fm_call(c4fm_callsign, c4fm_destination, c4fm_downlink, c4fm_uplink, c4fm_dgid, c4fm_narrow)
 
         # --- FreeDV 2020/2020B branch (optional, only if libcodec2 has
         # 2020/2020B support -- see FREEDV_AVAILABLE above). Also bypasses
@@ -2074,6 +2082,13 @@ class PlutoTxFlowgraph(gr.top_block):
         Raises ValueError for a field that does not fit."""
         if self.dstar_encoder is not None:
             self.dstar_encoder.transmitter.set_call(my, ur, rpt1, rpt2, suffix, text)
+
+    def set_c4fm_call(self, my: str, destination: str = ysf_codec.DEFAULT_DESTINATION, downlink: str = "",
+                      uplink: str = "", dgid: int = 0, narrow: bool = False):
+        """The C4FM callsigns and DG-ID, from the next PTT press on. Without `my`, key_ptt() refuses.
+        Raises ValueError for a field that does not fit."""
+        if self.c4fm_encoder is not None:
+            self.c4fm_encoder.transmitter.set_call(my, destination, downlink, uplink, dgid, narrow)
 
     def _build_dv_branch(self, mode, name, transmitter, quad_rate):
         gain = blocks.multiply_const_ff(config.DEFAULT_NF_GAIN)  # set_nf_gain()
