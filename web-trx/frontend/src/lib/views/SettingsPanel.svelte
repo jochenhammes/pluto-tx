@@ -19,6 +19,15 @@
 </div>
 
 <div class="section">
+  <h3>{$t("tx.ptt_mode")}</h3>
+  <div class="chips">
+    {#each ["hold", "toggle"] as const as mode}
+      <button class="chip" class:on={prefs.pttMode === mode} onclick={() => { app.pttUp(); prefs.pttMode = mode; }}>{$t(`tx.ptt_mode_${mode}`)}</button>
+    {/each}
+  </div>
+</div>
+
+<div class="section">
   <h3>{$t("settings.level")}</h3>
   <div class="chips">
     {#each levels as l}

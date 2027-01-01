@@ -43,7 +43,8 @@
       <div class="level-line">
         <span class="dim">{$t("rx.level")}</span>
         <span class="meter"><span class="fill" class:open={rx.squelchOpen}
-          style="width: {rx.levelDb === null ? 0 : Math.max(0, Math.min(100, ((rx.levelDb + 120) / 120) * 100))}%"></span></span>
+          style="width: {rx.levelDb === null ? 0 : Math.max(0, Math.min(100, ((rx.levelDb + 120) / 120) * 100))}%"></span>
+          {#if rx.squelchDb > SQUELCH_OFF}<span class="mark" style="left: {((rx.squelchDb + 120) / 120) * 100}%"></span>{/if}</span>
         <span class="mono">{rx.levelDb === null ? "—" : `${$fmt.num(rx.levelDb, 0)} dB`}</span>
       </div>
     </Popover>
@@ -164,6 +165,16 @@
   }
   .spacer {
     flex: 1;
+  }
+  .level-line .meter {
+    position: relative;
+  }
+  .mark {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: var(--amber);
   }
   .level-line {
     display: flex;
