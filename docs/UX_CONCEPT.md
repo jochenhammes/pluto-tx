@@ -1,31 +1,34 @@
-# UX-Konzept „Cockpit“: eine App für Senden und Empfangen
+# UX-Konzept „Web-TRX 2.0“
 
-Stand 2027-01-01. Funktionsgrundlage: Branch `research-dmr` (Commit `92bad11`).
-Dies ist ein Konzept. An der Anwendung ist noch nichts gebaut; die Bildschirme im
-Design-Canvas „pluto-tx: UX-Konzept TX+RX“ (Seite „Runde 2“) sind Zeichnungen.
+Stand 2027-01-01. Funktionsgrundlage: `main` (Commit `88d41ff`, mit DMR).
+Dies ist ein Konzept. Gebaut ist davon noch nichts. Die Bildschirme im Design-Canvas
+„pluto-tx: UX-Konzept TX+RX“ (Seite „Runde 2“) sind Zeichnungen und zeigen nur das Desktop-Layout.
 
-## Ziel
+## 1. Ziel und Abgrenzung
 
-Eine App ersetzt die drei heutigen Oberflächen `pluto-tx`, `pluto-advanced-rx` und Web-TRX.
-Sie ist der Nachfolger von Web-TRX: Server und Funklogik werden weiterentwickelt, die Oberfläche ist neu.
-Web-TRX und die Qt-Anwendungen bleiben nutzbar, bis die neue App alles kann, auch den Fernbetrieb.
-`pluto-cli` bleibt.
+- **Web-TRX 2.0 ersetzt das heutige Web-TRX** und vereint Senden und Empfangen in einer Oberfläche.
+- **`pluto-tx`, `pluto-advanced-rx` und `pluto-cli` bleiben erhalten.**
+- Neue Funkfunktionen entstehen wie bisher in den gemeinsamen Bibliotheken, die alle vier nutzen.
+- Das heutige Web-TRX bleibt nutzbar, bis 2.0 alles kann, was es kann, plus DMR.
 
-## 1. Entschieden
+## 2. Anforderungen
 
 - Variante A „Cockpit“: Der Wasserfall ist die Hauptfläche.
-- Nur Desktop.
-- Web-Oberfläche ist in Ordnung, **wenn sie sich ohne zusätzliche spürbare Verzögerung bedienen lässt**.
+- Benutzung im Heimnetz und bei Bedarf per VPN von außerhalb.
+- Meist am Desktop, manchmal auf dem iPad, vielleicht auch auf dem iPhone.
+- Bei schwacher Verbindung muss sich die Datenrate senken lassen.
+- Kein zusätzliches gefühltes Nachhängen der Bedienung.
 - Wichtigster Anwendungsfall: Sprache senden und hören.
-- Ein zweiter Empfänger (anderes Gerät, andere Frequenz, andere Betriebsart) soll möglich sein.
-- Lokalisierbar, zum Start Deutsch und Englisch.
-- FT8-Ansicht wie entworfen, dazu eine kleine Karte mit der Herkunft der Signale.
+- Zweiter Empfänger (anderes Gerät, andere Frequenz, andere Betriebsart).
+- Deutsch und Englisch, weitere Sprachen möglich.
+- FT8-Ansicht mit kleiner Karte der Signalherkunft.
+- DMR senden und empfangen.
 
-## 2. Aufbau
+## 3. Aufbau am Desktop
 
 | Bereich | Inhalt |
 |---|---|
-| Kopfzeile | RX- und TX-Frequenz, ihre Kopplung, verbundene Geräte, Rufzeichen und Locator, NOTAUS |
+| Kopfzeile | RX- und TX-Frequenz und ihre Kopplung, Geräte, Rufzeichen und Locator, Verbindung (Ping, Datenstufe), NOTAUS |
 | Linke Leiste | Sprache, Text, Zeitschlitz, Karte, Datei; unten Log und Geräte |
 | Mitte | Empfänger-Reiter, Frequenzspeicher, Bandplan, Spektrum und Wasserfall mit Markierungen |
 | Rechtes Panel | Einstellungen der Betriebsart und des Audios |
@@ -34,122 +37,194 @@ Web-TRX und die Qt-Anwendungen bleiben nutzbar, bis die neue App alles kann, auc
 Regeln, die überall gelten:
 
 - Vier Sendezustände: SICHER, BEREIT, SCHARF, SENDET, immer an derselben Stelle.
-- NOTAUS oben rechts und auf Esc. PTT wird bei Fokusverlust losgelassen.
+- NOTAUS immer sichtbar (am Desktop auch Esc). PTT wird losgelassen, wenn die Seite Fokus oder Sichtbarkeit verliert.
 - Angezeigt wird, was die Hardware meldet. Ein angefordertes, noch nicht bestätigtes Tasten ist als solches erkennbar.
-- Der Watchdog darf nur den Sender abschalten. Zuhören läuft weiter, auch wenn das Fenster im Hintergrund liegt.
 
-## 3. Alltag: Sprache
+## 4. iPad und iPhone
 
-1. App starten: Die zuletzt benutzten Geräte, Frequenz und Betriebsart sind wieder da.
-2. Frequenz wählen: Klick in den Wasserfall, Speicherplatz oder Eingabe.
-3. Hören: Squelch, Lautstärke und Pegel sind ohne Untermenü erreichbar.
-4. Sprechen: Leertaste oder PTT-Taste halten (oder Umschalten). Die Leiste zeigt SENDET, die Sendedauer und das Zeitlimit.
+| Gerät | Layout | Umfang |
+|---|---|---|
+| Desktop | Cockpit wie entworfen | alles |
+| iPad | quer: Cockpit, rechtes Panel einklappbar; hoch: Panel unter dem Wasserfall | alles, Bedienflächen mindestens 44 px |
+| iPhone | eine Spalte, Reiterleiste unten, Einstellungen als ausfahrbare Blätter | Sprechen und Mithören zuerst; Text, FT8 und Karte erreichbar |
 
-FM, SSB, M17, DMR, FreeDV, RADE, WFM und Baseband sind Knöpfe im rechten Panel;
-darunter erscheinen nur die Einstellungen der gewählten Betriebsart.
+```
+┌──────────────────────────────┐
+│ 439,150 FM     38 ms  NOTAUS │
+│ TX 431,550          Sparsam  │
+├──────────────────────────────┤
+│ Pegel ▓▓▓▓▓░░░      Squelch  │
+│ ~~~ Wasserfall, klein ~~~~~~ │
+├──────────────────────────────┤
+│ [DB0XYZ] [145,500] [SSB 2 m] │
+├──────────────────────────────┤
+│           (  PTT  )          │
+├──────────────────────────────┤
+│ Sprache  Text  Slots  Karte ⋯│
+└──────────────────────────────┘
+```
 
-## 4. Zweiter Empfänger
+Besonderheiten auf iOS:
+
+- Das Mikrofon gibt der Browser nur über HTTPS frei. Das heutige selbstsignierte Zertifikat führt zu
+  Warnungen. Vorschlag: eine eigene kleine Zertifizierungsstelle, einmal auf iPad und iPhone installiert.
+  Dann lässt sich die App auch auf den Home-Bildschirm legen. Auf den Geräten zu prüfen.
+- Ton startet erst nach einem Antippen.
+- Bei gesperrtem Bildschirm oder App-Wechsel hält iOS Ton und Mikrofon an (nach Fehlerberichten,
+  am eigenen Gerät zu prüfen). Mithören im Hintergrund ist deshalb nicht zugesagt. Die App hält den
+  Bildschirm wach, solange sie benutzt wird, und bietet nach einer Unterbrechung „Ton fortsetzen“ an.
+- Keine Leertaste: große PTT-Taste, standardmäßig „Halten“.
+
+## 5. Alltag: Sprache
+
+1. Seite öffnen: Die zuletzt benutzten Geräte, Frequenz und Betriebsart sind wieder da.
+2. Frequenz wählen: Klick oder Wischen im Wasserfall, Speicherplatz oder Eingabe.
+3. Hören: Squelch, Lautstärke und Pegel ohne Untermenü.
+4. Sprechen: PTT halten oder umschalten. Die Leiste zeigt SENDET, Dauer und Zeitlimit.
+
+FM, SSB, M17, DMR, FreeDV, RADE, WFM und Baseband sind Knöpfe; darunter erscheinen nur die
+Einstellungen der gewählten Betriebsart.
+
+## 6. DMR
+
+Vorhanden in `pluto-tx`, `pluto-advanced-rx` und `pluto-cli`; Web-TRX kennt DMR noch nicht.
+Die Betriebsart ist experimentell und wird so gekennzeichnet.
+
+| | In der Oberfläche |
+|---|---|
+| Empfang (Direktmodus und Repeater, beide Zeitschlitze) | Rufliste: Zeit, Schlitz, von → an (ID oder Talkgroup), Color Code, Talker Alias |
+| Sprache (AMBE+2) | hörbar ist jeweils ein Schlitz; verschlüsselte Rufe werden angezeigt, nicht dekodiert |
+| Textnachrichten und Positionen | Nachrichtenliste; Positionen auf der Karte |
+| Abstimmung | nötig auf etwa 3 kHz; gemessene Ablage anzeigen, auf Knopfdruck als ppm-Korrektur übernehmen (neu) |
+| Senden | nur Direktmodus; eigene DMR-ID Pflicht; Talkgroup (Vorgabe 9) oder Einzelruf, Color Code (Vorgabe 1), Rufzeichen als Talker Alias |
+| Nachlauf | nach dem Loslassen rund 1 s; die Sendeleiste zeigt das an |
+| Relais | Wird ein Repeater gehört, ist PTT mit Begründung gesperrt |
+
+DMR erscheint nur, wenn es auf dem Server installiert ist (`./install.sh dmr`).
+
+## 7. Zweiter Empfänger
 
 - Ein Empfänger besteht aus Gerät, Frequenz, Betriebsart, Wasserfall, Decoder und Lautstärke.
-- Reiter „RX 1“ und „RX 2“; wahlweise beide übereinander. Ohne zweiten Empfänger gibt es nur „+ Empfänger“.
-- Der Reiter im Hintergrund zeigt Pegel, Signal und Neues vom Decoder.
+- Reiter „RX 1“ und „RX 2“; am Desktop wahlweise übereinander. Ohne zweiten Empfänger nur „+ Empfänger“.
 - **Der Sender gehört zu genau einem Empfänger. Ein Reiterwechsel ändert daran nichts.**
   Umlegen geht nur ausdrücklich („TX hierher“) und nicht während des Sendens.
-- Audio: Lautstärke je Empfänger, wahlweise RX 1 links und RX 2 rechts, beim Senden standardmäßig beide stumm.
-- Jeder Empfänger braucht sein eigenes Gerät. Liegen beide Frequenzen innerhalb der Abtastbreite
-  eines Geräts, könnte später auch ein Gerät beide versorgen.
+- Audio: Lautstärke je Empfänger, wahlweise links/rechts getrennt, beim Senden standardmäßig beide stumm.
+- Über das Netz geht nur, was man sieht oder hört: Ein verdeckter Empfänger schickt Pegel und Decodertexte, keinen Wasserfall.
+- Jeder Empfänger braucht sein eigenes Gerät.
 
-Technische Folgen:
+Technische Folgen: Web-TRX kennt heute genau einen Empfänger, und Audio- und Wasserfallpakete tragen
+keine Empfängerkennung. Das neue Protokoll bekommt sie von Anfang an. Laut `web-trx/README.md` kostete
+die Audiokette des Senders den Pluto-Empfänger im selben Prozess rund 5–15 % der Samples; Vorschlag
+deshalb: **jeder Empfänger in einem eigenen Prozess**. Hängen RX und TX am selben Pluto, ist die
+Empfangsrate an die des Senders gebunden.
 
-- Web-TRX kennt heute genau einen Empfänger, und Audio- und Wasserfallpakete tragen keine Empfängerkennung.
-  Beides muss sich ändern.
-- Risiko Rechenlast: Laut `web-trx/README.md` kostete die Audiokette des Senders den Pluto-Empfänger
-  im selben Prozess rund 5–15 % der Samples. Vorschlag: **jeder Empfänger in einem eigenen Prozess**.
-- Hängen RX und TX am selben Pluto, ist die Empfangsrate an die des Senders gebunden.
+## 8. FT8/JS8 mit Karte
 
-## 5. FT8/JS8 mit Karte
+Rechtes Panel: Slot-Uhr, Dekodierliste, QSO-Knöpfe, Sendeeinstellungen, Karte. Im Wasserfall stehen die
+Nachrichten an ihrer Audiofrequenz, dazu die Vorschau des eigenen Signals.
 
-Rechtes Panel von oben nach unten: Slot-Uhr, Dekodierliste, QSO-Knöpfe, Sendeeinstellungen, Karte.
-Im Wasserfall stehen die dekodierten Nachrichten an ihrer Audiofrequenz, dazu die Vorschau des eigenen Signals.
+- Position aus dem Locator der Nachricht, sonst der zuletzt bekannte aus dem Log, sonst nur das Land aus
+  dem Rufzeichen-Präfix (gestrichelter Kreis), sonst nur Listeneintrag.
+- Linie vom eigenen Standort, Entfernung und Richtung; Stationen, die dich rufen, sind hervorgehoben.
+- Liste und Karte sind gekoppelt. „Groß“ öffnet die Karte über der Mitte.
+- Kartendaten (Natural Earth, gemeinfrei) werden einmal mit der App geladen, ohne Kartendienst.
 
-Karte:
+Dieselbe Karte dient JS8, APRS und DMR-Positionen.
 
-- Position aus dem Locator der Nachricht. Fehlt er, gilt der zuletzt bekannte Locator dieses Rufzeichens
-  aus dem Log, sonst nur das Land aus dem Rufzeichen-Präfix (gestrichelter Kreis). Ist auch das
-  unbekannt, steht die Station nur in der Liste.
-- Linie vom eigenen Standort zur Station; Stationen, die dich rufen, sind hervorgehoben.
-- Liste und Karte sind gekoppelt: Auswahl in der einen markiert in der anderen. Dazu Entfernung und Richtung.
-- Der Ausschnitt passt sich den hörbaren Stationen an, „Groß“ öffnet die Karte über der Mitte.
-- Kartendaten liegen lokal (Natural Earth, gemeinfrei). Kein Kartendienst, kein Internet nötig.
+## 9. Audio und Reaktionszeit
 
-Dieselbe Karte dient JS8 und APRS.
+Audio läuft immer durch den Browser des Geräts, das man in der Hand hat. Wer direkt am Funkrechner
+arbeitet und das Letzte an Reaktion will, nimmt weiterhin die Qt-Apps.
 
-## 6. Zwei Sprachen
+**Transportweg (Vorschlag):** Audio per WebRTC mit Opus; Steuerung, Texte und Wasserfall per WebSocket.
+WebRTC läuft über UDP: Ein verlorenes Paket hält die folgenden nicht auf, und der Browser passt seinen
+Puffer selbst an. Ein WebSocket (TCP) stockt in diesem Fall. Stufe 0 misst das gegen Opus über WebSocket
+und prüft, ob die Python-Bibliothek dafür (z. B. `aiortc`) taugt.
 
-- Alle Texte stehen in Katalogdateien (`de`, `en`) und werden über Schlüssel eingebunden.
-- Der Server schickt Fehler und Meldungen als Kennung mit Werten, nicht als fertigen Satz.
-  Heute sind die Texte in Web-TRX fest im Code und teils deutsch, teils englisch.
-- Zahlenformat folgt der Sprache (439,150 / 439.150). Zeiten sind in beiden Sprachen UTC.
-- Funkbegriffe wie PTT, CTCSS oder Squelch bleiben. Gesendete Inhalte werden nie übersetzt.
-- Umschalten ohne Neustart. Fehlt eine Übersetzung, erscheint Englisch; ein Test prüft,
-  dass beide Kataloge dieselben Schlüssel haben.
+Damit Anfang und Ende eines Durchgangs nicht abgeschnitten werden, obwohl PTT-Befehl und Ton
+getrennte Wege nehmen, muss der Server beide zeitlich zusammenführen.
 
-## 7. Reaktionszeit
+Für die Bedienung: Klicks, Regler und PTT reagieren sofort sichtbar, die Bestätigung der Hardware folgt.
+Der Wasserfall wird getrennt vom übrigen Seitenaufbau gezeichnet.
 
-### Wo heute Zeit verloren geht (Web-TRX)
+Heute laut Code: Empfangsaudio in 100-ms-Blöcken plus 120 ms Puffer im Browser; Mikrofon 20-ms-Blöcke
+plus 80 ms Vorpuffer im Server. Gemessen laut `web-trx/docs/PROJECT_PLAN.md` (Pluto+, FM, Testton):
+PTT bis aufgetastet 22–32 ms, Ton im RX-Audio rund 350 ms nach PTT.
 
-| Strecke | Puffer laut Code |
+Ziele, noch nicht gemessen:
+
+| Größe | Ziel im Heimnetz |
 |---|---|
-| Empfang → Lautsprecher | Audio in Blöcken von 100 ms, dazu 120 ms Puffer im Browser (höchstens 400 ms) |
-| Mikrofon → Sender | Blöcke von 20 ms, dazu 80 ms Vorpuffer im Server (höchstens 400 ms) |
+| Sichtbare Reaktion auf Tippen oder Klick | unter 50 ms |
+| PTT bis aufgetastet | unter 100 ms |
+| Empfang bis Lautsprecher | unter 250 ms |
 
-Gemessen laut `web-trx/docs/PROJECT_PLAN.md` (Pluto+, FM, Testton): PTT bis aufgetastet 22–32 ms,
-Ton im RX-Audio rund 350 ms nach PTT.
+Über VPN und Mobilfunk kommt die Laufzeit der Verbindung hinzu. Die App kann das klein halten, nicht
+beseitigen; deshalb zeigt sie den Ping an.
 
-### Vorschlag
+## 10. Datenstufen für schwache Verbindungen
 
-**Audio läuft nicht durch den Browser.** Der Server auf dem Funkrechner nimmt Mikrofon und
-Lautsprecher direkt, wie heute die Qt-Anwendungen. Der Browser zeigt an und steuert nur.
-Damit hängt die Audioverzögerung nicht an der Oberfläche.
+Heute, aus dem Code berechnet (nicht auf der Leitung gemessen):
 
-Audio im Browser bleibt als zweite Möglichkeit für den Fernbetrieb, dann mit kleineren Blöcken
-(z. B. 20 ms) und einstellbarem Puffer.
-
-Für die Bedienung:
-
-- Klicks, Regler und PTT reagieren sofort sichtbar; die Bestätigung der Hardware folgt.
-- Der Wasserfall wird getrennt vom restlichen Seitenaufbau gezeichnet (Canvas, bei Bedarf WebGL),
-  die Daten kommen binär.
-
-### Ziele (noch nicht gemessen)
-
-| Größe | Ziel |
+| Strom | Datenrate |
 |---|---|
-| Sichtbare Reaktion auf Klick oder Taste | unter 50 ms |
-| PTT bis aufgetastet | nicht schlechter als in `pluto-tx` |
-| Empfangsaudio | nicht schlechter als in `pluto-advanced-rx` |
-| Wasserfall | mindestens 25 Zeilen/s je Empfänger, auch mit zwei Empfängern |
+| Empfangsaudio (PCM, 16 kHz) | 0,26 Mbit/s |
+| WFM-Stereo (PCM, 48 kHz) | 1,5 Mbit/s |
+| Mikrofon (PCM, 48 kHz), Upload | 0,77 Mbit/s |
+| Wasserfall (2048 Punkte, 32 Bit, rund 25 Zeilen/s) | 1,6 Mbit/s |
 
-## 8. Technik (Vorschlag)
+Vorschlag, Nutzdaten je verbundenem Gerät:
 
-- Web-TRX weiterentwickeln (FastAPI, Svelte) statt neu anzufangen.
-- `radio_backend.py` in ein Modul je Betriebsart aufteilen; eine Liste von Empfängern statt eines festen.
-- Ein Startbefehl startet den Server und öffnet das Fenster.
-- Die neue Oberfläche entsteht neben der heutigen Web-TRX-Oberfläche, nicht durch Umbau an ihr.
+| Stufe | Gedacht für | Audio Empfang / Mikrofon | Wasserfall | Empfang zusammen |
+|---|---|---|---|---|
+| Voll | Heimnetz | 48 / 32 kbit/s | 1024 Punkte, 8 Bit, 25 Zeilen/s | rund 250 kbit/s |
+| Sparsam | VPN, gutes Mobilfunknetz | 24 / 24 kbit/s | 512 Punkte, 8 Bit, 8 Zeilen/s | rund 60 kbit/s |
+| Minimal | schlechte Verbindung | 12 / 16 kbit/s | aus; nur Pegel und Kanalanzeige | rund 15 kbit/s |
 
-## 9. Modulvertrag
+Dazu kommt der Paket-Überhang von WebRTC und VPN: bei 20-ms-Paketen grob 30–45 kbit/s. „Minimal“
+benutzt deshalb längere Pakete (60 ms, rund 15 kbit/s Überhang).
+
+- **Automatik** nach Ping, Paketverlust und Stau beim Senden: schnell herunter, erst nach stabiler Zeit
+  wieder hoch. Die Stufe lässt sich auch fest wählen und steht immer in der Kopfzeile.
+- **Vorrang** bei Engpass: NOTAUS, PTT und Herzschlag, dann Audio, dann Decodertexte, zuletzt Wasserfall.
+  Alte Wasserfallzeilen werden verworfen, nie gestaut.
+- Decodiert wird auf dem Server; die Stufe ändert am Dekodieren nichts. Sie ändert nur, was man hört,
+  und was das Mikrofon liefert. Bei digitaler Sprache (M17, DMR, FreeDV, RADE) folgt auf Opus noch der
+  Sprachcodec; wie das klingt, ist zu prüfen.
+- WFM wird in „Sparsam“ und „Minimal“ mono.
+
+## 11. Verbindung, Sicherheit, mehrere Geräte
+
+- Zugriff von außen nur über VPN, keine Portfreigabe ins Internet. Login bleibt. Das Zertifikat muss
+  auch für die Adresse im VPN gelten.
+- Die heutigen Sicherungen bleiben: Senden endet ohne Mikrofonton nach 1,5 s, ohne Antwort des Browsers
+  nach 5 s und nach dem Sende-Zeitlimit. Ohne verbundenen Browser werden die Geräte nach 10 s getrennt.
+  Bei schwacher Verbindung warnt die App vor dem Senden.
+- Mehrere Geräte dürfen zuhören und zusehen. **Nur eines hat den Sender.** Übernehmen geht mit einem
+  Knopf und nicht während einer Aussendung. NOTAUS geht von jedem Gerät. Heute darf jeder offene Tab alles.
+
+## 12. Sprachen
+
+- Alle Texte in Katalogdateien (`de`, `en`) mit Schlüsseln; ein Test prüft, dass beide vollständig sind.
+- Der Server schickt Meldungen als Kennung mit Werten, nicht als fertigen Satz.
+- Zahlenformat folgt der Sprache, Zeiten sind UTC. Funkbegriffe bleiben, Gesendetes wird nie übersetzt.
+
+## 13. Technik und Modulvertrag
+
+- Eigenes Verzeichnis (z. B. `web-trx2/`), Backend aus Web-TRX übernommen (FastAPI) und umgebaut,
+  Oberfläche neu (Svelte). Das heutige Web-TRX bleibt bis zur Ablösung unverändert benutzbar.
+- Statt eines festen Empfängers eine Liste; ein Modul je Betriebsart.
 
 Ein Modul nennt: Kennung und Ansichtstyp (Sprache, Text, Zeitschlitz, Karte, Datei),
-Geräteanforderungen, Parameter (daraus entsteht das Formular), Breite und Markierungen im Wasserfall,
-Ansichtsbaustein, Sendeauslöser (PTT, Klick, Slot, Automatik), Frequenz-Rezepte,
-Textschlüssel für beide Sprachen und optional Positionen für die Karte.
-Ein Modul läuft je Empfänger.
+Installationsvoraussetzung, Geräteanforderungen, Parameter (daraus entsteht das Formular), Breite und
+Markierungen im Wasserfall, Ansicht für Desktop und schmale Bildschirme, Sendeauslöser
+(PTT, Klick, Slot, Automatik), Frequenz-Rezepte, Textschlüssel und optional Positionen für die Karte.
 
-## 10. Funktionsumfang
+## 14. Funktionsumfang
 
-- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), Soundkarte, AIOC, ESP32-S3, X6200; Scan, Verbinden.
+- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), X6200, Soundkarte, AIOC, ESP32-S3; Scan, Verbinden.
 - Abstimmen: Frequenz, Fine Tune, Audio Tune, ppm, TX = RX.
-- RX: Gain/AGC, HackRF LNA/VGA/Amp, Bandbreite, Direct Sampling, Puffer, Squelch, De-Emphasis, Stereo, Audioausgabe.
+- RX: Gain/AGC, HackRF LNA/VGA/Amp, Bandbreite, Direct Sampling, Puffer, Squelch, De-Emphasis, Stereo.
 - Wasserfall: FFT, Zoom, Mittelung, Floor/Ceiling/Auto, Klick-Tune, Filterbreite, TX-Basisband.
 - TX: Leistung und Freigabe voller Leistung, HackRF-Verstärker, PTT Halten/Umschalten, NOTAUS, HW-Readout, Wiederholen.
 - Audio: Mikrofon, Datei, Baseband; NF-Pegel, Gate, Kompressor, Limiter.
@@ -159,27 +234,36 @@ Ein Modul läuft je Empfänger.
 - Karte: ADS-B, ADS-L, APRS, MeshCore-Knoten.
 - Datei-Broadcast senden und empfangen.
 - Verlauf: TX-Log, Ereignisse, Transkripte.
-- Fernbetrieb: Login, Stationsdaten, Watchdog, Web-TRX Start/Stop/Open.
+- Betrieb: Login, Stationsdaten, Watchdog, Web-TRX aus den Qt-Apps starten, stoppen und öffnen.
 
-## 11. Vorgehen in Stufen
+Im heutigen Web-TRX fehlen davon: DMR, FreeDV, PSK31, Meshtastic, Datei-Broadcast, Baseband sowie
+Soundkarte, AIOC und ESP32-S3 als Geräte.
+
+## 15. Vorgehen in Stufen
 
 | Stufe | Inhalt | Fertig, wenn |
 |---|---|---|
-| 0 | Schmaler Prototyp: ein Empfänger FM/SSB, PTT, Wasserfall, lokales Audio, Übersetzungsgerüst | die Ziele aus Abschnitt 7 gemessen und erreicht sind, sonst Technik überdenken |
-| 1 | Sprache vollständig, auf Wunsch mit Speichern und Relais-Ablage | der Alltagsbetrieb läuft damit |
-| 2 | Zweiter Empfänger | zwei Empfänger ohne Sample-Verlust und Aussetzer laufen |
-| 3 | FT8/JS8 mit Karte | heutiger Funktionsumfang erreicht |
-| 4 | Übrige Betriebsarten als Module | Liste in Abschnitt 10 vollständig |
-| 5 | Qt-Oberflächen und heutiges Web-TRX ablösen | Fernbetrieb funktioniert und du sie abgenommen hast |
+| 0 | Schmaler Prototyp: ein Empfänger FM/SSB, PTT, Wasserfall, Datenstufen, Übersetzungsgerüst | Verzögerung und Datenrate auf Desktop, iPad und iPhone, im Heimnetz und per VPN gemessen sind und reichen; sonst Transportweg überdenken |
+| 1 | Sprache vollständig mit DMR; Layouts für iPad und iPhone | der Alltagsbetrieb läuft damit |
+| 2 | Alles Übrige, was das heutige Web-TRX kann, dazu die FT8-Karte | **2.0 löst Web-TRX ab**, nach deiner Abnahme |
+| 3 | Zweiter Empfänger | zwei Empfänger laufen ohne Sample-Verlust und Aussetzer |
+| 4 | Funktionen, die nur die Qt-Apps haben | Abschnitt 14 vollständig |
 
-## 12. Noch nicht entschieden
+## 16. Noch offen
 
-Vorschläge, die in den Entwürfen auftauchen, aber noch nicht bestätigt sind:
-Relais-Ablage/Split, Frequenzspeicher, Vorschau des eigenen Signals, Sende-Check vor dem Tasten,
-ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips, Aufnahme des Empfangs.
+Vorschläge, noch nicht bestätigt: Relais-Ablage/Split, Frequenzspeicher, Vorschau des eigenen Signals,
+Sende-Check vor dem Tasten, ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips,
+Aufnahme des Empfangs.
 
-Offene Fragen:
+Fragen:
 
-1. Sitzt du am selben Rechner, an dem die SDRs hängen? Wird Fernbetrieb (VPN) weiterhin gebraucht?
-2. Welche zwei Geräte würdest du als RX 1 und RX 2 benutzen?
-3. Welche der Vorschläge oben sollen bleiben?
+1. Reichen auf dem iPhone Sprechen und Mithören, oder soll dort alles gut bedienbar sein?
+2. Soll 2.0 auch Soundkarte, AIOC und ESP32-S3 bedienen?
+3. Welche zwei Geräte würdest du als RX 1 und RX 2 benutzen?
+4. Welche der Vorschläge oben sollen bleiben?
+
+## Quellen zu iOS
+
+- [WebKit: Features in Safari 26.0](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/)
+  (Audio-Kodierung über WebCodecs erst ab iOS 26, relevant für den Weg über WebSocket)
+- [WebKit-Fehler 231105](https://bugs.webkit.org/show_bug.cgi?id=231105) (AudioContext wird im Hintergrund angehalten)
