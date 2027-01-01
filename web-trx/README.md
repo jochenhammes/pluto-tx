@@ -294,6 +294,8 @@ Der Modus **MeshCore (LoRa)** setzt die Frequenz aus dem Preset, sie ist in dies
 
 **Pluto als Sender und Empfänger zugleich:** Die eigene Sendung über denselben Pluto wurde in 5 von 6 Fällen dekodiert (zuvor 0 von 3). Dafür läuft der Sender in Datenmodi (MeshCore, APRS, POCSAG, RTTY, FT8, JS8, JTTY, Waterfall Writer) ohne seine Audio-Kette, die den Empfang im selben Prozess Samples kostete. Ein Wechsel zwischen Daten- und Sprachmodus baut den Sender deshalb neu auf und dauert einen Moment. In Sprachmodi (FM, SSB, M17, RADE) läuft die Audio-Kette weiter; dort sind ohne Sendung rund 5–15 % Sample-Verlust am Pluto-RX gemessen. Solange RX und TX am Pluto hängen, läuft der Empfänger auf der Rate des Senders, 2,5 MS/s.
 
+**HackRF als Empfänger:** Web-TRX startet ihn mit 2 MS/s statt mit den 4 MS/s der Apps, bis eine andere Rate gewählt wird. Bei 4 MS/s verlor ein Pluto-Empfänger daneben 5–8 % der Abtastwerte (8 Kerne), bei 2 MS/s unter 1 %.
+
 **Nicht geprüft:** langer Text, private Kanäle und Direktnachrichten über Funk, Flood-Sendungen, HackRF als Sender, HackRF als Empfänger, das zweite Preset.
 
 ### ADS-B mit Live-Karte

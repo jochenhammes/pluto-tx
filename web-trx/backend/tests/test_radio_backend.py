@@ -194,6 +194,17 @@ async def test_sample_rate_and_ppm_are_validated():
         await b.set_gain("rx", "freq_correction_ppm", 500)
 
 
+async def test_hackrf_receiver_starts_at_2_ms_until_a_rate_is_chosen():
+    b = radio_backend.GnuRadioBackend()
+    b.rx.device_type = "hackrf"
+    assert b._rx_sample_rate("fm") == 2_000_000
+    assert b._rx_sample_rate("adsb") is None  # needs more: the device's own default
+    b.rx.gains["sample_rate"] = 4_000_000
+    assert b._rx_sample_rate("fm") == 4_000_000
+    b.rx.device_type, b.rx.gains = "rtlsdr", {}
+    assert b._rx_sample_rate("fm") is None
+
+
 async def test_rx_gain_is_validated_against_the_device():
     b, *_ = make_backend()
     b.rx.device_type = "rtlsdr"

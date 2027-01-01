@@ -128,6 +128,10 @@ RX_DEMOD_MODES = {
     "meshcore": AdvancedRxFlowgraph.MODE_FM,  # data only; LoRa chirps are nothing to listen to
 }
 RX_DIGIMODES = {"pocsag": "pocsag", "rtty": "rtty", "psk31": "psk31", "ft8": "ft8", "js8": "js8", "jtty": "jtty", "adsl": "adsl", "adsb": "adsb", "aprs": "aprs", "meshcore": "meshcore"}
+# Where Web-TRX starts a receiver below the device's own default, until the operator picks a rate. A HackRF at its
+# 4 MS/s took 5-8 % of the samples from a Pluto receiver running next to it (second receiver, 8 cores); at 2 MS/s
+# under 1 %.
+WEB_DEFAULT_RX_RATE_HZ = {"hackrf": 2_000_000}
 ADSL_STATUS_S = 1.0
 JTTY_UPDATE_S = 0.5  # a frame takes 1.9 s; the text should show soon after it arrived
 MESHCORE_UPDATE_S = 1.0
@@ -1027,7 +1031,9 @@ class GnuRadioBackend(SessionBackend):
         rate = self.rx.gains.get("sample_rate")
         choices = rx_devices.DEVICE_REGISTRY[self.rx.device_type].sample_rate_hz_choices
         if rate is None or int(rate) not in choices:
-            return None
+            rate = WEB_DEFAULT_RX_RATE_HZ.get(self.rx.device_type)
+            if rate is None:
+                return None
         return None if int(rate) < rx_config.fixed_tune_min_rate(mode) else int(rate)
 
     async def _teardown_rx(self) -> None:

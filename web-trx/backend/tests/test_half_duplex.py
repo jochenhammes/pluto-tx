@@ -58,7 +58,10 @@ class Rig:
                 assert not rig.holder, "probing would take the HackRF away from its user"
 
         class FakeRxFlowgraph:
-            sample_rate = radio_backend.rx_devices.DEVICE_REGISTRY["hackrf"].default_sample_rate_hz
+            def __init__(self):  # like the real one, it runs at the rate asked for
+                self.sample_rate = (backend._rx_sample_rate(backend.rx.mode)
+                                    or radio_backend.rx_devices.DEVICE_REGISTRY["hackrf"].default_sample_rate_hz)
+
             def shutdown(self):
                 rig.holder.discard("rx")
                 rig.log.append("rx closed")
