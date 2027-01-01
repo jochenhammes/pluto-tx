@@ -419,6 +419,7 @@ def run_rx_session(tb, args, emitter: Emitter, filebroadcast_state=None):
     last_progress = {}
     start_time = time.monotonic()
     last_afc = 0.0
+    rade_locked = False
     tick_s = 0.2
     try:
         while True:
@@ -433,6 +434,12 @@ def run_rx_session(tb, args, emitter: Emitter, filebroadcast_state=None):
             elif tb.active_digimode == "rtty" and now - last_afc >= rx_config.RTTY_AFC_POLL_INTERVAL_S:
                 last_afc = now
                 tb.rtty_afc_step()
+
+            decoder = getattr(tb, "rade_decoder", None)
+            if decoder is not None and decoder.locked != rade_locked:
+                rade_locked = decoder.locked
+                emitter.emit("rade_sync", locked=rade_locked, offset_hz=round(decoder.offset_hz, 1),
+                             snr_db=round(decoder.snr_db, 1))
 
             if filebroadcast_state is not None:
                 for entry in filebroadcast_state.get_snapshot():

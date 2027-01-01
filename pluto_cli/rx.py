@@ -583,6 +583,12 @@ def add_rade_subparser(subparsers):
         description=__doc__,
     )
     add_common_args(p)
+    p.add_argument(
+        "--auto-fine-tune", action="store_true",
+        help="Find a signal that is up to 350 Hz beside --freq. RADE itself only looks +-50 Hz around the tuned "
+             "frequency. The signal is shifted digitally, the device is not retuned; a full search takes about 11 s. "
+             "For very weak signals leave it off and tune by hand.",
+    )
     p.set_defaults(func=run_rade)
 
 
@@ -591,7 +597,7 @@ def run_rade(args):
     if not RADE_AVAILABLE:
         emitter.error("RADE is not available -- librade.so/lpcnet_demo not found, see ./install.sh rade")
         return 1
-    return _build_and_run(args, AdvancedRxFlowgraph.MODE_RADE, emitter)
+    return _build_and_run(args, AdvancedRxFlowgraph.MODE_RADE, emitter, rade_auto_tune=args.auto_fine_tune)
 
 
 def add_m17_subparser(subparsers):
