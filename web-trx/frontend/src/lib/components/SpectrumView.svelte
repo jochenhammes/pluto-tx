@@ -107,6 +107,7 @@
       </div>
     </div>
   {/if}
+  {#if rx.paused}<div class="paused" role="status">{$t("rx.paused")}</div>{/if}
   {#if rx.error}<div class="rx-error error-text">{rx.error}</div>{/if}
 </div>
 
@@ -124,6 +125,18 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+  }
+  .paused {
+    position: absolute;
+    left: 50%;
+    top: 40%;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border: 1px solid var(--amber);
+    border-radius: 8px;
+    background: rgb(0 0 0 / 0.75);
+    color: var(--amber);
+    white-space: nowrap;
   }
   .empty {
     position: absolute;

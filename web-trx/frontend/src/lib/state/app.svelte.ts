@@ -334,6 +334,9 @@ export class App {
         else rx.scanned = devices;
         break;
       }
+      case "rx_paused":
+        rx.paused = e.paused === true;
+        break;
       case "rx_rate_locked":
         rx.rateLocked = (e.value as number | null) ?? null;
         rx.gains.sample_rate = e.value ?? e.saved;

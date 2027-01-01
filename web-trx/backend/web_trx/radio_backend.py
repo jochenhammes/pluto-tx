@@ -80,6 +80,8 @@ try:  # needs the `cryptography` package; MeshCore is simply not offered without
 except ImportError:
     meshcore_codec = meshcore_identity = None
 
+from . import half_duplex  # needs pluto_tx on the path, see above
+
 logger = logging.getLogger("web_trx.radio_backend")
 
 SPECTRUM_POLL_HZ = 15.0
@@ -364,6 +366,9 @@ class GnuRadioBackend(SessionBackend):
         self._tx_timeout_s = float(os.environ.get("WEB_TRX_TX_TIMEOUT_S", DEFAULT_TX_TIMEOUT_S))
         self._rx_lock = asyncio.Lock()
         self._tx_lock = asyncio.Lock()
+        # One HackRF for both directions (half_duplex.py): True while the transmitter has it and the receiver is off.
+        self._hd_on_air = False
+        self._ptt_releases = 0  # a release while the HackRF changes hands must not be followed by keying
         self._pocsag_rx_state = PocsagState()
         self._adsl_state = AdslState()  # in memory only; a browser joining later gets it with 'hello'
         self._adsb_state = AdsbState()  # likewise
@@ -445,7 +450,10 @@ class GnuRadioBackend(SessionBackend):
     async def connect(self, direction: str, device_type: str, connection: str) -> None:
         device_cls = self._device_cls(direction, device_type)
         connection = _resolve_connection(device_cls, connection)
-        error = await asyncio.to_thread(device_cls.probe_with_timeout, connection, PROBE_TIMEOUT_S)
+        other = self.rx if direction == "tx" else self.tx
+        # Probing opens the HackRF, which would stop the other side's stream. It is there: it is in use.
+        held = half_duplex.same_hackrf(device_type, connection, other.device_type, other.connection)
+        error = None if held else await asyncio.to_thread(device_cls.probe_with_timeout, connection, PROBE_TIMEOUT_S)
         if error is not None:
             raise SessionError(f"could not connect to {device_cls.display_name} ({connection or 'auto'}): {error}",
                                code="connect_failed", device=device_cls.display_name, detail=str(error))
@@ -455,6 +463,7 @@ class GnuRadioBackend(SessionBackend):
         st.connection = connection
         self._save_settings()
         await self._sync_pluto_rate()
+        await self._sync_shared_hackrf()
 
     def _pluto_rate_locked(self) -> int | None:
         """The rate the receiver has to run at, if RX and TX are both a Pluto. The AD9364 has one sample clock and the TX
@@ -485,6 +494,8 @@ class GnuRadioBackend(SessionBackend):
             await self._cancel_js8("disconnect")
             async with self._tx_lock:
                 await self._teardown_tx()
+            if self._hd_on_air:
+                await self._receive_again()
         else:
             async with self._rx_lock:
                 await self._teardown_rx()
@@ -494,6 +505,7 @@ class GnuRadioBackend(SessionBackend):
         st.connection = None
         self._save_settings()
         await self._sync_pluto_rate()
+        await self._sync_shared_hackrf()
 
     async def select_mode(self, direction: str, mode: str, params: dict) -> None:
         st = self._state(direction)
@@ -707,6 +719,7 @@ class GnuRadioBackend(SessionBackend):
             else:
                 await self._key()
         else:
+            self._ptt_releases += 1
             await self._cancel_ft8(reason)
             await self._cancel_js8(reason)
             self._cancel_tx_tasks()
@@ -737,6 +750,8 @@ class GnuRadioBackend(SessionBackend):
                 await asyncio.to_thread(tb.shutdown_safe)
             except Exception:  # E-STOP must not raise
                 logger.exception("shutdown_safe() failed during E-STOP")
+        if self._hd_on_air:
+            self._from_gr_thread(self._receive_again())  # not awaited: E-STOP never waits
         await self._emit_event("estop", {})
         if was_keyed:
             await self._emit_event("unkeyed", {"mode": mode})
@@ -780,7 +795,8 @@ class GnuRadioBackend(SessionBackend):
         tx["settings"] = self._tx_settings()
         return {
             "tx": tx,
-            "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked()},
+            "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked(),
+                   "paused": self._hd_on_air},
         }
 
     async def shutdown(self) -> None:
@@ -865,6 +881,9 @@ class GnuRadioBackend(SessionBackend):
             raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{script}.sh)",
                                code="not_available", mode=mode)
         st = self.rx
+        if self._hd_on_air:  # applied when the receiver gets the HackRF back
+            st.mode, st.mode_params = mode, dict(params)
+            return
         async with self._rx_lock:
             # active_digimode is fixed at construction (pluto_cli/rx.py), so a
             # mode change is a rebuild, exactly like the CLI's one-flowgraph-
@@ -1543,10 +1562,17 @@ class GnuRadioBackend(SessionBackend):
             return _BrowserMicSource(self._mic_buffer, MIC_SOUND_CARD_BLOCK_S, MIC_SOUND_CARD_LEAD_S)
         return _BrowserMicSource(self._mic_buffer)
 
-    def _build_tx(self, mode: str, params: dict | None = None):
+    def _shared_hackrf(self) -> bool:
+        return half_duplex.same_hackrf(self.rx.device_type, self.rx.connection, self.tx.device_type, self.tx.connection)
+
+    def _build_tx(self, mode: str, params: dict | None = None, parked: bool | None = None):
         st = self.tx
+        if parked is None:
+            parked = self._shared_hackrf() and not self._hd_on_air
+        if parked:
+            half_duplex.register()
         tb = PlutoTxFlowgraph(
-            device_type=st.device_type, connection=st.connection, frequency=st.freq_hz,
+            device_type=half_duplex.PARKED_TYPE if parked else st.device_type, connection=st.connection, frequency=st.freq_hz,
             mode=TX_MODES[mode], source=PlutoTxFlowgraph.SRC_MIC,
             meshcore_preset_index=(params or {}).get("preset", 0) if mode == "meshcore" else 0,
         )
@@ -1595,6 +1621,86 @@ class GnuRadioBackend(SessionBackend):
         if tb is not None:
             await asyncio.to_thread(tb.shutdown_safe)
 
+    async def _rebuild_tx(self, parked: bool) -> None:
+        """The same mode and settings on the other kind of device; used to hand a shared HackRF over."""
+        async with self._tx_lock:
+            await self._open_tx(parked, await self._close_tx())
+
+    async def _sync_shared_hackrf(self) -> None:
+        """After a connection changed: the transmitter must not hold a HackRF the receiver needs, and the other way
+        round it gets the real one back."""
+        tb = self.tx.tb
+        if tb is None or self._hd_on_air or self.keyed:
+            return
+        parked = self._shared_hackrf()
+        if isinstance(tb.device, half_duplex.ParkedHackRF) != parked:
+            await self._rebuild_tx(parked)
+
+    async def _close_tx(self) -> dict | None:
+        """_tx_lock held: release the TX device, keeping what a new flowgraph needs (None: there was none)."""
+        tb, self.tx.tb = self.tx.tb, None
+        if tb is None:
+            return None
+        secondary = dict(tb.web_trx_secondary_power)  # the RF amp stays as chosen across a swap
+        await asyncio.to_thread(tb.shutdown_safe)
+        return secondary
+
+    async def _open_tx(self, parked: bool, secondary: dict | None) -> None:
+        """_tx_lock held."""
+        mode, params = self.tx.mode, dict(self.tx.mode_params)
+        if secondary is None or not mode:
+            return
+        tb = await asyncio.to_thread(self._build_tx, mode, params, parked)
+        try:
+            await asyncio.to_thread(_apply_tx_params, tb, mode, params,
+                                    params.get("alias") or self.station.get("call", ""))
+            for name, value in secondary.items():
+                await asyncio.to_thread(tb.set_secondary_power, name, value)
+                tb.web_trx_secondary_power[name] = value
+        except Exception:
+            await asyncio.to_thread(tb.shutdown_safe)
+            raise
+        if self.tx.mode != mode:  # E-STOP while the device changed hands
+            await asyncio.to_thread(tb.shutdown_safe)
+            return
+        self.tx.tb = tb
+
+    async def _transmit_instead(self) -> None:
+        """Half duplex, _tx_lock held: the receiver lets go of the HackRF, the transmitter opens it."""
+        if self._hd_on_air:
+            return
+        self._hd_on_air = True
+        async with self._rx_lock:
+            await self._teardown_rx()
+        await self._emit_event("rx_paused", {"paused": True})
+        await self._open_tx(False, await self._close_tx())
+
+    async def _receive_again(self) -> None:
+        """Half duplex: back to receive. Safe to call at any time."""
+        async with self._tx_lock:
+            if not self._hd_on_air or self.keyed:
+                return
+            secondary = await self._close_tx()  # first: the HackRF must be free for the receiver
+            self._hd_on_air = False
+            if self.rx.connection is not None and self.rx.mode:
+                try:
+                    await self._select_rx_mode(self.rx.mode, self.rx.mode_params)
+                except SessionError:
+                    logger.exception("the receiver did not come back after the transmission")
+            await self._open_tx(self._shared_hackrf(), secondary)
+            await self._emit_event("rx_paused", {"paused": False})
+
+    def _check_series_possible(self) -> None:
+        if self._shared_hackrf():
+            raise SessionError("tx: a series needs to receive between its slots, which one HackRF for both directions "
+                               "can't do -- use a second receiver", code="half_duplex")
+
+    def _check_dmr_channel(self) -> None:
+        """DMR is only sent in direct mode; the receiver knows whether a repeater is on the channel."""
+        decoder = getattr(self.rx.tb, "dmr_decoder", None)
+        if self.rx.mode == "dmr" and decoder is not None and any(s.get("repeater") for s in decoder.status):
+            raise SessionError("dmr: a repeater is on the channel; only direct mode can be sent", code="dmr_repeater")
+
     def _cancel_tx_tasks(self) -> None:
         for task in (self._unkey_task, self._watchdog_task):
             if task is not None:
@@ -1602,6 +1708,14 @@ class GnuRadioBackend(SessionBackend):
         self._unkey_task = self._watchdog_task = None
 
     async def _key(self) -> None:
+        try:
+            await self._key_now()
+        finally:
+            if self._hd_on_air and not self.keyed:  # refused, failed or released before it was on the air
+                self._keying = False
+                await asyncio.shield(self._receive_again())
+
+    async def _key_now(self) -> None:
         async with self._tx_lock:
             tb = self.tx.tb
             mode = self.tx.mode
@@ -1609,15 +1723,19 @@ class GnuRadioBackend(SessionBackend):
                 raise SessionError("tx: not connected or no mode selected", code="not_connected", direction="tx")
             if self.keyed:
                 return
+            if mode == "dmr":
+                self._check_dmr_channel()  # before a shared HackRF's receiver goes away
+            if self._shared_hackrf():
+                releases = self._ptt_releases
+                self._mic_buffer.clear()
+                self._keying = True  # keep what the microphone delivers while the HackRF changes hands
+                await self._transmit_instead()
+                tb = self.tx.tb
+                if self._ptt_releases != releases or tb is None or self.tx.mode != mode:
+                    return
             if mode == "aprs":  # the station data can change after select_mode
                 await asyncio.to_thread(tb.set_aprs, **_aprs_settings(self.station, self.tx.mode_params, self._aprs_ack,
                                                                       self._aprs_message_number + 1))
-            if mode == "dmr":
-                rx_tb = self.rx.tb
-                decoder = getattr(rx_tb, "dmr_decoder", None)
-                if self.rx.mode == "dmr" and decoder is not None and any(s.get("repeater") for s in decoder.status):
-                    raise SessionError("dmr: a repeater is on the channel; only direct mode can be sent",
-                                       code="dmr_repeater")
             meshcore_info = None
             if mode == "meshcore":  # the station data and the channel keys can change after select_mode
                 await asyncio.to_thread(tb.set_meshcore_message, **self._meshcore_settings())
@@ -1627,7 +1745,8 @@ class GnuRadioBackend(SessionBackend):
             problem = _tx_problem(tb, mode)
             if problem:
                 raise SessionError(f"{mode}: {problem}")
-            self._mic_buffer.clear()
+            if not self._hd_on_air:  # else it was cleared before the swap and already holds the first words
+                self._mic_buffer.clear()
             self._over_stats = _new_over_stats()
             # Accept mic audio while the device is still keying up (Pluto: LO
             # relock), so the first syllable isn't dropped.
@@ -1690,6 +1809,7 @@ class GnuRadioBackend(SessionBackend):
             await series.cancel(reason, device_safe=device_safe)
 
     async def _arm_ft8(self) -> None:
+        self._check_series_possible()
         if self._ft8_armed():
             return
         async with self._tx_lock:
@@ -1806,6 +1926,7 @@ class GnuRadioBackend(SessionBackend):
         """Arm one JS8 message (its frames in consecutive periods) -> False if one is already armed."""
         if self._js8_armed():
             return False  # at most one message at a time
+        self._check_series_possible()
         async with self._tx_lock:
             tb = self.tx.tb
             if tb is None or self.tx.mode != "js8":
@@ -1904,6 +2025,12 @@ class GnuRadioBackend(SessionBackend):
             return
 
     async def _unkey(self) -> None:
+        await self._unkey_now()
+        if self._hd_on_air and not self.keyed:
+            # Shielded: a second "PTT off" cancels the task this may run in.
+            await asyncio.shield(self._receive_again())
+
+    async def _unkey_now(self) -> None:
         async with self._tx_lock:
             if not self.keyed:
                 return

@@ -72,6 +72,7 @@
   "pocsag_quiet": "No messages yet.",
   "ppm": "Correction (ppm)",
   "ppm_hint": "Oscillator error in ppm: positive if the device runs high",
+  "paused": "Receiver paused — the HackRF is transmitting",
   "rate_locked": "Bandwidth locked while the transmitter uses the same Pluto",
   "reconnect": "Reconnect",
   "rtty_hint": "Tune until the two waterfall lines match mark and space.",

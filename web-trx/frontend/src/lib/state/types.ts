@@ -61,6 +61,7 @@ export type DirSnapshot = {
   mode_params: Record<string, unknown>; power?: TxPower | null; settings?: TxSettings | null;
   gains?: Record<string, number | string | boolean>; ft8_armed?: boolean; js8_armed?: boolean; keyed?: boolean;
   rate_locked?: number | null;
+  paused?: boolean;
 };
 
 export type Memory = {

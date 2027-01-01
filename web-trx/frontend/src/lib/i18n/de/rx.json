@@ -72,6 +72,7 @@
   "pocsag_quiet": "Noch keine Nachrichten.",
   "ppm": "Korrektur (ppm)",
   "ppm_hint": "Fehler des Oszillators in ppm: positiv, wenn das Gerät zu hoch schwingt",
+  "paused": "Empfang pausiert — der HackRF sendet",
   "rate_locked": "Bandbreite fest, solange der Sender denselben Pluto nutzt",
   "reconnect": "Wieder verbinden",
   "rtty_hint": "Abstimmen: Mark und Space auf die beiden Linien im Wasserfall legen.",

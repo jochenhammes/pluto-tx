@@ -16,6 +16,7 @@
   "rig_crashed": "The radio process crashed and is being restarted",
   "rig_down": "The radio process is not running",
   "scan_failed": "Device scan failed: {message}",
+  "half_duplex": "One HackRF cannot receive between the slots — use a second receiver for FT8/JS8",
   "tx_busy": "The transmitter is sending — stop the transmission first",
   "tx_owned_elsewhere": "Another browser has the transmitter"
 }

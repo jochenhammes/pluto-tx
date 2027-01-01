@@ -44,6 +44,7 @@ export class Receiver {
   });
   gains = $state<Dict>({});
   rateLocked = $state<number | null>(null);
+  paused = $state(false); // one HackRF for both directions: the transmitter has it
   levelDb = $state<number | null>(null);
   squelchOpen = $state(true);
   error = $state("");
@@ -130,6 +131,7 @@ export class Receiver {
     this.freqHz = s.freq_hz;
     this.gains = { ...(s.gains ?? {}) };
     this.rateLocked = s.rate_locked ?? null;
+    this.paused = s.paused ?? false;
     if (s.mode && s.mode_params && s.mode in this.params) {
       this.params[s.mode] = { ...this.params[s.mode], ...(s.mode_params as Dict) };
     }
