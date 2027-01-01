@@ -67,6 +67,12 @@ DEFAULT_RX_BANDWIDTH = 2_500_000
 DEMOD_IF_RATE = 50_000
 
 AUDIO_RATE = 48_000
+
+# DMR occupies a 12.5 kHz channel; for the waterfall overlay only, the decoder has its own fixed filter.
+DMR_CHANNEL_HZ = 12_500
+# In DMR mode every RF device is tuned this far below the channel and the signal is mixed back digitally. A HackRF
+# does that in the other narrowband modes too, see RxDevice.dc_avoid_offset_hz.
+DMR_LO_OFFSET_HZ = 250_000.0
 FM_DEVIATION_HZ = 2500.0  # matches pluto_tx's narrowband voice FM default
 SSB_AUDIO_BAND_HZ = (300.0, 2700.0, 300.0)  # (f_lo, f_hi, trans_width), USB
 
@@ -121,6 +127,7 @@ BASEBAND_WIDTH_RANGE_HZ = (2_500.0, 24_000.0)
 # convention already documented for pluto_tx's RADE-over-soundcard feature.
 RADE_OFDM_LOW_HZ = 750.0
 RADE_OFDM_HIGH_HZ = 2200.0
+RADE_OFDM_CENTER_HZ = (RADE_OFDM_LOW_HZ + RADE_OFDM_HIGH_HZ) / 2  # above the tuned frequency (USB)
 
 DEFAULT_FREQUENCY = 432_150_000  # Hz, matches the TX app's default test frequency
 FINE_TUNE_RANGE_HZ = 2_000  # +/- range of the fine-tune slider, same as the TX app
@@ -145,14 +152,12 @@ DEFAULT_FFT_SIZE = 1024
 # documented LibreSDR-project tuning tip. Larger still (1M/2M) measured
 # WORSE, confirming a real sweet spot, not "bigger is always better".
 #
-# Deliberately NOT changed as the default, and deliberately NOT exposed
-# in pluto_tx at all: a larger buffer trades throughput for latency
-# (more samples held before the flowgraph sees them), which is fine for
-# passive RX (audio/waterfall) but was never measured against pluto_tx's
-# own safety-critical PTT/E-STOP/M17-EOT-tail timing -- left untouched
-# there by explicit request.
+# Receivers only: pluto_tx keeps its own size, a larger one was never measured against its PTT/E-STOP/M17 tail timing.
 PLUTO_RX_BUFFER_SIZE_PRESETS = [32768, 65536, 131072, 262144, 524288]
-PLUTO_RX_BUFFER_SIZE_DEFAULT = 32768  # == today's hardcoded 0x8000, unchanged -- opt-in only
+# The default is large because the Pluto's few kernel buffers are all that bridges a stall of the flowgraph: with
+# 32768 (13 ms each at 2.5 MS/s) the app lost samples in 4 of 4 DMR receptions over the network, one call arriving as
+# 2 to 6; with 262144 (105 ms) in 0 of 4. A plain capture to a file lost nothing with either size.
+PLUTO_RX_BUFFER_SIZE_DEFAULT = 262144
 
 # --- Waterfall widget (pyqtgraph) -------------------------------------------
 WATERFALL_HISTORY_ROWS = 200  # rolling time-history depth of the waterfall image
@@ -198,13 +203,16 @@ RADE_AUTOTUNE_TARGET_SNR_DB = 30.0
 RADE_AUTOTUNE_SNR_TOLERANCE_DB = 5.0
 RADE_AUTOTUNE_MAX_GAIN_STEP_DB = 20.0  # per-iteration clamp, safety against wild single-step jumps
 RADE_AUTOTUNE_DWELL_S = 4.0
+RADE_AUTOTUNE_CENTRED_HZ = 15.0  # after a lock, a remaining offset below this is left alone
 # Widened/densified this session (was (100,-100,200,-200,400,-400,800,-800),
 # 8 points, big gaps between 400 and 800): 12 points, denser at the low end,
 # reaches further out (+-1200Hz vs +-800Hz) -- raises the worst-case Stage-2
 # frequency-sweep time from 32s to 48s (12*DWELL_S), total worst case (Stage
 # 1 + freq sweep + gain sweep) from ~54s to ~70s. A deliberately bounded
 # increase, not an open-ended/continuous search -- see rade_autotune plan.
-RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (100, -100, 200, -200, 300, -300, 500, -500, 800, -800, 1200, -1200)
+# RADE itself only finds a signal within about +-50 Hz (RADE_ACQ_FRANGE in rade_c); 80 Hz apart, every offset
+# comes within 40 Hz of one step.
+RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (80, -80, 160, -160, 240, -240, 320, -320, 400, -400, 480, -480, 560, -560)
 RADE_AUTOTUNE_GAIN_SWEEP_STEPS_DB = (-6.0, 6.0, -12.0, 12.0)
 RADE_AUTOTUNE_MIN_ZOOM = 16
 RADE_AUTOTUNE_SETTLE_S = 0.4  # after a zoom/frequency/gain change, before trusting a fresh FFT row
@@ -313,6 +321,8 @@ PSK31_XLATE_TRANS_HZ = 200.0
 # continuous-tracking headroom on its own; re-verify on real hardware
 # before tuning this independently.
 PSK31_LOOP_BW = 2 * math.pi / 30
+# Averaging time of the level the signal is divided by ahead of the two loops above, many symbols long.
+PSK31_LEVEL_TIME_S = 0.25
 
 # --- PSK31 AFC (frequency-drift compensation) -----------------------------
 # Real over-the-air testing (Phase 0) found a substantial, CONTINUOUSLY
@@ -447,21 +457,11 @@ RTTY_FILTER_GUARD_HZ = 300.0
 RTTY_LOWPASS_CUTOFF_HZ = 150.0
 RTTY_LOWPASS_TRANS_HZ = 100.0
 
-# --- RTTY AFC (frequency-drift compensation) -- structurally mirrors
-# PSK31_AFC's own design (a dedicated FftProbe + rade_autotune.
-# estimate_signal_center(), see that section's comment above for the
-# full mechanism), with two real differences the Plan-review for this
-# feature specifically called out:
-# 1. RTTY has TWO tones with data-dependent relative energy (idle/LTRS-
-#    heavy vs. FIGS/digit-heavy traffic shifts which tone dominates) --
-#    a single wide centroid search across both tones (PSK31's approach)
-#    would drift toward whichever tone is momentarily more common, not
-#    the true mark/space midpoint. rtty_afc_step() therefore runs TWO
-#    separate narrow-radius searches (one near mark_hz, one near the
-#    current space frequency) and averages the two found peaks.
-# 2. RTTY's occupied span varies 3x across the shift presets (170 vs
-#    850Hz), so the search radius is a function of the CONFIGURED shift
-#    (shift_hz/2 + this margin), not a static constant like PSK31's.
+# --- RTTY AFC (frequency-drift compensation) -- a dedicated FftProbe and
+# rade_autotune.estimate_tone_pair_offset(). Only the offset common to both
+# tones is estimated, with the configured shift: two separate searches around
+# mark and space each saw both tones (radius > shift), the measured shift
+# collapsed to about 0 Hz and the slicer's threshold landed on a tone.
 RTTY_AFC_FFT_SIZE = 4096
 RTTY_AFC_COMPUTE_RATE_HZ = 20
 # More frequent than PSK31_AFC_POLL_INTERVAL_S (2.0s) and a smaller
@@ -474,9 +474,9 @@ RTTY_AFC_COMPUTE_RATE_HZ = 20
 # hardware-verified (unlike PSK31_AFC_THRESHOLD_DB/DEADBAND_HZ's own
 # documented real over-the-air calibration history above).
 RTTY_AFC_POLL_INTERVAL_S = 1.0
-RTTY_AFC_SEARCH_MARGIN_HZ = 300.0  # search radius = shift_hz/2 + this
+RTTY_AFC_SEARCH_MARGIN_HZ = 300.0  # how far off, either way, a signal is searched for
 RTTY_AFC_THRESHOLD_DB = 25.0  # starting point, mirrors PSK31_AFC_THRESHOLD_DB's real-hardware-verified value
-RTTY_AFC_DEADBAND_HZ = 60.0
+RTTY_AFC_DEADBAND_HZ = 30.0  # the decoder alone copes with about +-60 Hz
 
 # --- FT8 (pluto_advanced_rx/ft8_rx.py, ft8_decoder.py) ------------------------------------------------
 # USB audio band handed to the decoder (the decoders search it all; WSJT-X's default is 200-3000 Hz).

@@ -15,6 +15,13 @@ RADE_C_COMMIT=0d5c5f7c27e650e3ca8d9e0f7d4781f2e73ee2b0
 FT8_LIB_REPO=https://github.com/kgoba/ft8_lib.git
 FT8_LIB_COMMIT=9fec6ca39886edbf96f4f5e71edc76da5074e871
 
+# DMR receive (git installation only, not in the .deb: AMBE+2 may be patented).
+DMR_DECODER_REPO=https://github.com/kbeckmann/esp32-multiband-sdr.git
+DMR_DECODER_COMMIT=e201b8ab90d9d299a7d0c58c37f49dc892f3e9d1
+MBELIB_NEO_REPO=https://github.com/arancormonk/mbelib-neo.git
+MBELIB_NEO_TAG=v2.6.16
+MBELIB_NEO_COMMIT=4fd42bd0fe379c4cbef8ab7b5a8b6a06c5e11385
+
 JS8_REPO=https://github.com/JS8Call-improved/JS8Call-improved.git
 JS8_TAG=v2.5.2
 JS8_COMMIT=f0f0d01b357c8eb8786aee687e8b5c787c787159

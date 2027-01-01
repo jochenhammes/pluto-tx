@@ -16,7 +16,7 @@ pluto_cli/README.md."""
 import threading
 import time
 
-from pluto_advanced_rx.flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, LORA_AVAILABLE
+from pluto_advanced_rx.flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, DMR_AVAILABLE, LORA_AVAILABLE
 from pluto_advanced_rx import config as rx_config
 from pluto_advanced_rx import devices as rx_devices
 from pluto_advanced_rx.filebroadcast_state import FileBroadcastState
@@ -31,7 +31,7 @@ from pluto_advanced_rx.rtty_state import RttyChatState
 
 from . import runtime, wfm_rx
 
-MODES = ("fm", "ssb", "lsb", "rade", "m17", "baseband")
+MODES = ("fm", "ssb", "lsb", "rade", "m17", "dmr", "baseband")
 
 
 def add_common_args(parser):
@@ -83,8 +83,8 @@ def add_common_args(parser):
     parser.add_argument(
         "--freq-correction-ppm", type=float, default=0.0, metavar="PPM",
         help="Oscillator error of the device in ppm (default: 0). Positive = the device runs too HIGH "
-             "(signals appear above their true frequency); the tool tunes the hardware lower to "
-             "compensate. Scales with --freq. Example: a 100.000 MHz carrier appears at 100.003 MHz -> +30.",
+             "(uncorrected, signals appear BELOW their true frequency); the tool tunes the hardware lower to "
+             "compensate. Scales with --freq. Example: a 100.000 MHz carrier appears at 99.997 MHz -> +30.",
     )
     parser.add_argument(
         "--direct-sampling", choices=("off", "i", "q"), default="off",
@@ -367,6 +367,9 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
     def on_m17_fields(fields):
         emitter.emit("m17_fields", **runtime.json_safe(fields))
 
+    def on_dmr_event(entry):
+        emitter.emit("dmr_message", **entry)
+
     direct_sampling = {"off": 0, "i": 1, "q": 2}[args.direct_sampling]
     if direct_sampling and not rx_devices.DEVICE_REGISTRY[args.device].supports_direct_sampling:
         emitter.error(f"--direct-sampling is only available for --device rtlsdr, not {args.device}")
@@ -471,7 +474,7 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
             active_digimode=args.digimode,
             psk31_tone_hz=args.psk31_tone_hz,
             on_psk31_char=on_psk31_char, on_filebroadcast_frame=on_filebroadcast_frame,
-            on_m17_fields=on_m17_fields,
+            on_m17_fields=on_m17_fields, on_dmr_event=on_dmr_event,
             rtty_mark_hz=args.rtty_mark_hz, rtty_shift_hz=args.rtty_shift_hz,
             rtty_baud_rate=args.rtty_baud_rate, rtty_reverse=args.rtty_reverse,
             on_rtty_char=on_rtty_char,
@@ -580,6 +583,12 @@ def add_rade_subparser(subparsers):
         description=__doc__,
     )
     add_common_args(p)
+    p.add_argument(
+        "--auto-fine-tune", action="store_true",
+        help="Find a signal that is up to 350 Hz beside --freq. RADE itself only looks +-50 Hz around the tuned "
+             "frequency. The signal is shifted digitally, the device is not retuned; a full search takes about 11 s. "
+             "For very weak signals leave it off and tune by hand.",
+    )
     p.set_defaults(func=run_rade)
 
 
@@ -588,7 +597,7 @@ def run_rade(args):
     if not RADE_AVAILABLE:
         emitter.error("RADE is not available -- librade.so/lpcnet_demo not found, see ./install.sh rade")
         return 1
-    return _build_and_run(args, AdvancedRxFlowgraph.MODE_RADE, emitter)
+    return _build_and_run(args, AdvancedRxFlowgraph.MODE_RADE, emitter, rade_auto_tune=args.auto_fine_tune)
 
 
 def add_m17_subparser(subparsers):
@@ -605,6 +614,22 @@ def run_m17(args):
         emitter.error("M17 is not available -- gr-m17 is not installed, see ./install.sh m17")
         return 1
     return _build_and_run(args, AdvancedRxFlowgraph.MODE_M17, emitter)
+
+
+def add_dmr_subparser(subparsers):
+    p = subparsers.add_parser(
+        "dmr", help="DMR digital voice, receive only (requires ./install.sh dmr)", description=__doc__,
+    )
+    add_common_args(p)
+    p.set_defaults(func=run_dmr)
+
+
+def run_dmr(args):
+    emitter = runtime.Emitter(args.json)
+    if not DMR_AVAILABLE:
+        emitter.error("DMR is not available -- libplutodmr.so is not built, see ./install.sh dmr")
+        return 1
+    return _build_and_run(args, AdvancedRxFlowgraph.MODE_DMR, emitter)
 
 
 def add_baseband_subparser(subparsers):
@@ -634,5 +659,6 @@ def add_subparsers(rx_subparsers):
     add_lsb_subparser(rx_subparsers)
     add_rade_subparser(rx_subparsers)
     add_m17_subparser(rx_subparsers)
+    add_dmr_subparser(rx_subparsers)
     add_baseband_subparser(rx_subparsers)
     wfm_rx.add_subparser(rx_subparsers)

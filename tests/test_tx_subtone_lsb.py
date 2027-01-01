@@ -139,7 +139,8 @@ class TxTests(unittest.TestCase):
             with self.subTest(polarity=polarity):
                 iq, _ = self.capture(self.silence, setup=lambda fg: fg.set_subtone("dcs", (0o23, polarity)), seconds=3.2)
                 dem = fm_demod(iq)
-                ref = signal.resample_poly(np.tile(dcs.render_loop(0o23), 2), 25, 24)
+                # half the window long, so that it slides over more than a code word: any phase of the code is found
+                ref = signal.resample_poly(np.tile(dcs.render_loop(0o23), 2), 25, 24)[:len(dem) // 2]
                 dem = dem - np.mean(dem)
                 corr = signal.correlate(dem, ref - np.mean(ref), mode="valid", method="fft")
                 norm = np.linalg.norm(ref - np.mean(ref)) * np.sqrt(np.mean(dem ** 2) * len(ref))

@@ -54,6 +54,9 @@ class RxDevice(abc.ABC):
     # keep meaning "no RF" for its existing consumers (File Broadcast
     # gating, etc.) regardless of this.
     audio_tuning_range_hz: Optional[tuple] = None
+    # How far beside the wanted channel the flowgraph should tune this device and mix back digitally, for a receiver whose
+    # own DC region spoils a narrowband signal on the centre frequency. 0: tune onto the channel.
+    dc_avoid_offset_hz: float = 0.0
     # What can be received, as demodulator or digimode names, or None for everything: a transceiver's audio can't carry ADS-B.
     supported_rx_modes: Optional[frozenset] = None
     # Upper bound for the waterfall's zoom slider -- FftProbe.MAX_ZOOM by

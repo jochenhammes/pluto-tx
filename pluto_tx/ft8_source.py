@@ -10,7 +10,12 @@ antenna, config.FT8_TX_LATENCY_S, which the caller compensates).
 
 While waiting it never runs more than WAIT_AHEAD_S ahead of real time, so an unpaced sink (the test
 fake) isn't flooded with silence; a real device paces the flow anyway. After the signal it returns
-WORK_DONE, finishing like a one-shot vector_source."""
+WORK_DONE, finishing like a one-shot vector_source.
+
+With `latest` set, a signal that could only start after that time is not sent at all (missed is then True): the
+swap can take so long on a Pluto over the network that the frame would begin seconds into the slot, where no
+receiver decodes it, and run into the next one."""
+import threading
 import time
 
 import numpy as np
@@ -20,12 +25,15 @@ WAIT_AHEAD_S = 0.2
 
 
 class Ft8TimedSource(gr.sync_block):
-    def __init__(self, iq, sample_rate, start_at=None, lead_s=0.0, clock=time.time):
+    def __init__(self, iq, sample_rate, start_at=None, lead_s=0.0, clock=time.time, latest=None):
         gr.sync_block.__init__(self, name="Ft8TimedSource", in_sig=None, out_sig=[np.complex64])
         self._iq = np.asarray(iq, dtype=np.complex64)
         self._rate = float(sample_rate)
         self._switch_at = None if start_at is None else start_at - lead_s
         self._clock = clock
+        self._latest = None if latest is None else latest - lead_s
+        self.missed = False
+        self.decided = threading.Event()  # the signal has started, or will not be sent
         self._pos = 0
         self._zeros = 0
         self._t_first = None
@@ -52,7 +60,13 @@ class Ft8TimedSource(gr.sync_block):
         if self._pos >= len(self._iq):
             return -1   # WORK_DONE
         if self.signal_started_at is None:
-            self.signal_started_at = self._clock()
+            now = self._clock()
+            if self._latest is not None and now > self._latest:
+                self.missed = True
+                self.decided.set()
+                return -1
+            self.signal_started_at = now
+            self.decided.set()
         n = min(len(out), len(self._iq) - self._pos)
         out[:n] = self._iq[self._pos:self._pos + n]
         self._pos += n
