@@ -19,6 +19,7 @@
   "ceiling": "Ceiling",
   "choose": "choose …",
   "choose_device": "Choose device",
+  "choose_slot_mode": "Choose a mode: FT8 or JS8.",
   "clock_synced": "Clock synced",
   "clock_unsynced": "Server clock not synced",
   "connection": "Connection (address or serial number)",

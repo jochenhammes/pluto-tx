@@ -19,6 +19,7 @@
   "ceiling": "Obergrenze",
   "choose": "wählen …",
   "choose_device": "Gerät wählen",
+  "choose_slot_mode": "Betriebsart wählen: FT8 oder JS8.",
   "clock_synced": "Uhr synchron",
   "clock_unsynced": "Uhr des Servers nicht synchron",
   "connection": "Anschluss (Adresse oder Seriennummer)",

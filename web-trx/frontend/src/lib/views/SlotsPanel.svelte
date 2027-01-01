@@ -76,7 +76,7 @@
 
 <div class="section">
   <div class="head">
-    <h2>{rx.mode === "js8" ? "JS8" : "FT8"}</h2>
+    <h2>{rx.mode === "js8" ? "JS8" : rx.mode === "ft8" ? "FT8" : "FT8 / JS8"}</h2>
     <ModeButtons view="slots" />
   </div>
 
@@ -86,6 +86,8 @@
       <span class={clockWarning ? "warn-text" : "synced"}>{clockWarning ? $t("rx.clock_unsynced") : $t("rx.clock_synced")}</span>
     </div>
     <div class="bar"><span class:odd={!even} style="width: {(pos / period) * 100}%"></span></div>
+  {:else}
+    <span class="dim">{$t("rx.choose_slot_mode")}</span>
   {/if}
 
   {#if rx.mode === "ft8"}
