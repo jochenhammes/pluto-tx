@@ -116,10 +116,21 @@ Stationsdaten, Ziel „ALL“, DG-ID einstellbar.
 Fremde Signale zum Prüfen des Empfängers (Phasen 2 bis 4).
 
 **C4FM als IQ:** `dsd.zip` von [sdrangel.org/iq-files](https://www.sdrangel.org/iq-files/) (Hinweis des Nutzers).
-Laut Suchtreffer rund 5 MB, WAV 16 Bit mit 75 kS/s, YSF-Sprache; **nicht selbst geprüft**, die Seite liefert
-automatischen Abrufen nichts. Der Nutzer lädt sie von Hand herunter (`~/Downloads/dsd.zip`). In ein eigenes
-Verzeichnis entpacken, nicht einchecken. Das ist der bevorzugte C4FM-Test. Fehlt die Datei, mit den Aufnahmen unten
-weiterarbeiten und am Ende danach fragen.
+Die Seite liefert automatischen Abrufen nichts: Der Nutzer lädt die Datei von Hand (`~/Downloads/dsd.zip`,
+SHA-256 `fdeb3d0831882a4cf6614c6c43567df01a0c94ba4f876bdc9879cf17ebd99797`). In ein eigenes Verzeichnis entpacken,
+nicht einchecken. Das ist der bevorzugte C4FM-Test. Fehlt die Datei, mit den Aufnahmen unten weiterarbeiten und am
+Ende danach fragen.
+
+Gemessen (2027-01-01):
+
+- `dsd.2021-12-02T16_44_54_046.wav`: IQ als Stereo-WAV, 16 Bit, 74999 S/s, 15,9 s; I links, Q rechts,
+  Polarität normal, Träger −180 Hz neben der Mitte.
+- Aussendung von 5,0 bis 12,6 s: 76 Rahmen im Abstand von 100 ms.
+- FICH mit `YSFFICH` aus MMDVMHost (`c78fb0d`): 76 von 76 dekodiert. 1 Header (FI 0), 74 Sprachrahmen,
+  1 Terminator (FI 2), alle DT 2, also **V/D Mode 2 (DN)**.
+- Äußerer Hub nur rund **±1,36 kHz**, die Hälfte der üblichen ±2,7 kHz. Der Empfänger muss den Maßstab deshalb aus
+  dem Sync bestimmen und darf keinen festen Hub annehmen. Das gilt auch für die Erkennung.
+- Noch nicht geprüft: Sprache, Rufzeichen (DCH).
 
 Die folgenden sind **Diskriminator-Audio** (FM-demoduliert), S16LE, mono, 48 kHz:
 
