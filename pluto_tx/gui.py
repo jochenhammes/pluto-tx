@@ -354,11 +354,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mode_combo.setItemData(
                 dmr_item_idx, "DMR is not built -- see ./install.sh digital / README", QtCore.Qt.ToolTipRole
             )
-        for label, mode, available in (("D-STAR", PlutoTxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
-                                       ("C4FM (System Fusion)", PlutoTxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
-            self.mode_combo.addItem(label, mode)
+        for label, dv_mode, available in (("D-STAR", PlutoTxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
+                                          ("C4FM (System Fusion)", PlutoTxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
+            self.mode_combo.addItem(label, dv_mode)  # not "mode": that is the constructor's argument
             if not available:
-                idx = self.mode_combo.findData(mode)
+                idx = self.mode_combo.findData(dv_mode)
                 self.mode_combo.model().item(idx).setEnabled(False)
                 self.mode_combo.setItemData(idx, f"{label} is not built -- see ./install.sh digital / README",
                                             QtCore.Qt.ToolTipRole)

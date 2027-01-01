@@ -1111,11 +1111,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 dmr_item_idx, "libplutodv.so not found -- see ./install.sh digital / README",
                 QtCore.Qt.ToolTipRole,
             )
-        for label, mode, available in (("D-STAR", AdvancedRxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
-                                       ("C4FM (System Fusion)", AdvancedRxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
-            self.demod_combo.addItem(label, mode)
+        for label, dv_mode, available in (("D-STAR", AdvancedRxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
+                                          ("C4FM (System Fusion)", AdvancedRxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
+            self.demod_combo.addItem(label, dv_mode)
             if not available:
-                idx = self.demod_combo.findData(mode)
+                idx = self.demod_combo.findData(dv_mode)
                 self.demod_combo.model().item(idx).setEnabled(False)
                 self.demod_combo.setItemData(idx, "libplutodv.so not found -- see ./install.sh digital / README",
                                              QtCore.Qt.ToolTipRole)

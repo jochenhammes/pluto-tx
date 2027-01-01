@@ -32,6 +32,8 @@ class AppTests(unittest.TestCase):
         fakes.register_tx()
         window = gui.MainWindow("x")
         self.addCleanup(window.close)
+        self.assertEqual(window.mode_combo.currentData(), FG.MODE_FM)  # the new entries do not change what it starts in
+        self.assertEqual(gui.MainWindow("x", mode=FG.MODE_LSB).mode_combo.currentData(), FG.MODE_LSB)
         for mode, row, edit, name in ((FG.MODE_DSTAR, window.dstar_row_widget, window.dstar_callsign_edit, "dstar"),
                                       (FG.MODE_C4FM, window.c4fm_row_widget, window.c4fm_callsign_edit, "c4fm")):
             with self.subTest(name):
@@ -60,6 +62,7 @@ class AppTests(unittest.TestCase):
         fakes.make_fake_rx(np.zeros(4096, np.complex64), 1_000_000)
         window = gui.MainWindow("x")
         self.addCleanup(window.close)
+        self.assertEqual(window.demod_combo.currentData(), FG.MODE_FM)
         window.device_type_combo.blockSignals(True)
         window.device_type_combo.addItem("fake", "fake")
         window.device_type_combo.setCurrentIndex(window.device_type_combo.findData("fake"))
