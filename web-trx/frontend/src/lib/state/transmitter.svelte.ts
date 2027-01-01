@@ -31,11 +31,12 @@ export class Transmitter {
   freqHz = $state(145_500_000);
   /** Form values per mode; what is sent with select_mode is built by paramsFor(). */
   params = $state<Record<string, Dict>>({
-    fm: { deviation_hz: 2500, preemphasis: true, ctcss_hz: null },
+    fm: { deviation_hz: 2500, preemphasis: true, ctcss_hz: null, dcs: null },
     m17: { src_callsign: "", dst_callsign: "@ALL" },
     rade: { eoo: false },
     pocsag: { ric: 1234567, text: "" },
     rtty: { mark_hz: 2125, shift_hz: 170, baud: 45.45, reverse: false, text: "" },
+    psk31: { tone_hz: 2500, text: "" },
     digitext: { text: "", layout: "horizontal", zoom: 1, min_freq_hz: 4000 },
     ft8: { kind: "cq", dx_call: "", report_db: -10, free_text: "", offset_hz: 1500, slot: "any", drift_comp: true, repeat_count: 1 },
     js8: { kind: "cq", to: "", text: "", report_db: -10, submode: "normal", offset_hz: 1500, drift_comp: true },
@@ -97,12 +98,14 @@ export class Transmitter {
     const p = this.params[mode];
     switch (mode) {
       case "fm":
-        return { deviation_hz: p.deviation_hz, preemphasis: p.preemphasis, ctcss_hz: p.ctcss_hz === "" ? null : p.ctcss_hz };
+        return { deviation_hz: p.deviation_hz, preemphasis: p.preemphasis, ctcss_hz: p.ctcss_hz === "" ? null : p.ctcss_hz, dcs: p.dcs || null };
       case "dmr": {
         const d = prefs.dmr;
         return { src_id: Math.round(Number(d.src_id) || 0), dst_id: Math.round(Number(d.dst_id) || 9), private: d.private,
           color_code: Math.round(Number(d.color_code)), alias: d.alias.trim() };
       }
+      case "psk31":
+        return { text: p.text, tone_hz: Number(p.tone_hz) };
       case "jtty":
         return { text: p.text, tone_hz: Number(p.tone_hz), drift_comp: p.drift_comp };
       case "meshcore":

@@ -61,6 +61,9 @@
     {:else if tx.mode === "rtty"}
       <input type="text" aria-label={$t("tx.message")} placeholder={$t("tx.message")} maxlength={options?.rtty?.max_text_len}
         bind:value={tx.params.rtty.text} onchange={commit} onkeydown={enter} />
+    {:else if tx.mode === "psk31"}
+      <input type="text" aria-label={$t("tx.message")} placeholder={$t("tx.message")} maxlength={options?.psk31?.max_text_len}
+        bind:value={tx.params.psk31.text} onchange={commit} onkeydown={enter} />
     {:else if tx.mode === "digitext"}
       <input type="text" aria-label={$t("tx.message")} placeholder={$t("tx.message")} maxlength={options?.digitext?.max_text_len}
         bind:value={tx.params.digitext.text} onchange={commit} onkeydown={enter} />

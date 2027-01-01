@@ -89,5 +89,8 @@
   "tabs": "Receivers",
   "zoom": "Zoom",
   "bandplan": "Band plan",
-  "decoder_own": "own"
+  "decoder_own": "own",
+  "tone": "Tone (Hz)",
+  "afc_at": "AFC: listening at {hz} Hz",
+  "psk31_hint": "Tune: zoom the waterfall in and click the signal's line."
 }

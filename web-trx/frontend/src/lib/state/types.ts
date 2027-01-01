@@ -27,7 +27,9 @@ export interface Features {
 
 export interface ModeOptions {
   fm: { deviation_choices_hz: number[]; deviation_default_hz: number; preemphasis_default: boolean;
-    deemphasis_default: boolean; ctcss_tones_hz: number[] };
+    deemphasis_default: boolean; ctcss_tones_hz: number[];
+    dcs_codes?: string[] };
+  psk31?: { tone_default_hz: number; tone_range_hz: [number, number]; max_text_len: number };
   wfm?: { deemphasis_choices_us: number[]; deemphasis_default_us: number };
   rtty?: { mark_hz_default: number; mark_hz_range: [number, number]; shift_hz_default: number;
     shift_hz_choices: number[]; baud_default: number; baud_choices: number[]; max_text_len: number };

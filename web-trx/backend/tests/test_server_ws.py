@@ -151,7 +151,7 @@ def test_fm_tx_params_are_normalized_and_stored():
                           "params": {"deviation_hz": 5000, "ctcss_hz": 88.5}})
             mode_event = ws.receive_json()
             assert mode_event["event"] == "mode"
-            assert mode_event["params"] == {"deviation_hz": 5000.0, "preemphasis": True, "ctcss_hz": 88.5}
+            assert mode_event["params"] == {"deviation_hz": 5000.0, "preemphasis": True, "ctcss_hz": 88.5, "dcs": None}
         backend = client.app.state.manager.backend
         assert backend.snapshot()["tx"]["mode_params"]["deviation_hz"] == 5000.0
 

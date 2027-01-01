@@ -1,4 +1,4 @@
-<!-- The running RTTY text; follows the end unless the operator scrolled up. -->
+<!-- The running RTTY or PSK31 text; follows the end unless the operator scrolled up. -->
 <script lang="ts">
   import { t } from "../i18n";
   let { text, onClear }: { text: string; onClear: () => void } = $props();

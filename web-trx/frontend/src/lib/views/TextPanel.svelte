@@ -4,7 +4,7 @@
   import { t, fmt } from "../i18n";
   import { modeName } from "../labels";
   import ModeButtons from "./ModeButtons.svelte";
-  import RttyText from "./RttyText.svelte";
+  import ReceivedText from "./ReceivedText.svelte";
   import JttyPanel from "../JttyPanel.svelte";
   import AprsMessages from "../AprsMessages.svelte";
   import MeshcoreMessages from "../MeshcoreMessages.svelte";
@@ -22,6 +22,14 @@
     if (isTxRx) {
       const { mark_hz, shift_hz, baud, reverse } = rx.params.rtty;
       Object.assign(tx.params.rtty, { mark_hz, shift_hz, baud, reverse });
+      commit();
+    }
+  }
+  // PSK31: one audio tone for both directions
+  function psk31(): void {
+    rxCommit();
+    if (isTxRx) {
+      tx.params.psk31.tone_hz = rx.params.psk31.tone_hz;
       commit();
     }
   }
@@ -75,8 +83,17 @@
         </select></div>
     </div>
     <label class="check"><input type="checkbox" bind:checked={rx.params.rtty.reverse} onchange={rtty} /> Reverse</label>
-    <RttyText text={rx.rttyText} onClear={() => rx.clearRtty()} />
+    <ReceivedText text={rx.rttyText} onClear={() => rx.clearRtty()} />
     <span class="dim small">{$t("rx.rtty_hint")}</span>
+  {:else if rx.mode === "psk31" && options?.psk31}
+    <div class="row">
+      <div class="field"><label for="psktone">{$t("rx.tone")}</label>
+        <input id="psktone" type="number" min={options.psk31.tone_range_hz[0]} max={options.psk31.tone_range_hz[1]} step="10"
+          bind:value={rx.params.psk31.tone_hz} onchange={psk31} /></div>
+      {#if rx.psk31Tone !== null}<span class="dim small">{$t("rx.afc_at", { hz: rx.psk31Tone })}</span>{/if}
+    </div>
+    <ReceivedText text={rx.psk31Text} onClear={() => rx.clearPsk31()} />
+    <span class="dim small">{$t("rx.psk31_hint")}</span>
   {:else if rx.mode === "pocsag"}
     <div class="list">
       {#each [...rx.pocsag].reverse() as c, i (i)}

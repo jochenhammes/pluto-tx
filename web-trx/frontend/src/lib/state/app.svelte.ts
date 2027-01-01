@@ -623,7 +623,7 @@ export class App {
     const p = rx.params[rx.mode] ?? {};
     const params = rx.mode === "jtty" ? { freq_hz: Math.round(Number(p.freq_hz)), tolerance_hz: Math.round(Number(p.tolerance_hz)) }
       : rx.mode === "wfm" ? { stereo: p.stereo, deemphasis_us: Number(p.deemphasis_us) }
-      : rx.mode === "meshcore" ? { preset: Number(p.preset) } : p;
+      : rx.mode === "meshcore" ? { preset: Number(p.preset) } : rx.mode === "psk31" ? { tone_hz: Number(p.tone_hz) } : p;
     this.client.request("select_mode", { direction: "rx", rx: n, mode: rx.mode, params });
   }
   /** A mode button: receiver n listens in it, and the transmitter follows if it belongs to this receiver. */
@@ -662,13 +662,20 @@ export class App {
     const tx = this.tx;
     if (this.txOther || tx.busy || tx.requested || !tx.modes.includes(mode)) return;
     tx.mode = mode;
+    this.followTone();
     if (tx.connected) this.sendTxMode();
+  }
+  /** PSK31 answers on the tone it was heard on. */
+  private followTone(): void {
+    const rx = this.rx[this.coupling.rx];
+    if (this.tx.mode === "psk31" && rx?.mode === "psk31") this.tx.params.psk31.tone_hz = rx.params.psk31.tone_hz;
   }
   private setupTx(): void {
     this.tx.needsRearm = false;
     const wanted = this.rx[this.coupling.rx]?.mode ?? this.tx.mode;
     if (this.tx.modes.includes(wanted)) this.tx.mode = wanted;
     else if (!this.tx.modes.includes(this.tx.mode)) this.tx.mode = this.tx.modes[0];
+    this.followTone();
     this.sendTxMode();
   }
   /** Nothing after an E-STOP: only rearm() (or a new connect) brings the transmitter back. */
@@ -770,12 +777,19 @@ export class App {
   applyMemory(m: Memory): void {
     const n = this.active.n;
     const rx = this.rx[n];
+    // a memory without a tone means none: it must not keep the one set before
+    if (m.mode === "fm") Object.assign(this.tx.params.fm, { ctcss_hz: null, dcs: null });
     if (this.tx.params[m.mode]) Object.assign(this.tx.params[m.mode], m.params);
+    const psk31Retuned = m.mode === "psk31" && typeof m.params.tone_hz === "number";
+    if (psk31Retuned) rx.params.psk31.tone_hz = m.params.tone_hz;
     if (m.mode === "dmr") Object.assign(prefs.dmr, m.params);
     if (this.coupling.rx === n && !this.txOther) this.couple({ coupled: true, offset_hz: m.offset_hz });
     if (!FIXED_TUNE_MODES.includes(m.mode)) {
       if (rx.mode !== m.mode) this.setMode(n, m.mode);
-      else if (this.coupling.rx === n) this.followTx(m.mode);
+      else {
+        if (psk31Retuned && rx.connected) this.sendRxMode(n);
+        if (this.coupling.rx === n) this.followTx(m.mode);
+      }
       this.tuneRx(n, m.freq_hz);
     } else {
       this.setMode(n, m.mode);
@@ -790,8 +804,9 @@ export class App {
     const params: Dict = {};
     if (rx.mode === "fm") {
       const p = this.tx.params.fm;
-      Object.assign(params, { ctcss_hz: p.ctcss_hz === "" ? null : p.ctcss_hz, deviation_hz: p.deviation_hz });
+      Object.assign(params, { ctcss_hz: p.ctcss_hz === "" ? null : p.ctcss_hz, dcs: p.dcs || null, deviation_hz: p.deviation_hz });
     }
+    if (rx.mode === "psk31") params.tone_hz = Number(rx.params.psk31.tone_hz);
     if (rx.mode === "dmr") {
       const d = prefs.dmr;
       Object.assign(params, { dst_id: d.dst_id, private: d.private, color_code: d.color_code });

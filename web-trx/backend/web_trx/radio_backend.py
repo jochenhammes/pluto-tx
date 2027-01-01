@@ -59,6 +59,7 @@ from pluto_advanced_rx.meshcore_state import MeshcoreState
 from pluto_advanced_rx.pocsag_state import PocsagState
 from pluto_tx import adsl_codec, aprs_codec, dmr_codec, jtty_codec
 from pluto_tx import config as tx_config
+from pluto_tx import dcs as tx_dcs
 from pluto_tx import devices as tx_devices
 from pluto_tx import ft8 as tx_ft8
 from pluto_tx import js8 as tx_js8
@@ -117,6 +118,7 @@ RX_DEMOD_MODES = {
     # RTTY next to USB so the tones are audible too.
     "pocsag": AdvancedRxFlowgraph.MODE_FM,
     "rtty": AdvancedRxFlowgraph.MODE_SSB,
+    "psk31": AdvancedRxFlowgraph.MODE_SSB,
     "ft8": AdvancedRxFlowgraph.MODE_SSB,
     "js8": AdvancedRxFlowgraph.MODE_SSB,
     "jtty": AdvancedRxFlowgraph.MODE_SSB,
@@ -125,7 +127,7 @@ RX_DEMOD_MODES = {
     "aprs": AdvancedRxFlowgraph.MODE_FM,  # unlike those two audible, like plain FM
     "meshcore": AdvancedRxFlowgraph.MODE_FM,  # data only; LoRa chirps are nothing to listen to
 }
-RX_DIGIMODES = {"pocsag": "pocsag", "rtty": "rtty", "ft8": "ft8", "js8": "js8", "jtty": "jtty", "adsl": "adsl", "adsb": "adsb", "aprs": "aprs", "meshcore": "meshcore"}
+RX_DIGIMODES = {"pocsag": "pocsag", "rtty": "rtty", "psk31": "psk31", "ft8": "ft8", "js8": "js8", "jtty": "jtty", "adsl": "adsl", "adsb": "adsb", "aprs": "aprs", "meshcore": "meshcore"}
 ADSL_STATUS_S = 1.0
 JTTY_UPDATE_S = 0.5  # a frame takes 1.9 s; the text should show soon after it arrived
 MESHCORE_UPDATE_S = 1.0
@@ -150,7 +152,7 @@ def rx_bands() -> dict[str, list[float]]:
     m17_half = rx_config.M17_DEVIATION_HZ + rx_config.M17_SYMBOL_RATE
     return {
         "fm": [-fm_half, fm_half], "pocsag": [-fm_half, fm_half], "aprs": [-fm_half, fm_half],
-        "ssb": [ssb_lo, ssb_hi], "rtty": [ssb_lo, ssb_hi], "jtty": [ssb_lo, ssb_hi],
+        "ssb": [ssb_lo, ssb_hi], "rtty": [ssb_lo, ssb_hi], "psk31": [ssb_lo, ssb_hi], "jtty": [ssb_lo, ssb_hi],
         "lsb": [-ssb_hi, -ssb_lo],
         "rade": [rx_config.RADE_OFDM_LOW_HZ, rx_config.RADE_OFDM_HIGH_HZ],
         "m17": [-m17_half, m17_half],
@@ -162,7 +164,7 @@ def rx_bands() -> dict[str, list[float]]:
         # The narrowest preset: rx_bands() knows modes, not their parameters.
         "meshcore": [-rx_config.MESHCORE_PRESETS[0].bandwidth_hz / 2, rx_config.MESHCORE_PRESETS[0].bandwidth_hz / 2],
     }
-SIDEBAND_RX_MODES = ("ssb", "lsb", "rtty", "ft8", "js8", "jtty")  # squelch probe after the SSB filter
+SIDEBAND_RX_MODES = ("ssb", "lsb", "rtty", "psk31", "ft8", "js8", "jtty")  # squelch probe after the SSB filter
 FT8_STATUS_S = 15.0  # ft8_status at least once per slot, and on every change
 JS8_STATUS_S = 15.0
 RTTY_FLUSH_S = 0.2
@@ -185,6 +187,7 @@ TX_MODES = {
     "rade": PlutoTxFlowgraph.MODE_RADE,
     "pocsag": PlutoTxFlowgraph.MODE_POCSAG,
     "rtty": PlutoTxFlowgraph.MODE_RTTY,
+    "psk31": PlutoTxFlowgraph.MODE_PSK31,
     "digitext": PlutoTxFlowgraph.MODE_DIGITEXT,
     "ft8": PlutoTxFlowgraph.MODE_FT8,
     "js8": PlutoTxFlowgraph.MODE_JS8,
@@ -195,7 +198,7 @@ TX_MODES = {
 # One-shot modes render their whole transmission at key time and unkey on
 # their own (pluto_cli.runtime.run_tx_session); all others take the
 # browser microphone while PTT is held. FT8 is one too, keyed by its series.
-ONE_SHOT_TX_MODES = ("pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
+ONE_SHOT_TX_MODES = ("pocsag", "rtty", "psk31", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
 ONE_SHOT_TAIL_S = 0.3
 
 # TX audio processing (FM/SSB/LSB; M17 bypasses this chain in pluto-tx).
@@ -397,6 +400,7 @@ class GnuRadioBackend(SessionBackend):
         self._squelch_open = True
         self._rtty_lock = threading.Lock()
         self._rtty_pending: list[str] = []
+        self._psk31_pending: list[str] = []
         self._ft8_last_slot = 0.0
         # Server-side speaker output of the RX demodulator stays muted unless
         # asked for -- the operator listens in the browser.
@@ -520,6 +524,10 @@ class GnuRadioBackend(SessionBackend):
                 # Stereo and de-emphasis only change constants and taps: no rebuild, no gap in the audio.
                 await asyncio.to_thread(tb.set_wfm_stereo, bool(params.get("stereo", True)))
                 await asyncio.to_thread(tb.set_wfm_deemphasis, int(params.get("deemphasis_us", rx_config.WFM_DEEMPHASIS_DEFAULT_US)))
+                st.mode_params = dict(params)
+            elif mode == "psk31" and st.mode == "psk31" and tb is not None:
+                # Retune the tone filter in place: no gap, and the AFC starts over from the new tone.
+                await asyncio.to_thread(tb.set_psk31_tone_hz, params["tone_hz"])
                 st.mode_params = dict(params)
             else:
                 await self._select_rx_mode(mode, params)
@@ -962,6 +970,8 @@ class GnuRadioBackend(SessionBackend):
             meshcore_preset_index=params.get("preset", 0),
             on_m17_fields=self._on_m17_fields,
             on_dmr_event=self._on_dmr_event,
+            on_psk31_char=self._on_psk31_char,
+            psk31_tone_hz=params.get("tone_hz", rx_config.PSK31_DEFAULT_TONE_HZ),
             on_rtty_char=self._on_rtty_char,
             rtty_mark_hz=params.get("mark_hz", rx_config.RTTY_MARK_HZ_DEFAULT),
             rtty_shift_hz=params.get("shift_hz", rx_config.RTTY_SHIFT_HZ_DEFAULT),
@@ -1358,6 +1368,10 @@ class GnuRadioBackend(SessionBackend):
             "crc_failures": detector.crc_failures, "positions_rejected": rejected,
         })
 
+    def _on_psk31_char(self, char: str) -> None:
+        with self._rtty_lock:
+            self._psk31_pending.append(char)
+
     def _on_rtty_char(self, char: str) -> None:
         with self._rtty_lock:  # GNU Radio thread; flushed by _rx_aux_loop
             self._rtty_pending.append(char)
@@ -1365,8 +1379,10 @@ class GnuRadioBackend(SessionBackend):
     async def _rx_aux_loop(self) -> None:
         """Periodic RX housekeeping pluto-tx's GUI does from a Qt timer
         (pluto_cli.runtime.run_rx_session does it in a sleep loop): RTTY
-        AFC steps (nothing inside the flowgraph calls them), batched RTTY
-        text, RADE sync/SNR status."""
+        and PSK31 AFC steps (nothing inside the flowgraph calls them),
+        batched RTTY and PSK31 text, RADE sync/SNR status."""
+        last_psk31_afc = 0.0
+        last_psk31_tone = None
         last_afc = last_rade = last_ft8 = last_js8 = last_adsl = last_adsb = last_aprs = last_meshcore = last_jtty = 0.0
         last_rade_state = last_ft8_state = last_js8_state = None
         while True:
@@ -1374,6 +1390,7 @@ class GnuRadioBackend(SessionBackend):
             tb, mode = self.rx.tb, self.rx.mode
             with self._rtty_lock:
                 text, self._rtty_pending = "".join(self._rtty_pending), []
+                psk31_text, self._psk31_pending = "".join(self._psk31_pending), []
             if tb is None:
                 continue
             now = time.monotonic()
@@ -1383,6 +1400,18 @@ class GnuRadioBackend(SessionBackend):
                 if mode == "rtty" and now - last_afc >= rx_config.RTTY_AFC_POLL_INTERVAL_S:
                     last_afc = now
                     await asyncio.to_thread(tb.rtty_afc_step)
+                if mode == "psk31":
+                    if psk31_text:
+                        await self._emit_event("psk31_text", {"text": psk31_text})
+                    if now - last_psk31_afc >= rx_config.PSK31_AFC_POLL_INTERVAL_S:
+                        last_psk31_afc = now
+                        await asyncio.to_thread(tb.psk31_afc_step)
+                    tone = round(tb.psk31_tone_center_hz)  # where the AFC has followed the signal to
+                    if tone != last_psk31_tone:
+                        last_psk31_tone = tone
+                        await self._emit_event("psk31_status", {"tone_hz": tone})
+                else:
+                    last_psk31_tone = None
                 if mode == "meshcore" and now - last_meshcore >= MESHCORE_UPDATE_S:
                     last_meshcore = now
                     await self._emit_meshcore_update(tb)
@@ -1792,7 +1821,7 @@ class GnuRadioBackend(SessionBackend):
             self._unkey_task = asyncio.create_task(self._auto_unkey_after(tb.pocsag_hold_s))
         elif mode in ONE_SHOT_TX_MODES:
             # The rendered duration is only known after key_ptt() (it renders there).
-            duration_s = tb.rtty_duration_s if mode == "rtty" else tb.digitext_duration_s
+            duration_s = {"rtty": tb.rtty_duration_s, "psk31": tb.psk31_duration_s}.get(mode, tb.digitext_duration_s)
             await self._emit_event("tx_text", {
                 "mode": mode, "text": self.tx.mode_params.get("text", ""), "duration_s": round(duration_s, 2),
             })
@@ -2322,6 +2351,9 @@ def _apply_tx_params(tb, mode: str, params: dict, alias: str = "") -> None:
         tb.set_rtty_shift_hz(params["shift_hz"])
         tb.set_rtty_baud_rate(params["baud"])
         tb.set_rtty_reverse(params["reverse"])
+    elif mode == "psk31":
+        tb.set_psk31_text(params.get("text", ""))
+        tb.set_psk31_tone_hz(params["tone_hz"])
     elif mode == "digitext":
         from pluto_tx import digitext
 
@@ -2336,9 +2368,11 @@ def _apply_tx_params(tb, mode: str, params: dict, alias: str = "") -> None:
         # Already validated/normalised by modes.normalize_params().
         tb.set_fm_deviation(params.get("deviation_hz", tx_config.FM_DEVIATION_HZ))
         tb.set_fm_preemphasis(params.get("preemphasis", tx_config.FM_PREEMPH_DEFAULT))
-        ctcss = params.get("ctcss_hz")
+        ctcss, dcs = params.get("ctcss_hz"), params.get("dcs")
         if ctcss:
             tb.set_subtone("ctcss", float(ctcss))
+        elif dcs:
+            tb.set_subtone("dcs", tx_dcs.parse_code(dcs))
         else:
             tb.set_subtone("off")
     elif mode == "ft8":
@@ -2375,7 +2409,7 @@ def _tx_problem(tb, mode: str) -> str | None:
         return "source callsign is empty"
     if mode == "dmr" and not tb.dmr_encoder.transmitter.ready:
         return dmr_codec.NO_ID
-    if mode in ("rtty", "digitext") and not (tb.rtty_text if mode == "rtty" else tb.digitext_text).strip():
+    if mode in ("rtty", "psk31", "digitext") and not getattr(tb, f"{mode}_text").strip():
         return "text is empty"
     return None
 

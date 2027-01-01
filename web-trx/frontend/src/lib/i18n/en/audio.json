@@ -17,7 +17,7 @@
   "threshold": "Threshold",
   "ratio": "Ratio",
   "limiter": "Limiter",
-  "subtone_level": "CTCSS level",
+  "subtone_level": "CTCSS/DCS level",
   "current_over": "Over: {audio} s audio in {wall} s · largest gap {gap} ms · {underruns} dropouts · {dropped} ms dropped",
   "last_over": "Last over: {audio} s audio in {wall} s · largest gap {gap} ms · {underruns} dropouts · {dropped} ms dropped",
   "speakers": "Speakers",

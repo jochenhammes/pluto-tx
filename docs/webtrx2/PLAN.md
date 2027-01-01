@@ -117,7 +117,10 @@ Fertig, wenn zwei Empfänger eine Stunde ohne Sample-Verlust und Aussetzer laufe
 
 ## 6. Stufe 4: Was nur die Qt-Apps haben
 
-FreeDV, DCS, PSK31, Meshtastic, Datei-Broadcast, Baseband.
+FreeDV, Meshtastic, Datei-Broadcast, Baseband.
+
+Gebaut: DCS (nur Senden, wie in den Qt-Apps; einen Empfang mit Tonsperre für CTCSS oder DCS gibt es nirgends) und
+PSK31 (Empfang mit mitlaufender AFC und Senden; ohne die Wiederholfunktion der Qt-Apps).
 
 ## 7. Risiken
 

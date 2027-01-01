@@ -25,8 +25,8 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
 - **TX folgt RX:** mit der Ablage aus dem Bandplan für Relais; nie in Betriebsarten, die nur empfangen.
 - **Ein HackRF** für beides geht abwechselnd: der Empfang pausiert, solange gesendet wird. FT8 und JS8 brauchen
   dann einen zweiten Empfänger.
-- **Sprache:** FM (CTCSS), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
-- **Text und Daten:** FT8, JS8, JTTY, RTTY, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
+- **Sprache:** FM (beim Senden mit CTCSS-Ton oder DCS-Code), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
+- **Text und Daten:** FT8, JS8, JTTY, RTTY, PSK31, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
   (nur Empfang). Stationen erscheinen auf der Karte.
 - **Frequenzspeicher** auf dem Server und **Aufnahmen** (von Hand oder je Rauschsperren-Öffnung).
 - **Ton** per WebRTC/Opus, sonst als PCM über den WebSocket. **Datenstufen** Voll, Sparsam, Minimal, von Hand
@@ -459,17 +459,17 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
   für FT8, JS8 und als M17-Vorbelegung. Startwert aus `WEB_TRX_STATION_CALL` /
   `WEB_TRX_STATION_LOCATOR` in `web-trx.env`.
 - Empfang: FM (mit De-Emphasis), SSB (USB/LSB), M17 mit Anzeige des
-  Rufzeichens, WFM-Rundfunk in Stereo (48 kS/s, Stereo-Schalter, De-Emphasis, Pilot-Anzeige; nur Empfang, ab 1 MS/s Abtastrate), RADE (Sync/SNR), RTTY- und POCSAG-Dekodierung im Panel
+  Rufzeichens, WFM-Rundfunk in Stereo (48 kS/s, Stereo-Schalter, De-Emphasis, Pilot-Anzeige; nur Empfang, ab 1 MS/s Abtastrate), RADE (Sync/SNR), RTTY-, PSK31- und POCSAG-Dekodierung im Panel
   „Empfang“; Demod-Audio im Browser.
 - Wasserfall und Spektrum im SDR++-Stil:
   - Klick-zum-Tunen, echtes Zoom-FFT ×1…×64, Mittelung, FFT-Größe.
   - Automatischer Pegel, RX/TX-Marker.
 - Senden:
-  - FM (Hub 2,5/5 kHz, Pre-Emphasis, CTCSS-Standardtöne), SSB (USB/LSB), M17
+  - FM (Hub 2,5/5 kHz, Pre-Emphasis, CTCSS-Standardtöne oder DCS-Codes, N/I), SSB (USB/LSB), M17
     und RADE über das Browser-Mikrofon.
-  - Textmodi mit einem Klick: POCSAG, RTTY und Waterfall Writer (Schrift
-    im Wasserfall).
-  - Audio-Aufbereitung: NF-Pegel, Gate, Kompressor, Limiter, Subton-Pegel.
+  - Textmodi mit einem Klick: POCSAG, RTTY, PSK31 und Waterfall Writer
+    (Schrift im Wasserfall).
+  - Audio-Aufbereitung: NF-Pegel, Gate, Kompressor, Limiter, Subton-Pegel (CTCSS/DCS).
   - Leistungsregler über den ganzen Bereich des Geräts (Pluto bis 0 dB
     Dämpfung), die Leistung wird je Gerät gespeichert. HackRF: zuschaltbarer
     RF-Verstärker (+14 dB), bei jedem neuen Verbinden aus. Nach einem Server-Neustart wird eine höhere gespeicherte

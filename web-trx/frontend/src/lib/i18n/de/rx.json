@@ -89,5 +89,8 @@
   "tabs": "Empfänger",
   "zoom": "Zoom",
   "bandplan": "Bandplan",
-  "decoder_own": "eigener"
+  "decoder_own": "eigener",
+  "tone": "Ton (Hz)",
+  "afc_at": "AFC: hört bei {hz} Hz",
+  "psk31_hint": "Abstimmen: Wasserfall vergrößern und auf die Linie des Signals klicken."
 }

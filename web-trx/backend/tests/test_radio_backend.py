@@ -54,7 +54,7 @@ async def test_unknown_tx_mode_is_refused():
     b.tx.connection = "ip:unused"  # pretend-connected; the mode check happens before any hardware access
     b.tx.device_type = "pluto"
     with pytest.raises(SessionError, match="unsupported"):
-        await b.select_mode("tx", "psk31", {})
+        await b.select_mode("tx", "freedv", {})  # a pluto-tx mode Web-TRX does not offer
 
 
 async def test_mic_audio_is_ignored_while_unkeyed():
@@ -153,6 +153,30 @@ async def test_rtty_characters_are_batched():
             b._on_rtty_char(ch)
         await asyncio.sleep(radio_backend.RTTY_FLUSH_S * 2)
         assert [f["text"] for name, f in events if name == "rtty_text"] == ["CQ CQ"]
+    finally:
+        b.rx.tb = None
+        await b.shutdown()
+
+
+async def test_psk31_characters_are_batched_and_the_afc_tone_is_reported():
+    b, events, *_ = make_backend()
+    b.start_background_tasks()
+    steps = []
+
+    class Rx:
+        psk31_tone_center_hz = 2512.4
+
+        def psk31_afc_step(self):
+            steps.append(1)
+
+    b.rx.tb, b.rx.mode = Rx(), "psk31"
+    try:
+        for ch in "CQ":
+            b._on_psk31_char(ch)
+        await asyncio.sleep(radio_backend.RTTY_FLUSH_S * 2)
+        assert [f["text"] for name, f in events if name == "psk31_text"] == ["CQ"]
+        assert [f["tone_hz"] for name, f in events if name == "psk31_status"] == [2512]
+        assert steps
     finally:
         b.rx.tb = None
         await b.shutdown()
@@ -882,6 +906,58 @@ async def test_aprs_web_transmit_produces_a_decodable_signal(monkeypatch):
     got = []
     AprsFrameDetector(rate / decim, got.append).feed(audio.astype(np.float32))
     assert [f["source"] for f in got] == ["DA2JH"]
+
+
+# -- PSK31 and DCS --
+
+async def test_psk31_sent_by_web_trx_is_read_by_web_trx(tmp_path, monkeypatch):
+    """Both real flowgraphs: what reaches the transmit device is fed to the receiver and decoded."""
+    import numpy as np
+
+    b, events = await _tx_on_fake(tmp_path, monkeypatch)
+    await b.select_mode("tx", "psk31", modes.normalize_params("tx", "psk31", {"text": "CQ DE DA2JH", "tone_hz": 1500}))
+    await b.ptt(True)
+    assert [f["mode"] for n, f in events if n == "tx_text"] == ["psk31"]
+    await asyncio.sleep(b.tx.tb.psk31_duration_s + 0.3)
+    iq = np.array(b.tx.tb.device.sink.data(), dtype=np.complex64)  # 2.5 MS/s
+    await b.disconnect("tx")
+
+    rate = 500_000
+    taps = np.sinc(np.arange(-50, 51) / 5) * np.hamming(101) / 5  # low-pass before taking every 5th sample
+    iq = np.convolve(iq, taps.astype(np.float32), "same")[::5]
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, rate, iq)
+    b.start_background_tasks()
+    try:
+        await b.select_mode("rx", "psk31", modes.normalize_params("rx", "psk31", {"tone_hz": 1500}))
+        text = lambda: "".join(f["text"] for n, f in events if n == "psk31_text")
+        for _ in range(200):
+            if "CQ DE DA2JH" in text():
+                break
+            await asyncio.sleep(0.05)
+        assert "CQ DE DA2JH" in text()
+        tb = b.rx.tb
+        await b.select_mode("rx", "psk31", modes.normalize_params("rx", "psk31", {"tone_hz": 1800}))
+        assert b.rx.tb is tb and tb.psk31_tone_hz == 1800  # retuned in place
+    finally:
+        await b.disconnect("rx")
+        await b.shutdown()
+
+
+async def test_psk31_without_text_is_not_sent(tmp_path, monkeypatch):
+    b, _events = await _tx_on_fake(tmp_path, monkeypatch)
+    await b.select_mode("tx", "psk31", modes.normalize_params("tx", "psk31", {"text": "  "}))
+    with pytest.raises(SessionError, match="text is empty"):
+        await b.ptt(True)
+    await b.disconnect("tx")
+
+
+async def test_dcs_reaches_the_flowgraph_and_ctcss_replaces_it(tmp_path, monkeypatch):
+    b, _events = await _tx_on_fake(tmp_path, monkeypatch)
+    for params, expected in (({"dcs": "754I"}, ("dcs", (0o754, "I"))), ({"ctcss_hz": 88.5}, ("ctcss", 88.5)),
+                             ({"dcs": "023N"}, ("dcs", (0o023, "N"))), ({}, ("off", None))):
+        await b.select_mode("tx", "fm", modes.normalize_params("tx", "fm", params))
+        assert (b.tx.tb._subtone_kind, b.tx.tb._subtone_value if params else None) == expected
+    await b.disconnect("tx")
 
 
 # -- MeshCore --

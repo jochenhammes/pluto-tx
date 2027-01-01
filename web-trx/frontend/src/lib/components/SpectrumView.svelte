@@ -46,12 +46,21 @@
     if (rx.mode === "ft8" || rx.mode === "js8") {
       out.push({ hz: rx.freqHz + 200, widthHz: 2800, color: "rgba(62, 166, 255, 0.18)", label: rx.mode.toUpperCase() });
     }
+    // PSK31: the narrow signal at its tone above the dial, where the AFC has followed it
+    if (rx.mode === "psk31") {
+      const tone = rx.psk31Tone ?? Number(rx.params.psk31.tone_hz);
+      out.push({ hz: rx.freqHz + tone, widthHz: 125, color: "rgba(62, 166, 255, 0.28)", label: "" });
+    }
     // on the same frequency the two lines would print over each other: one line with both names
     const together = tx.connected && Math.abs(tx.freqHz - rx.freqHz) < 1;
     const color = tx.keyed ? "#ff5a50" : "#ffb01f";
     out.push({ hz: rx.freqHz, color: together && tx.keyed ? color : "#4fc3f7", label: together ? `RX ${n} · TX` : `RX ${n}` });
     if (tx.connected) {
       if (!together) out.push({ hz: tx.freqHz, color, label: "TX" });
+      if (tx.mode === "psk31") {
+        out.push({ hz: tx.freqHz + Number(tx.params.psk31.tone_hz), widthHz: 63, edgeColor: color,
+          color: tx.keyed ? "rgba(255, 90, 80, 0.4)" : "rgba(255, 176, 31, 0.25)", label: "" });
+      }
       const slot = tx.mode === "ft8" ? 50 : tx.mode === "js8" ? (app.modeOptions?.js8?.bandwidth_hz[tx.params.js8.submode] ?? 50) : 0;
       if (slot) {
         out.push({ hz: tx.freqHz + Number(tx.params[tx.mode].offset_hz), widthHz: slot, edgeColor: color,
@@ -84,6 +93,21 @@
       if (audio >= 200 && audio <= 2900 && app.coupling.rx === n && !app.tx.armed) {
         app.tx.params[rx.mode].offset_hz = Math.round(audio / 10) * 10;
         app.sendTxMode();
+        return;
+      }
+    }
+    if (rx.mode === "psk31") {
+      // as with FT8: a click in the audio band picks the signal, not the dial
+      const [lo, hi] = app.modeOptions?.psk31?.tone_range_hz ?? [300, 2700];
+      const audio = hz - rx.freqHz;
+      if (audio >= lo && audio <= hi) {
+        rx.params.psk31.tone_hz = Math.round(audio / 10) * 10;
+        rx.psk31Tone = null;
+        app.sendRxMode(n);
+        if (app.coupling.rx === n && app.txControls && !app.tx.keyed) {
+          app.tx.params.psk31.tone_hz = rx.params.psk31.tone_hz;
+          if (app.tx.mode === "psk31") app.sendTxMode();
+        }
         return;
       }
     }

@@ -7,6 +7,7 @@ import type { MeshcoreChannel, MeshcoreMessage } from "../MeshcoreMessages.svelt
 import type { AprsMessage } from "../AprsMessages.svelte";
 import { AdsbTraffic, AdslTraffic, AprsTraffic, MeshcoreTraffic } from "./traffic";
 import type { DirSnapshot, DmrEntry, DmrSlot, Features } from "./types";
+import { appendPsk31 } from "./psk31";
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -40,6 +41,7 @@ export class Receiver {
   params = $state<Record<string, Dict>>({
     fm: { deemphasis: true }, wfm: { stereo: true, deemphasis_us: 50 },
     rtty: { mark_hz: 2125, shift_hz: 170, baud: 45.45, reverse: false }, ft8: { decoder: "auto" },
+    psk31: { tone_hz: 2500 },
     js8: { submode: "normal", decoder: "auto" }, jtty: { freq_hz: 1500, tolerance_hz: 50 }, meshcore: { preset: 0 },
   });
   gains = $state<Dict>({});
@@ -51,6 +53,8 @@ export class Receiver {
 
   // -- decoders -------------------------------------------------------------------------------------------------
   rttyText = $state("");
+  psk31Text = $state("");
+  psk31Tone = $state<number | null>(null); // where the AFC listens
   pocsag = $state.raw<PocsagCall[]>([]);
   m17 = $state.raw<{ src: string; dst: string; time: string } | null>(null);
   rade = $state.raw<RadeStatus | null>(null);
@@ -156,6 +160,9 @@ export class Receiver {
   clearRtty(): void {
     this.rttyText = "";
   }
+  clearPsk31(): void {
+    this.psk31Text = "";
+  }
 
   /** Decoder events of this receiver; true if the event was one of them. */
   decoderEvent(e: Dict, ackText: string): boolean {
@@ -169,6 +176,12 @@ export class Receiver {
         return true;
       case "rtty_text":
         this.rttyText = (this.rttyText + String(e.text)).slice(-20000);
+        return true;
+      case "psk31_text":
+        this.psk31Text = appendPsk31(this.psk31Text, String(e.text));
+        return true;
+      case "psk31_status":
+        this.psk31Tone = Number(e.tone_hz);
         return true;
       case "pocsag_message":
         if (e.direction === "rx") {

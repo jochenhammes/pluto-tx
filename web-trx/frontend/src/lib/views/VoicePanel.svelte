@@ -15,6 +15,19 @@
   let locked = $derived(!app.txControls || tx.keyed);
   const commit = () => tx.mode === rx.mode && app.sendTxMode();
   const rxCommit = () => app.sendRxMode(rx.n);
+
+  // CTCSS and DCS are two kinds of the same sub-audible signal: choosing one switches the other off
+  let dcsCode = $derived(String(tx.params.fm.dcs ?? "").slice(0, 3));
+  let dcsInverted = $derived(String(tx.params.fm.dcs ?? "").endsWith("I"));
+  function ctcss(): void {
+    if (tx.params.fm.ctcss_hz !== null) tx.params.fm.dcs = null;
+    commit();
+  }
+  function dcs(code: string, inverted: boolean): void {
+    tx.params.fm.dcs = code ? code + (inverted ? "I" : "N") : null;
+    if (code) tx.params.fm.ctcss_hz = null;
+    commit();
+  }
 </script>
 
 <div class="section">
@@ -33,12 +46,23 @@
         </div>
         <div class="field">
           <label for="ctcss">CTCSS</label>
-          <select id="ctcss" bind:value={tx.params.fm.ctcss_hz} disabled={locked} onchange={commit}>
+          <select id="ctcss" bind:value={tx.params.fm.ctcss_hz} disabled={locked} onchange={ctcss}>
             <option value={null}>{$t("common.off")}</option>
             {#each options?.fm.ctcss_tones_hz ?? [] as tone}<option value={tone}>{$fmt.num(tone, 1)} Hz</option>{/each}
           </select>
         </div>
+        <div class="field">
+          <label for="dcs">DCS</label>
+          <select id="dcs" value={dcsCode} disabled={locked} onchange={(e) => dcs(e.currentTarget.value, dcsInverted)}>
+            <option value="">{$t("common.off")}</option>
+            {#each options?.fm.dcs_codes ?? [] as code}<option value={code}>{code}</option>{/each}
+          </select>
+        </div>
       </div>
+      {#if dcsCode}
+        <label class="check"><input type="checkbox" checked={dcsInverted} disabled={locked}
+          onchange={(e) => dcs(dcsCode, e.currentTarget.checked)} /> {$t("tx.dcs_inverted")}</label>
+      {/if}
       <label class="check"><input type="checkbox" bind:checked={tx.params.fm.preemphasis} disabled={locked} onchange={commit} />
         {$t("tx.preemphasis")}</label>
     {/if}

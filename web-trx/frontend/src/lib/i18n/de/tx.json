@@ -133,5 +133,6 @@
   "coupling_paused": "ruht (nur Empfang)",
   "ptt_hold_touch": "PTT — halten zum Senden",
   "tx_only": "Waterfall Writer: nur Senden, der Empfänger bleibt, wie er ist.",
-  "stage_off_on_connect": "aus bei jedem neuen Verbinden"
+  "stage_off_on_connect": "aus bei jedem neuen Verbinden",
+  "dcs_inverted": "DCS invertiert"
 }

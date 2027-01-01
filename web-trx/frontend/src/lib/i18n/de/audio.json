@@ -17,7 +17,7 @@
   "threshold": "Schwelle",
   "ratio": "Verhältnis",
   "limiter": "Limiter",
-  "subtone_level": "CTCSS-Pegel",
+  "subtone_level": "Pegel CTCSS/DCS",
   "current_over": "Durchgang: {audio} s Ton in {wall} s · größte Lücke {gap} ms · {underruns} Aussetzer · {dropped} ms verworfen",
   "last_over": "Letzter Durchgang: {audio} s Ton in {wall} s · größte Lücke {gap} ms · {underruns} Aussetzer · {dropped} ms verworfen",
   "speakers": "Lautsprecher",
