@@ -82,10 +82,10 @@
 
   {#if sampleRates.length}
     <Popover title={$t("rx.bandwidth")} align="right">
-      {#snippet label()}{rx.gains.sample_rate ? `${$fmt.num(Number(rx.gains.sample_rate) / 1e6, 3)} MS/s` : $t("rx.bandwidth")}{/snippet}
+      {#snippet label()}{rx.rateLocked ?? rx.gains.sample_rate ? `${$fmt.num(Number(rx.rateLocked ?? rx.gains.sample_rate) / 1e6, 3)} MS/s` : $t("rx.bandwidth")}{/snippet}
       <div class="field">
         <label for="rate{n}">{$t("rx.bandwidth")}</label>
-        <select id="rate{n}" value={rx.gains.sample_rate ?? ""} disabled={!rx.connected || rx.rateLocked !== null}
+        <select id="rate{n}" value={rx.rateLocked ?? rx.gains.sample_rate ?? ""} disabled={!rx.connected || rx.rateLocked !== null}
           onchange={(e) => e.currentTarget.value && app.setRxGain(n, "sample_rate", Number(e.currentTarget.value))}>
           <option value="">{$t("rx.default_rate")}</option>
           {#each sampleRates as r}<option value={r}>{$fmt.num(r / 1e6, 3)} MS/s</option>{/each}
