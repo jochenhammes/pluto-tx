@@ -1,4 +1,4 @@
-"""Audio from a file: the device has to have a reserve queued, also after its sink was rebuilt."""
+"""The TX flowgraph's own pacing: a reserve queued for audio from a file, and no long sleeps that hold up unlock()."""
 import os
 import tempfile
 import time
@@ -51,6 +51,20 @@ class ReserveTests(unittest.TestCase):
         time.sleep(1.5)
         self.assertGreater(sink.end - time.monotonic(), config.FILE_LEAD_S - 0.1,
                            f"{time.monotonic() - restarted:.1f} s after the restart")
+
+    def test_unlock_does_not_wait_for_a_sleeping_throttle(self):
+        fakes.register_tx()
+        fg = txf.PlutoTxFlowgraph(device_type="fake", mode=txf.PlutoTxFlowgraph.MODE_FM)
+        fg.start()
+        self.addCleanup(lambda: (fg.stop(), fg.wait()))
+        took = []
+        for pause in (0.4, 1.1, 0.7, 1.6, 0.5, 1.3):  # any moment in a throttle's sleep
+            time.sleep(pause)
+            t0 = time.monotonic()
+            fg.lock()
+            fg.unlock()
+            took.append(time.monotonic() - t0)
+        self.assertLess(max(took), 0.5, took)
 
 
 if __name__ == "__main__":

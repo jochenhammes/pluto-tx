@@ -940,8 +940,12 @@ class PlutoTxFlowgraph(gr.top_block):
         # waterfall). Rate matches the byte stream this source emits:
         # FILEBROADCAST_SYMBOL_RATE_HZ bits/sec / 8 = bytes/sec (do_unpack=True
         # below unpacks each byte into 8 one-bit GFSK symbols).
-        self.filebroadcast_throttle = blocks.throttle(
-            gr.sizeof_char, config.FILEBROADCAST_SYMBOL_RATE_HZ / 8,
+        # In chunks of 20 ms: blocks.throttle without a limit slept for whole buffers (2.6 s), and since this branch
+        # always runs, every unlock() of the flowgraph -- each FT8 or JS8 start, mode change, HackRF unkey -- had to
+        # wait for that sleep to end.
+        self.filebroadcast_throttle = LeadThrottle(
+            config.FILEBROADCAST_SYMBOL_RATE_HZ / 8, int(config.FILEBROADCAST_SYMBOL_RATE_HZ / 8 * 0.02),
+            config.FILE_LEAD_S, dtype=np.uint8,
         )
         fb_sensitivity = 2 * math.pi * config.FILEBROADCAST_DEVIATION_HZ / config.FILEBROADCAST_WORKING_RATE_HZ
         self.filebroadcast_mod = digital.gfsk_mod(
