@@ -152,14 +152,12 @@ DEFAULT_FFT_SIZE = 1024
 # documented LibreSDR-project tuning tip. Larger still (1M/2M) measured
 # WORSE, confirming a real sweet spot, not "bigger is always better".
 #
-# Deliberately NOT changed as the default, and deliberately NOT exposed
-# in pluto_tx at all: a larger buffer trades throughput for latency
-# (more samples held before the flowgraph sees them), which is fine for
-# passive RX (audio/waterfall) but was never measured against pluto_tx's
-# own safety-critical PTT/E-STOP/M17-EOT-tail timing -- left untouched
-# there by explicit request.
+# Receivers only: pluto_tx keeps its own size, a larger one was never measured against its PTT/E-STOP/M17 tail timing.
 PLUTO_RX_BUFFER_SIZE_PRESETS = [32768, 65536, 131072, 262144, 524288]
-PLUTO_RX_BUFFER_SIZE_DEFAULT = 32768  # == today's hardcoded 0x8000, unchanged -- opt-in only
+# The default is large because the Pluto's few kernel buffers are all that bridges a stall of the flowgraph: with
+# 32768 (13 ms each at 2.5 MS/s) the app lost samples in 4 of 4 DMR receptions over the network, one call arriving as
+# 2 to 6; with 262144 (105 ms) in 0 of 4. A plain capture to a file lost nothing with either size.
+PLUTO_RX_BUFFER_SIZE_DEFAULT = 262144
 
 # --- Waterfall widget (pyqtgraph) -------------------------------------------
 WATERFALL_HISTORY_ROWS = 200  # rolling time-history depth of the waterfall image
