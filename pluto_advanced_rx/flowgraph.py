@@ -177,11 +177,16 @@ class AdvancedRxFlowgraph(gr.top_block):
         # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
         # outside the 240 kHz channel. nominal_freq_hz stays the station; the waterfall's centre is the device's.
         self.lo_offset_hz = wfm_decoder.LO_OFFSET_HZ if demod_mode == self.MODE_WFM else 0.0
+        self.lo_rotator = None  # MODE_DMR has an LO offset too, see below
         self.demod_mode = demod_mode  # tracked so set_demod_mode() knows the PREVIOUS producer to swap away from
 
         self.nominal_freq_hz = float(frequency)
         self.fine_offset_hz = 0.0
         self._freq_lock = threading.RLock()  # a poll of the radio must not undo a retune in progress on another thread
+
+        device_class = devices.DEVICE_REGISTRY[device_type]
+        if demod_mode == self.MODE_DMR and not device_class.is_audio_only():
+            self.lo_offset_hz = self._dmr_lo_offset_hz(sample_rate or device_class.default_sample_rate_hz)
 
         self.device = devices.build_device(
             device_type, connection=uri, frequency_hz=self.nominal_freq_hz - self.lo_offset_hz,
@@ -324,7 +329,12 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.connect(self.audio_rotator, self.if_filter)
         else:
             self.audio_rotator = None
-            self.connect(self.wfm.channel if self.wfm is not None else self.pluto_source, self.if_filter)
+            if DMR_AVAILABLE and self.wfm is None:
+                # Mixes back the LO offset of MODE_DMR (_dmr_lo_offset_hz()); passes through in every other mode.
+                self.lo_rotator = blocks.rotator_cc(-2 * math.pi * self.lo_offset_hz / self.sample_rate)
+                self.connect(self.pluto_source, self.lo_rotator, self.if_filter)
+            else:
+                self.connect(self.wfm.channel if self.wfm is not None else self.pluto_source, self.if_filter)
 
         # --- FM branch: quadrature demod, then an audio low-pass to clean
         # up demod noise above the voice band. fm_channel_filter is a
@@ -1038,6 +1048,10 @@ class AdvancedRxFlowgraph(gr.top_block):
         if self.rx_mute_right is not None:
             self.connect(self.rx_mute_right, (self.audio_sink, 1))
 
+    @staticmethod
+    def _dmr_lo_offset_hz(sample_rate):
+        return min(config.DMR_LO_OFFSET_HZ, sample_rate / 4)
+
     def _audio_tuning_hz(self):
         """What the rotator shifts on an audio device. A transceiver tunes itself: an RF frequency here would move its audio
         out of the band."""
@@ -1204,6 +1218,13 @@ class AdvancedRxFlowgraph(gr.top_block):
 
         if self.dmr_decoder is not None:
             self.dmr_decoder.set_active(mode == self.MODE_DMR)
+        if self.lo_rotator is not None:
+            offset = self._dmr_lo_offset_hz(self.sample_rate) if mode == self.MODE_DMR else 0.0
+            if offset != self.lo_offset_hz:
+                with self._freq_lock:
+                    self.lo_offset_hz = offset
+                    self.lo_rotator.set_phase_inc(-2 * math.pi * offset / self.sample_rate)
+                    self._retune()
 
         if mode in (self.MODE_RADE, self.MODE_M17, self.MODE_DMR):
             return  # they bypass demod_selector entirely, nothing to retap there

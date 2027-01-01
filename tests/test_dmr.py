@@ -17,6 +17,7 @@ from pluto_advanced_rx import dmr_ctypes
 
 ROOT = Path(__file__).resolve().parents[1]
 RATE = 1_000_000  # sample rate of the fake device, one the CLI offers for a Pluto
+LO_OFFSET_HZ = 250_000.0  # config.DMR_LO_OFFSET_HZ: how far below the channel the device is tuned
 
 
 def upsample(iq, factor):
@@ -28,13 +29,14 @@ def upsample(iq, factor):
 
 
 def received(repeater, offset_hz=0.0, noise=0.0):
-    """The test signal as the device would deliver it at RATE, with a second of carrier-less noise after it."""
+    """The test signal as a device tuned for DMR would deliver it at RATE (LO_OFFSET_HZ + offset_hz above zero), with a
+    second of carrier-less noise after it."""
     iq = upsample(dmr_ctypes.testsignal(repeater), RATE // dmr_ctypes.SAMPLE_RATE)
     iq = np.concatenate([iq, np.zeros(RATE, dtype=np.complex64)])
     t = np.arange(len(iq)) / RATE
     rng = np.random.default_rng(1)
     hiss = noise * (rng.standard_normal(len(iq)) + 1j * rng.standard_normal(len(iq)))
-    return (iq * np.exp(2j * np.pi * offset_hz * t) + hiss).astype(np.complex64)
+    return (iq * np.exp(2j * np.pi * (LO_OFFSET_HZ + offset_hz) * t) + hiss).astype(np.complex64)
 
 
 @unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
@@ -97,6 +99,23 @@ class FlowgraphTests(unittest.TestCase):
     @staticmethod
     def call_ended(events):
         return any(e["text"].startswith("Voice call end") for e in events)
+
+    def test_device_is_tuned_beside_the_channel_in_dmr_mode_only(self):
+        from pluto_advanced_rx import flowgraph as rxf
+        from tests import fakes
+        tuned = []
+        device = fakes.make_fake_rx(received(False), RATE)
+        device.set_frequency = lambda self, hz: tuned.append(hz)
+        rx = rxf.AdvancedRxFlowgraph(uri="x", frequency=438_500_000.0, sample_rate=RATE, device_type="fake")
+        self.assertEqual(rx.spectrum_center_hz(), 438_500_000.0)
+        rx.start()  # switching back to FM needs a running graph (the selector knows its inputs only then)
+        self.addCleanup(lambda: (rx.stop(), rx.wait()))
+        rx.set_demod_mode(rxf.AdvancedRxFlowgraph.MODE_DMR)
+        self.assertEqual((tuned[-1], rx.spectrum_center_hz()), (438_250_000.0, 438_250_000.0))
+        rx.set_frequency(439_000_000.0)
+        self.assertEqual(tuned[-1], 438_750_000.0)
+        rx.set_demod_mode(rxf.AdvancedRxFlowgraph.MODE_FM)
+        self.assertEqual((tuned[-1], rx.spectrum_center_hz()), (439_000_000.0, 439_000_000.0))
 
     def test_direct_mode_call(self):
         events, _states, audio = self.run_rx(received(False, offset_hz=1500, noise=0.05), done=self.call_ended)
