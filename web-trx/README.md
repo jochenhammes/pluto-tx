@@ -26,7 +26,7 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
 - **Ein HackRF** für beides geht abwechselnd: der Empfang pausiert, solange gesendet wird. FT8 und JS8 brauchen
   dann einen zweiten Empfänger.
 - **Sprache:** FM (CTCSS), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
-- **Text und Daten:** FT8, JS8, JTTY, RTTY, PSK31, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
+- **Text und Daten:** FT8, JS8, JTTY, RTTY, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
   (nur Empfang). Stationen erscheinen auf der Karte.
 - **Frequenzspeicher** auf dem Server und **Aufnahmen** (von Hand oder je Rauschsperren-Öffnung).
 - **Ton** per WebRTC/Opus, sonst als PCM über den WebSocket. **Datenstufen** Voll, Sparsam, Minimal, von Hand
