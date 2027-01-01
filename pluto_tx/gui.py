@@ -17,6 +17,8 @@ from . import dcs
 from . import devices
 from . import digitext
 from . import dmr_codec
+from . import dstar_codec
+from . import ysf_codec
 from . import filebroadcast
 from . import pocsag
 from . import aprs_codec
@@ -27,7 +29,7 @@ from . import js8, js8_message, js8_phy
 from . import freq_correction
 from .devices import pluto as pluto_device
 from .flowgraph import (
-    PlutoTxFlowgraph, DMR_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
+    PlutoTxFlowgraph, DMR_AVAILABLE, DSTAR_AVAILABLE, C4FM_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
     FT8_AVAILABLE,
     _default_wav_path,
 )
@@ -54,6 +56,9 @@ def _ntp_synchronized():
 
 # PlutoTxFlowgraph's arguments for the DMR row, in the order of set_dmr_call()
 _DMR_ARGS = ("dmr_source_id", "dmr_destination_id", "dmr_color_code", "dmr_group", "dmr_callsign")
+# likewise the D-STAR and C4FM rows, in the order of set_dstar_call() and set_c4fm_call()
+_DSTAR_ARGS = ("dstar_callsign", "dstar_ur", "dstar_rpt1", "dstar_rpt2", "dstar_suffix", "dstar_text")
+_C4FM_ARGS = ("c4fm_callsign", "c4fm_destination", "c4fm_downlink", "c4fm_uplink", "c4fm_dgid", "c4fm_narrow")
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -349,6 +354,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mode_combo.setItemData(
                 dmr_item_idx, "DMR is not built -- see ./install.sh digital / README", QtCore.Qt.ToolTipRole
             )
+        for label, mode, available in (("D-STAR", PlutoTxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
+                                       ("C4FM (System Fusion)", PlutoTxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
+            self.mode_combo.addItem(label, mode)
+            if not available:
+                idx = self.mode_combo.findData(mode)
+                self.mode_combo.model().item(idx).setEnabled(False)
+                self.mode_combo.setItemData(idx, f"{label} is not built -- see ./install.sh digital / README",
+                                            QtCore.Qt.ToolTipRole)
         self.mode_combo.addItem("FreeDV", PlutoTxFlowgraph.MODE_FREEDV)
         if not FREEDV_AVAILABLE:
             # Unlike M17, this normally shouldn't trigger -- libcodec2 with
@@ -521,6 +534,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dmr_row_widget = QtWidgets.QWidget()
         self.dmr_row_widget.setLayout(dmr_row)
         audio_tab_layout.addWidget(self.dmr_row_widget)
+        self._build_dstar_row(audio_tab_layout)
+        self._build_c4fm_row(audio_tab_layout)
 
         # Baseband deviation -- same "hide the whole row outside its mode"
         # pattern as M17's row above. No existing adjustable-width control
@@ -1954,6 +1969,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _update_dmr_controls_enabled(self):
         self.dmr_row_widget.setVisible(self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_DMR)
+        self.dstar_row_widget.setVisible(self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_DSTAR)
+        self.c4fm_row_widget.setVisible(self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_C4FM)
         # Taken over at the next PTT press, so they need no connected device.
 
     def _dmr_call(self):
@@ -1968,6 +1985,93 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.tb is not None:
             try:
                 self.tb.set_dmr_call(*self._dmr_call())
+            except ValueError as e:
+                self.status_label.setText(str(e))
+
+    # --- D-STAR and C4FM -- rows visible in their mode only, like DMR's. Taken over at the next PTT press.
+
+    def _dv_edit(self, settings, key, length, default="", width=None):
+        edit = QtWidgets.QLineEdit(str(settings.value(key, default) or default))
+        edit.setMaxLength(length)
+        edit.setValidator(QtGui.QRegularExpressionValidator(QtCore.QRegularExpression("[ -~]*")))
+        if width:
+            edit.setMaximumWidth(width)
+        edit.textChanged.connect(self._on_dv_changed)
+        return edit
+
+    def _build_dstar_row(self, layout):
+        settings = QtCore.QSettings("pluto-tx", "dstar")
+        self.dstar_callsign_edit = self._dv_edit(settings, "callsign", dstar_codec.CALL_LENGTH)
+        self.dstar_suffix_edit = self._dv_edit(settings, "suffix", dstar_codec.SUFFIX_LENGTH, width=70)
+        self.dstar_ur_edit = self._dv_edit(settings, "ur", dstar_codec.CALL_LENGTH, dstar_codec.CQ)
+        self.dstar_rpt1_edit = self._dv_edit(settings, "rpt1", dstar_codec.CALL_LENGTH)
+        self.dstar_rpt2_edit = self._dv_edit(settings, "rpt2", dstar_codec.CALL_LENGTH)
+        self.dstar_text_edit = self._dv_edit(settings, "text", dstar_codec.TEXT_LENGTH)
+        for edit in (self.dstar_rpt1_edit, self.dstar_rpt2_edit):
+            edit.setPlaceholderText(dstar_codec.DIRECT)
+        grid = QtWidgets.QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        for row, fields in enumerate(((("My callsign:", self.dstar_callsign_edit), ("/", self.dstar_suffix_edit),
+                                       ("To:", self.dstar_ur_edit)),
+                                      (("RPT1:", self.dstar_rpt1_edit), ("RPT2:", self.dstar_rpt2_edit),
+                                       ("Text:", self.dstar_text_edit)))):
+            for column, (label, edit) in enumerate(fields):
+                grid.addWidget(QtWidgets.QLabel(label), row, 2 * column)
+                grid.addWidget(edit, row, 2 * column + 1)
+        self.dstar_row_widget = QtWidgets.QWidget()
+        self.dstar_row_widget.setLayout(grid)
+        layout.addWidget(self.dstar_row_widget)
+
+    def _build_c4fm_row(self, layout):
+        settings = QtCore.QSettings("pluto-tx", "c4fm")
+        self.c4fm_callsign_edit = self._dv_edit(settings, "callsign", ysf_codec.CALL_LENGTH)
+        self.c4fm_destination_edit = self._dv_edit(settings, "destination", ysf_codec.CALL_LENGTH,
+                                                   ysf_codec.DEFAULT_DESTINATION)
+        self.c4fm_downlink_edit = self._dv_edit(settings, "downlink", ysf_codec.CALL_LENGTH)
+        self.c4fm_uplink_edit = self._dv_edit(settings, "uplink", ysf_codec.CALL_LENGTH)
+        self.c4fm_dgid_spin = QtWidgets.QSpinBox()
+        self.c4fm_dgid_spin.setRange(0, 99)
+        self.c4fm_dgid_spin.setValue(int(settings.value("dgid", 0) or 0))
+        self.c4fm_narrow_check = QtWidgets.QCheckBox("Narrow (half deviation)")
+        self.c4fm_narrow_check.setChecked(str(settings.value("narrow", "false")).lower() == "true")
+        self.c4fm_dgid_spin.valueChanged.connect(self._on_dv_changed)
+        self.c4fm_narrow_check.toggled.connect(self._on_dv_changed)
+        grid = QtWidgets.QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        for row, fields in enumerate(((("My callsign:", self.c4fm_callsign_edit), ("To:", self.c4fm_destination_edit),
+                                       ("DG-ID:", self.c4fm_dgid_spin)),
+                                      (("Downlink:", self.c4fm_downlink_edit), ("Uplink:", self.c4fm_uplink_edit),
+                                       ("", self.c4fm_narrow_check)))):
+            for column, (label, widget) in enumerate(fields):
+                grid.addWidget(QtWidgets.QLabel(label), row, 2 * column)
+                grid.addWidget(widget, row, 2 * column + 1)
+        self.c4fm_row_widget = QtWidgets.QWidget()
+        self.c4fm_row_widget.setLayout(grid)
+        layout.addWidget(self.c4fm_row_widget)
+
+    def _dstar_call(self):
+        """The D-STAR rows in the order of set_dstar_call()."""
+        return (self.dstar_callsign_edit.text(), self.dstar_ur_edit.text(), self.dstar_rpt1_edit.text(),
+                self.dstar_rpt2_edit.text(), self.dstar_suffix_edit.text(), self.dstar_text_edit.text())
+
+    def _c4fm_call(self):
+        """The C4FM rows in the order of set_c4fm_call()."""
+        return (self.c4fm_callsign_edit.text(), self.c4fm_destination_edit.text(), self.c4fm_downlink_edit.text(),
+                self.c4fm_uplink_edit.text(), self.c4fm_dgid_spin.value(), self.c4fm_narrow_check.isChecked())
+
+    def _dv_args(self):
+        """The same as PlutoTxFlowgraph's constructor arguments."""
+        return {**dict(zip(_DSTAR_ARGS, self._dstar_call())), **dict(zip(_C4FM_ARGS, self._c4fm_call()))}
+
+    def _on_dv_changed(self, *_):
+        for group, names, values in (("dstar", _DSTAR_ARGS, self._dstar_call()), ("c4fm", _C4FM_ARGS, self._c4fm_call())):
+            settings = QtCore.QSettings("pluto-tx", group)
+            for name, value in zip(names, values):
+                settings.setValue(name.removeprefix(group + "_"), value)
+        if self.tb is not None:
+            try:
+                self.tb.set_dstar_call(*self._dstar_call())
+                self.tb.set_c4fm_call(*self._c4fm_call())
             except ValueError as e:
                 self.status_label.setText(str(e))
 
@@ -2829,7 +2933,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tb.set_meshtastic_node_id(self._meshtastic_node_id)
 
     def _dmr_ptt_allowed(self):
-        """A DMR call carries the operator's own ID: no transmission without one."""
+        """A DMR call carries the operator's own ID, D-STAR and C4FM the callsign: no transmission without it."""
+        for mode, edit in ((PlutoTxFlowgraph.MODE_DSTAR, self.dstar_callsign_edit),
+                           (PlutoTxFlowgraph.MODE_C4FM, self.c4fm_callsign_edit)):
+            if self._current_mode == mode and not edit.text().strip():
+                self.status_label.setText("Not sent: enter your callsign")
+                return False
         if self._current_mode != PlutoTxFlowgraph.MODE_DMR or int(self.dmr_id_edit.text() or 0):
             return True
         self.status_label.setText(f"Not sent: {dmr_codec.NO_ID}")
@@ -3057,6 +3166,8 @@ class MainWindow(QtWidgets.QMainWindow):
             PlutoTxFlowgraph.MODE_LSB: True,
             PlutoTxFlowgraph.MODE_M17: M17_AVAILABLE,
             PlutoTxFlowgraph.MODE_DMR: DMR_AVAILABLE,
+            PlutoTxFlowgraph.MODE_DSTAR: DSTAR_AVAILABLE,
+            PlutoTxFlowgraph.MODE_C4FM: C4FM_AVAILABLE,
             PlutoTxFlowgraph.MODE_FREEDV: FREEDV_AVAILABLE,
             PlutoTxFlowgraph.MODE_RADE: RADE_AVAILABLE,
         }
@@ -3086,7 +3197,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # Modes whose enabled state _sync_mode_combo_availability computes itself on every call (module availability, LoRa): not restored here.
     _MODES_SYNCED_ELSEWHERE = (
         PlutoTxFlowgraph.MODE_SSB, PlutoTxFlowgraph.MODE_LSB, PlutoTxFlowgraph.MODE_M17, PlutoTxFlowgraph.MODE_FREEDV,
-        PlutoTxFlowgraph.MODE_DMR, PlutoTxFlowgraph.MODE_RADE, PlutoTxFlowgraph.MODE_MESHTASTIC, PlutoTxFlowgraph.MODE_MESHCORE,
+        PlutoTxFlowgraph.MODE_DMR, PlutoTxFlowgraph.MODE_DSTAR, PlutoTxFlowgraph.MODE_C4FM,
+        PlutoTxFlowgraph.MODE_RADE, PlutoTxFlowgraph.MODE_MESHTASTIC, PlutoTxFlowgraph.MODE_MESHCORE,
     )
 
     def _apply_device_mode_support(self, device_cls):
@@ -3125,7 +3237,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tx_indicator.setStyleSheet("background-color: #c0392b; color: white; font-size: 18pt; font-weight: bold;")
 
     def _set_indicator_ending(self):
-        # M17, DMR, RADE: shown during the tail after PTT release, while
+        # M17, digital voice, RADE: shown during the tail after PTT release, while
         # RF is intentionally still up so the receiver gets a clean end-of-
         # stream instead of a hard cutoff.
         self.tx_indicator.setText("ENDING...")
@@ -4104,6 +4216,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 m17_src_callsign=self.m17_src_edit.text(),
                 m17_dst_callsign=self.m17_dst_edit.text(),
                 **dict(zip(_DMR_ARGS, self._dmr_call())),
+                **self._dv_args(),
                 freedv_variant=self.freedv_variant_combo.currentData(),
                 freedv_callsign=self.freedv_callsign_edit.text(),
                 digitext_text=self.digitext_text_edit.text(),
