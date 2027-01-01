@@ -36,7 +36,7 @@ MAX_ATTEN = 0.0
 # Audio front end.
 AUDIO_RATE = 48_000
 
-# Caps how many samples blocks.throttle (file_throttle in flowgraph.py)
+# Caps how many samples the file throttle (file_throttle in flowgraph.py)
 # releases per internal wait cycle. The default (0 = unbounded) lets a
 # large accumulated time surplus drain in one big burst whenever
 # downstream buffer room opens up -- confirmed on real M17 hardware this
@@ -65,6 +65,8 @@ AUDIO_RATE = 48_000
 # (m17_coder itself, 192-symbol frames) is the next thing to re-check for
 # a similar alignment issue -- see M17_CHOPPING_HANDOFF.md.
 FILE_THROTTLE_CHUNK_SAMPLES = 960
+FILE_LEAD_S = 0.3  # reserve queued ahead of the device when the audio comes from a file
+FILE_LEAD_S = 0.3  # reserve queued ahead of the device when the audio comes from a file
 
 DEFAULT_FREQUENCY = 432_150_000  # Hz, matches today's verified carrier test; valid for every device backend
 FINE_TUNE_RANGE_HZ = 2_000  # +/- range of the fine-tune spinbox

@@ -47,6 +47,7 @@ from . import rtty
 from . import ft8
 from .armed_source import ArmedAudioSource
 from .ft8_source import Ft8TimedSource
+from .lead_throttle import LeadThrottle
 from . import js8, js8_phy
 from .js8_source import Js8SequenceSource
 from . import lora_airtime
@@ -314,10 +315,9 @@ class PlutoTxFlowgraph(gr.top_block):
         # leaving wavfile_source's own delivery pattern as the remaining
         # variable. This throttle forces it back to a smooth, real-time
         # trickle, mirroring the identical fix already applied to File
-        # Broadcast's own unthrottled background source above.
-        self.file_throttle = blocks.throttle(
-            gr.sizeof_float, config.AUDIO_RATE, True, config.FILE_THROTTLE_CHUNK_SAMPLES,
-        )
+        # Broadcast's own unthrottled background source above. It runs FILE_LEAD_S ahead (lead_throttle.py):
+        # handing the device only what it is about to send left gaps in the carrier on a HackRF.
+        self.file_throttle = LeadThrottle(config.AUDIO_RATE, config.FILE_THROTTLE_CHUNK_SAMPLES, config.FILE_LEAD_S)
         self.connect(file_mono, self.file_throttle)
         file_mono = self.file_throttle
 
