@@ -140,7 +140,7 @@ def test_open_connections_are_scheduled_for_restore(tmp_path, monkeypatch):
 
 def test_one_shot_and_voice_modes_are_disjoint_and_cover_all_tx_modes():
     voice = set(radio_backend.TX_MODES) - set(radio_backend.ONE_SHOT_TX_MODES)
-    assert voice == {"fm", "ssb", "lsb", "m17", "rade"}
+    assert voice == {"fm", "ssb", "lsb", "m17", "dmr", "rade"}
     assert set(radio_backend.ONE_SHOT_TX_MODES) <= set(radio_backend.TX_MODES)
 
 
@@ -1409,3 +1409,26 @@ def test_x6200_lists_only_what_its_audio_can_carry():
     assert "ssb" in modes_by_device["x6200"]
     assert not {"fm", "adsb", "adsl", "m17", "meshcore", "aprs", "pocsag"} & set(modes_by_device["x6200"])
     assert "adsb" in modes_by_device["pluto"]
+
+
+async def test_dmr_receive_reports_the_call_and_opens_the_audio_only_for_voice(tmp_path, monkeypatch):
+    import numpy as np
+    from pluto_advanced_rx import dmr_ctypes
+
+    if not dmr_ctypes.DMR_AVAILABLE:
+        pytest.skip("libplutodmr.so not built (./install.sh dmr)")
+    dmr_tests = _repo_module("test_dmr")  # the repository's DMR signal, as a device tuned for DMR delivers it
+    iq = np.concatenate([dmr_tests.received(False), np.zeros(dmr_tests.RATE // 2, np.complex64)])
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, dmr_tests.RATE, iq)
+    b.start_background_tasks()
+    try:
+        await b.select_mode("rx", "dmr", {})
+        await asyncio.to_thread(b.rx.tb.wait)
+        await _settle(b, events, "dmr_message", 1)
+        messages = [f for n, f in events if n == "dmr_message"]
+        assert messages and "khz" in messages[0]
+        assert b.dmr_snapshot()["messages"] == messages
+        await b.dmr_clear()
+        assert b.dmr_snapshot() == {"messages": []}
+    finally:
+        await b.shutdown()

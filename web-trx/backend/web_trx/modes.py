@@ -201,10 +201,32 @@ def normalize_params(direction: str, mode: str, params: dict) -> dict:
         return _meshcore_tx(params)
     if mode == "aprs" and direction == "tx":
         return _aprs_tx(params)
+    if mode == "dmr":
+        return _dmr_tx(params) if direction == "tx" else {}
     if mode == "rade" and direction == "tx":
         _reject_unknown(params, {"eoo"}, "rade")
         return {"eoo": _bool(params, "eoo", False)}
     return dict(params)
+
+
+DMR_ID_MAX = 0xFFFFFF
+DMR_ALIAS_MAX = 27  # pluto_tx.dmr_codec.ALIAS_MAX, checked by tests/test_modes.py
+
+
+def _dmr_tx(params: dict) -> dict:
+    """Direct mode only. src_id 0: not entered yet, keying is refused (the ID identifies the operator)."""
+    _reject_unknown(params, {"src_id", "dst_id", "private", "color_code", "alias"}, "dmr")
+    out = {}
+    for key, default, low, high in (("src_id", 0, 0, DMR_ID_MAX), ("dst_id", 9, 1, DMR_ID_MAX),
+                                    ("color_code", 1, 0, 15)):
+        value = params.get(key, default)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"dmr: {key} must be an integer {low}..{high}")
+        out[key] = value
+    alias = _text(params, DMR_ALIAS_MAX, "dmr", "alias").strip()
+    if not (alias.isascii() and alias.isprintable()):
+        raise ValueError("dmr: alias must be printable ASCII")
+    return {**out, "private": _bool(params, "private", False), "alias": alias}
 
 
 def _jtty_rx(params: dict) -> dict:

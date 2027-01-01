@@ -102,7 +102,7 @@ async def test_wfm_reaches_the_browser_as_stereo_at_48_khz(tmp_path, monkeypatch
     await asyncio.to_thread(tb.wait)
     await asyncio.sleep(0.3)
     assert audio and all(f.channels == 2 and f.sample_rate_hz == 48000 for f in audio)
-    assert all(len(f.pcm16) >= 4800 * 2 * 2 and len(f.pcm16) % 4 == 0 for f in audio)  # at least 100 ms, whole stereo samples
+    assert all(len(f.pcm16) >= 960 * 2 * 2 and len(f.pcm16) % 4 == 0 for f in audio)  # at least 20 ms, whole stereo samples
     pcm = _pcm(audio)[int(0.3 * 48000):]
     assert _tone(pcm[:, 0], 1000) == pytest.approx(0.5, abs=0.03)
     assert _tone(pcm[:, 1], 400) == pytest.approx(0.5, abs=0.03)

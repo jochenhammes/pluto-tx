@@ -128,12 +128,20 @@ class SessionBackend(abc.ABC):
         return {
             "device_types": self.device_types(), "features": self.features(), "station": self.station,
             "adsl": self.adsl_snapshot(), "adsb": self.adsb_snapshot(), "aprs": self.aprs_snapshot(),
-            "jtty": self.jtty_snapshot(), "meshcore": self.meshcore_snapshot(), **self.snapshot(),
+            "jtty": self.jtty_snapshot(), "meshcore": self.meshcore_snapshot(), "dmr": self.dmr_snapshot(),
+            **self.snapshot(),
         }
 
     async def make_safe(self, device_type: str, connection: str) -> None:
         """Puts a transmit device into its safe state without a flowgraph of this backend holding it (after the
         process that held it ended while keyed). Backends without hardware have nothing to do."""
+
+    async def dmr_clear(self) -> None:
+        raise SessionError("DMR is not available")
+
+    def dmr_snapshot(self) -> dict:
+        """DMR calls, names, texts and positions received so far, for a client joining later."""
+        return {}
 
     def adsl_snapshot(self) -> dict:
         """ADS-L aircraft heard so far, for a client joining later (sent with 'hello')."""
@@ -253,7 +261,7 @@ class SessionManager:
     REQUESTS = (
         "scan", "connect", "disconnect", "select_mode", "tune", "set_gain",
         "ptt_on", "ptt_off", "estop", "set_station", "js8_auto", "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options", "meshcore_channel_set",
-        "meshcore_channel_delete", "jtty_clear", "jtty_preview", "hb_ack",
+        "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "hb_ack",
         "tx_take", "couple", "rx_add", "rx_remove", "memory_save", "memory_delete", "record", "clip_delete",
         "set_level", "view", "rtc_offer", "rtc_close", "ping",
     )
@@ -667,6 +675,9 @@ class SessionManager:
         elif request == "clip_delete":
             self.recorder.delete(str(params.get("file")))
             await self._emit_event("clips", {"clips": self.recorder.list()})
+        elif request == "dmr_clear":
+            await b.dmr_clear()
+            await self._emit_event("dmr_cleared", _tag(number, {}))
         elif request == "adsl_clear":
             await b.adsl_clear()
             await self._emit_event("adsl_cleared", _tag(number, {}))
@@ -898,8 +909,10 @@ class SessionManager:
             fields = {**fields, "rx": number}
         if name == "m17_fields" and fields.get("src"):
             self._last_call[number] = str(fields["src"])
-        elif name == "dmr_call" and (fields.get("alias") or fields.get("src")):
-            self._last_call[number] = str(fields.get("alias") or fields.get("src"))
+        elif name == "dmr_status":
+            caller = next((s["from"] for s in fields.get("slots", []) if s.get("from") is not None), None)
+            if caller is not None:
+                self._last_call[number] = str(caller)
         await self._emit_event(name, fields)
 
     async def _emit_event(self, name: str, fields: dict) -> None:

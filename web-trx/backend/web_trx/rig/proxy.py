@@ -275,6 +275,9 @@ class RigBackend(SessionBackend):
     async def jtty_clear(self):
         await self._call("jtty_clear")
 
+    async def dmr_clear(self):
+        await self._call("dmr_clear")
+
     async def adsl_clear(self):
         await self._call("adsl_clear")
 

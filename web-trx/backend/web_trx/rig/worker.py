@@ -27,7 +27,7 @@ SPECTRUM_BACKLOG = 20   # rows kept while the server is slow; older ones are dro
 AUDIO_BACKLOG = 100     # chunks (2 s)
 CALLS = ("scan", "connect", "disconnect", "select_mode", "tune", "set_gain", "ptt", "estop", "shutdown",
          "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options",
-         "meshcore_channel_set", "meshcore_channel_delete", "jtty_clear", "jtty_preview", "js8_automation_request",
+         "meshcore_channel_set", "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "js8_automation_request",
          "hello_state", "make_safe")
 CASTS = ("set_station", "operator_activity", "operator_gone", "submit_tx_audio")
 
