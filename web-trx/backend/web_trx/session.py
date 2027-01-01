@@ -599,13 +599,22 @@ class SessionManager:
                 raise SessionError("WebRTC is not available on this server", code="no_webrtc")
             if client.rtc is not None:
                 await client.rtc.close()
-            client.rtc = rtc.Peer(lambda: client.profile, functools.partial(self._on_mic, client))
+            peer = client.rtc = rtc.Peer(lambda: client.profile, functools.partial(self._on_mic, client))
+            # While the peer answers, _release() may take it away: the browser was given up on (liveness check).
             try:
-                sdp = await client.rtc.answer(str(params["sdp"]))
+                sdp = await peer.answer(str(params["sdp"]))
             except Exception:
-                peer, client.rtc = client.rtc, None
+                wanted = client.rtc is peer
+                if wanted:
+                    client.rtc = None
                 await peer.close()
-                raise
+                if wanted:
+                    raise
+                logger.debug("audio offer of a browser that is gone", exc_info=True)
+                return
+            if client.rtc is not peer:
+                await peer.close()  # answer() may have opened something after _release() had closed it
+                return
             client.send_json({"event": "rtc_answer", "sdp": sdp})
 
     def _rig(self, params: dict) -> tuple[int, SessionBackend]:

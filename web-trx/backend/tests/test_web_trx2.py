@@ -11,8 +11,10 @@ from fastapi.testclient import TestClient
 
 from web_trx import profiles, protocol, rtc
 from web_trx.auth import AuthManager
+from web_trx.client import Client
 from web_trx.recorder import Recorder
 from web_trx.server import create_app
+from web_trx.session import SessionManager
 from web_trx.sim_backend import SimBackend
 from web_trx.store import StateStore, normalize_memory
 
@@ -393,6 +395,60 @@ def test_fallback_audio_is_reduced_per_level():
 
 
 # -- WebRTC ---------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("answer_fails", [True, False])
+async def test_browser_dropped_while_its_audio_connection_is_set_up(monkeypatch, answer_fails):
+    """The liveness check gives up on a browser during its offer: the peer is closed, no answer and no error follow."""
+    peers = []
+
+    class SlowPeer:
+        def __init__(self, profile, on_mic):
+            self.closes = 0
+            self.closed = asyncio.Event()
+            peers.append(self)
+
+        async def answer(self, sdp):
+            await self.closed.wait()
+            if answer_fails:
+                raise RuntimeError("RTCPeerConnection is closed")
+            return "answer"
+
+        async def close(self):
+            self.closes += 1
+            self.closed.set()
+
+    monkeypatch.setattr(rtc, "AVAILABLE", True)
+    monkeypatch.setattr(rtc, "Peer", SlowPeer)
+    manager, client, sent = SessionManager(SimBackend()), Client(None), []
+    client.send_json = sent.append
+    offer = asyncio.create_task(manager._dispatch_client("rtc_offer", {"sdp": "offer"}, client))
+    await asyncio.sleep(0)
+    await manager._release(client)
+    await offer
+    assert client.rtc is None and sent == []
+    assert peers[0].closes == 2  # again after answer(): it may have opened something after the first time
+
+
+async def test_failed_audio_offer_is_reported_and_leaves_no_peer(monkeypatch):
+    closed = []
+
+    class BrokenPeer:
+        def __init__(self, profile, on_mic):
+            pass
+
+        async def answer(self, sdp):
+            raise ValueError("bad offer")
+
+        async def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(rtc, "AVAILABLE", True)
+    monkeypatch.setattr(rtc, "Peer", BrokenPeer)
+    manager, client = SessionManager(SimBackend()), Client(None)
+    with pytest.raises(ValueError, match="bad offer"):
+        await manager._dispatch_client("rtc_offer", {"sdp": "offer"}, client)
+    assert client.rtc is None and closed == [True]
+
 
 @pytest.mark.skipif(not rtc.AVAILABLE, reason="aiortc not installed")
 def test_playout_buffer_waits_plays_and_ends():
