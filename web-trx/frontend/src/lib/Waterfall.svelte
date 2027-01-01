@@ -16,6 +16,10 @@
   // Called with the frequency (Hz) the user clicked, computed from the
   // most recently rendered row's center/span and the current zoom crop.
   export let onClickFreq: ((freqHz: number) => void) | undefined = undefined;
+  // Dragging with a finger or pen: onPanStart says whether the frequency may be dragged; onPan gets the wanted
+  // shift of the centre since then and returns the shift it applies.
+  export let onPanStart: (() => boolean) | undefined = undefined;
+  export let onPan: ((deltaHz: number, done: boolean) => number) | undefined = undefined;
   // Auto-level: tracks the noise floor (a low percentile of each row,
   // smoothed) and places floor/ceiling relative to it, reported through
   // onAutoLevel so the sliders follow. Device dB values are uncalibrated
@@ -50,8 +54,16 @@
   let spectrumCanvas: HTMLCanvasElement;
   let wCtx: CanvasRenderingContext2D;
   let sCtx: CanvasRenderingContext2D;
-  let lastCenterHz = 0;
+  let lastCenterHz = 0; // centre of what is shown: the newest row's, or where a drag has moved it
   let lastSpanHz = 0;
+  // The newest row, and the centre the waterfall's history is drawn for.
+  let rowPixels: Float32Array | null = null;
+  let rowCenterHz = 0;
+  let historyCenterHz: number | null = null;
+  // After a drag the view waits for the rows to arrive at the new centre; not forever, the tune may be refused.
+  const HOLD_MS = 1500;
+  let heldCenterHz: number | null = null;
+  let heldUntil = 0;
 
   // Frequency -> x pixel of the current (zoomed) view; shared by markers, ticks and the band overlay.
   function hzToX(hz: number, centerHz: number, spanHz: number): number {
@@ -242,19 +254,59 @@
     return row.subarray(start, start + keep);
   }
 
+  // Moves the history sideways so that it stays under its frequencies after a retune.
+  function moveHistory(centerHz: number): void {
+    const shown = lastSpanHz / zoom;
+    if (historyCenterHz === null || !shown) {
+      historyCenterHz = centerHz;
+      return;
+    }
+    const dx = Math.round(((historyCenterHz - centerHz) / shown) * width);
+    if (!dx) return;
+    wCtx.fillStyle = "#04070c";
+    if (Math.abs(dx) >= width) {
+      wCtx.fillRect(0, 0, width, waterfallHeight);
+      historyCenterHz = centerHz;
+      return;
+    }
+    wCtx.drawImage(waterfallCanvas, dx, 0);
+    wCtx.fillRect(dx > 0 ? 0 : width + dx, 0, Math.abs(dx), waterfallHeight);
+    historyCenterHz -= (dx * shown) / width; // what rounding left over counts towards the next move
+  }
+
+  // Where the newest row's first pixel belongs in the view: 0 unless the view has moved ahead of the rows.
+  function rowOffset(): number {
+    const shown = lastSpanHz / zoom;
+    return shown ? Math.round(((rowCenterHz - lastCenterHz) / shown) * width) : 0;
+  }
+
   export function pushRow(row: Float32Array, centerHz?: number, spanHz?: number): void {
     if (!wCtx || !sCtx) return;
-    if (centerHz !== undefined) lastCenterHz = centerHz;
-    if (spanHz !== undefined) lastSpanHz = spanHz;
+    if (centerHz !== undefined) rowCenterHz = centerHz;
+    if (spanHz !== undefined && spanHz !== lastSpanHz) {
+      lastSpanHz = spanHz;
+      historyCenterHz = heldCenterHz = null; // another scale: nothing to line up
+    }
+    if (heldCenterHz !== null) {
+      const pixelHz = lastSpanHz / zoom / width;
+      if (Math.abs(rowCenterHz - heldCenterHz) <= Math.max(pixelHz, 10) || performance.now() > heldUntil) {
+        heldCenterHz = null;
+      }
+    }
+    lastCenterHz = heldCenterHz ?? rowCenterHz;
+    moveHistory(lastCenterHz);
 
     if (autoLevel) trackNoise(row);
     const px = binsToPixels(zoomedSlice(row));
+    rowPixels = px;
+    const offset = rowOffset();
 
     // Scroll the waterfall down by one line, draw the new row at the top.
     wCtx.drawImage(waterfallCanvas, 0, 0, width, waterfallHeight - 1, 0, 1, width, waterfallHeight - 1);
     const lineImage = wCtx.createImageData(width, 1);
     for (let x = 0; x < width; x++) {
-      const [r, g, b] = dbToColor(px[x]);
+      const source = x - offset;
+      const [r, g, b] = source >= 0 && source < width ? dbToColor(px[source]) : [4, 7, 12];
       const i = x * 4;
       lineImage.data[i] = r;
       lineImage.data[i + 1] = g;
@@ -262,16 +314,23 @@
       lineImage.data[i + 3] = 255;
     }
     wCtx.putImageData(lineImage, 0, 0);
+    drawSpectrum();
+  }
 
+  function drawSpectrum(): void {
+    const px = rowPixels;
+    if (!px || px.length !== width) return;
+    const offset = rowOffset();
     sCtx.fillStyle = "#04070c";
     sCtx.fillRect(0, 0, width, spectrumHeight);
     sCtx.strokeStyle = "#5ad1ff";
     sCtx.lineWidth = 1.25;
     sCtx.beginPath();
-    for (let x = 0; x < width; x++) {
-      const t = Math.min(1, Math.max(0, (px[x] - floorDb) / (ceilingDb - floorDb)));
+    const first = Math.max(0, offset);
+    for (let x = first; x < Math.min(width, width + offset); x++) {
+      const t = Math.min(1, Math.max(0, (px[x - offset] - floorDb) / (ceilingDb - floorDb)));
       const y = plotHeight - t * plotHeight;
-      if (x === 0) sCtx.moveTo(x, y);
+      if (x === first) sCtx.moveTo(x, y);
       else sCtx.lineTo(x, y);
     }
     sCtx.stroke();
@@ -317,7 +376,60 @@
     }
   }
 
+  // A finger: a tap still tunes (the click below), a sideways drag moves the frequency. Vertical swipes stay
+  // with the page (touch-action: pan-y).
+  const DRAG_PX = 10;
+  type Drag = { id: number; x: number; y: number; hzPerPx: number; fromHz: number; dx: number; moved: boolean };
+  let drag: Drag | null = null;
+  let noClick = false;
+
+  function applyDrag(d: Drag, done: boolean): void {
+    if (!onPan) return;
+    heldCenterHz = lastCenterHz = d.fromHz + onPan(-d.dx * d.hzPerPx, done);
+    heldUntil = performance.now() + HOLD_MS;
+    moveHistory(heldCenterHz);
+    drawSpectrum();
+  }
+  function endDrag(): void {
+    if (drag?.moved) {
+      applyDrag(drag, true);
+      noClick = true;
+    }
+    drag = null;
+  }
+  function pointerDown(ev: PointerEvent): void {
+    if (!ev.isPrimary) return endDrag(); // a second finger: a pinch, not a drag
+    noClick = false;
+    if (ev.pointerType === "mouse") return;
+    const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    drag = lastSpanHz && onPan ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY,
+      hzPerPx: lastSpanHz / zoom / rect.width, fromHz: lastCenterHz, dx: 0, moved: false } : null;
+  }
+  function pointerMove(ev: PointerEvent): void {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const dx = ev.clientX - drag.x;
+    if (!drag.moved) {
+      if (Math.abs(dx) < DRAG_PX) return;
+      if (Math.abs(ev.clientY - drag.y) > Math.abs(dx) || !onPanStart?.()) {
+        drag = null;
+        noClick = true; // moved, so no tap either
+        return;
+      }
+      drag.moved = true;
+      (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    }
+    drag.dx = dx;
+    applyDrag(drag, false);
+  }
+  function pointerEnd(ev: PointerEvent): void {
+    if (drag && ev.pointerId === drag.id) endDrag();
+  }
+
   function handleClick(ev: MouseEvent, canvas: HTMLCanvasElement): void {
+    if (noClick) {
+      noClick = false;
+      return;
+    }
     if (!onClickFreq || lastSpanHz === 0) return;
     const rect = canvas.getBoundingClientRect();
     const xFrac = (ev.clientX - rect.left) / rect.width; // 0..1 across the CURRENT (zoomed) view
@@ -338,6 +450,7 @@
     height={spectrumHeight}
     class="clickable"
     on:click={(e) => handleClick(e, spectrumCanvas)}
+    on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
   ></canvas>
   <div class="wf-holder">
     <canvas
@@ -346,6 +459,7 @@
       height={waterfallHeight}
       class="clickable"
       on:click={(e) => handleClick(e, waterfallCanvas)}
+      on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
     ></canvas>
     {#each bandOverlays as b}
       <div class="band" style="left: {b.left}px; width: {Math.max(1, b.right - b.left)}px; --edge: {b.color};"></div>
@@ -382,6 +496,10 @@
   }
   canvas.clickable {
     cursor: crosshair;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .wf-holder {
     position: relative;

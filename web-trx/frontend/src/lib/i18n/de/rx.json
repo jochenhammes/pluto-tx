@@ -40,6 +40,8 @@
   "fixed_tune": "Feste Frequenz in diesem Modus",
   "floor": "Untergrenze",
   "freq_hint": "Mausrad über einer Ziffer: ändern · Klick: Frequenz eingeben",
+  "tune_down": "Frequenz runter",
+  "tune_up": "Frequenz hoch",
   "frequency": "Frequenz",
   "ft8_quiet": "Noch keine Decodes. Der erste Slot wird nach etwa 15 s ausgewertet.",
   "ft8_status": "Decoder {decoder} · {slots} Slots",

@@ -6,6 +6,8 @@
   import { modeName } from "../labels";
   import FreqDisplay from "./FreqDisplay.svelte";
   import Coupling from "./Coupling.svelte";
+  import TuneButtons from "./TuneButtons.svelte";
+  import { touch } from "../media.svelte";
 
   let rx = $derived(app.active);
   let txLocked = $derived(!app.txControls || app.tx.keyed || (app.tx.mode === "meshcore" && app.tx.connected));
@@ -36,6 +38,7 @@
     <FreqDisplay value={rx.freqHz} onCommit={(hz) => app.tuneRx(rx.n, hz)} disabled={rx.fixedTune && rx.connected}
       hint={rx.fixedTune && rx.connected ? $t("rx.fixed_tune") : ""} />
   </div>
+  {#if touch.matches}<div class="tune-slot"><TuneButtons n={rx.n} /></div>{/if}
 
   <Coupling />
 
@@ -82,6 +85,9 @@
   h1 {
     font-size: 1.15rem;
     white-space: nowrap;
+  }
+  .tune-slot {
+    margin-left: -4px; /* belongs to the RX frequency, not to the coupling */
   }
   .freq-label {
     font-size: 0.72rem;

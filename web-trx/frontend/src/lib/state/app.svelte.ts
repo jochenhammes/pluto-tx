@@ -13,6 +13,7 @@ import { prefs, savePrefs, type LastDevice } from "./prefs.svelte";
 import { FIXED_TUNE_MODES, Receiver, ZOOM_STEPS } from "./receiver.svelte";
 import { SLOT_MODES, Transmitter, VOICE_MODES } from "./transmitter.svelte";
 import type { Clip, Coupling, DirSnapshot, Level, Memory, ModeOptions, RecordMode, TxPower, TxSettings } from "./types";
+import { stepped, tuneStepHz } from "../tuning";
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -617,6 +618,12 @@ export class App {
     const rx = this.rx[n];
     rx.freqHz = hz;
     this.client.request("tune", { direction: "rx", rx: n, freq_hz: hz }); // without a device: for the next connect
+  }
+  /** Arrow keys and tune buttons: `steps` raster points up or down, see tuning.ts. */
+  stepTune(n: number, steps: number): void {
+    const rx = this.rx[n];
+    if (rx.fixedTune && rx.connected) return; // the mode tunes itself
+    this.tuneRx(n, stepped(rx.freqHz, tuneStepHz(rx.mode), steps));
   }
   sendRxMode(n: number): void {
     const rx = this.rx[n];

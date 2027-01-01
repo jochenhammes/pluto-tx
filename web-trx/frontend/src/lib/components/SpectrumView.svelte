@@ -85,6 +85,33 @@
     return out;
   });
 
+  // A finger dragging the spectrum or waterfall takes the frequency with it. The display moves at once; the
+  // radio gets the latest value every TUNE_EVERY_MS and the final one on release.
+  const TUNE_EVERY_MS = 80;
+  let panFromHz = 0;
+  let panToHz = 0;
+  let panTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function panStart(): boolean {
+    if (!rx.connected || rx.fixedTune) return false;
+    panFromHz = rx.freqHz;
+    return true;
+  }
+  /** deltaHz: how far the centre should have moved since panStart(); returns how far it does. */
+  function pan(deltaHz: number, done: boolean): number {
+    panToHz = Math.max(0, Math.round((panFromHz + deltaHz) / 100) * 100);
+    const id = n;
+    const send = (): void => {
+      clearTimeout(panTimer);
+      panTimer = undefined;
+      app.tuneRx(id, panToHz);
+    };
+    rx.freqHz = panToHz;
+    if (done) send();
+    else panTimer ??= setTimeout(send, TUNE_EVERY_MS);
+    return panToHz - panFromHz;
+  }
+
   function click(hz: number): void {
     if (rx.fixedTune) return; // the mode tunes itself
     if (rx.mode === "ft8" || rx.mode === "js8") {
@@ -123,7 +150,7 @@
   <Waterfall bind:this={waterfall} {height} floorDb={display.floorDb} ceilingDb={display.ceilingDb}
     zoom={localZoom}
     autoLevel={display.auto && !app.tx.keyed} {markers} {tags} decimal={$lang === "de" ? "," : "."}
-    onClickFreq={click}
+    onClickFreq={click} onPanStart={panStart} onPan={pan}
     onAutoLevel={(floor, ceiling) => { display.floorDb = floor; display.ceilingDb = ceiling; }} />
   </div>
   {#if !rx.connected}

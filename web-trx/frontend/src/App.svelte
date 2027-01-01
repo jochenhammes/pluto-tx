@@ -58,6 +58,14 @@
       if (!mapFullscreen || app.txState === "on" || app.txState === "armed") app.estop();
       return;
     }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      // sliders, radio buttons and the map use the arrows themselves
+      const own = (e.target as HTMLElement | null)?.closest?.("input, select, textarea, .leaflet-container");
+      if (own || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      e.preventDefault();
+      app.stepTune(app.active.n, (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 10 : 1));
+      return;
+    }
     if (e.code !== "Space" || isTyping(e) || !app.tx.voice) return;
     e.preventDefault();
     if (e.repeat) return;

@@ -40,6 +40,8 @@
   "fixed_tune": "Fixed frequency in this mode",
   "floor": "Floor",
   "freq_hint": "Mouse wheel over a digit: change it · click: enter the frequency",
+  "tune_down": "Tune down",
+  "tune_up": "Tune up",
   "frequency": "Frequency",
   "ft8_quiet": "No decodes yet. The first slot takes about 15 s.",
   "ft8_status": "Decoder {decoder} · {slots} slots",
