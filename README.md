@@ -29,7 +29,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | | |
 |---|---|
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
-| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, DMR mit Sprache (experimentell, nur Empfang), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
+| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, DMR mit Sprache (experimentell; Senden nur im Direktmodus), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
@@ -69,7 +69,7 @@ Nur Debian/Ubuntu, nicht mit `sudo` starten (das Skript ruft es selbst auf). Der
 | `m17` | M17 | [gr-m17](https://github.com/M17-Project/gr-m17), Build nach `~/.local` |
 | `lora` | Meshtastic und MeshCore | [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) (GPL-3.0), Build nach `~/.local` |
 | `rade` | RADE V1 | [rade_c](https://github.com/freedv/rade_c), Build in `rade_c/` |
-| `dmr` | DMR-Empfang mit Sprache (experimentell); nicht in `--all` | [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) und [mbelib-neo](https://github.com/arancormonk/mbelib-neo), Build in `dmr_build/` |
+| `dmr` | DMR mit Sprache, Empfang und Senden im Direktmodus (experimentell); nicht in `--all` | [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) und [mbelib-neo](https://github.com/arancormonk/mbelib-neo), Build in `dmr_build/` |
 | `ft8` | FT8 | [ft8_lib](https://github.com/kgoba/ft8_lib) (MIT), Build in `ft8_lib/` |
 | `wsjtx` | besserer FT8-Decoder `jt9`, findet rund 1,5-mal so viele Signale wie ft8_lib | apt |
 | `jtty` | JTTY | Release des WSJT-X-Projekts mit Prüfsumme, in `wsjt-codec/` |
@@ -212,7 +212,7 @@ Empfänger (auch `pluto-advanced-rx` selbst, oder SDR++ mit dessen
 eigenem M17-Demodulator) kann mitlesen/mithören. Rufzeichen (Quelle/
 Ziel) direkt in der GUI einstellbar.
 
-**DMR mithören (experimentell, nur Empfang).** Nach `./install.sh dmr` gibt es in
+**DMR mithören (experimentell).** Nach `./install.sh dmr` gibt es in
 `pluto-advanced-rx` den Modus **DMR** und in der CLI `pluto-cli rx dmr`:
 Direktmodus und Repeater mit beiden Zeitschlitzen, Rufnummern und Talkgroup,
 Color Code, Talker Alias, Textnachrichten, Positionen und die Sprache
@@ -220,8 +220,18 @@ Color Code, Talker Alias, Textnachrichten, Positionen und die Sprache
 hören. Verschlüsselte Rufe werden angezeigt, aber nicht dekodiert. Das Signal
 muss auf etwa 3 kHz genau abgestimmt sein; die Anzeige nennt die gemessene
 Ablage, dauerhaft korrigiert sie „Freq. correction (ppm)“. Beispiel:
-`pluto-cli rx dmr --device hackrf --freq 439562500`. Bisher mit synthetischen
-Signalen getestet.
+`pluto-cli rx dmr --device hackrf --freq 439562500`. Über Funk bisher mit einer
+Aussendung eines OpenGD77 im Direktmodus geprüft, ein Relais noch nicht.
+
+**DMR senden (experimentell, nur Direktmodus/Simplex).** In `pluto-tx` der Modus
+**DMR (Direct Mode)**, in der CLI `pluto-cli tx dmr`. Nötig ist die eigene
+DMR-ID ([radioid.net](https://radioid.net)); ohne sie wird nicht gesendet. Das
+Rufzeichen geht als Talker Alias mit. Beispiel:
+`pluto-cli tx dmr --freq 433450000 --src-id <deine ID> --callsign <Rufzeichen>`
+(Talkgroup 9, Color Code 1). Nach dem Loslassen der PTT läuft der Sender noch
+etwa eine Sekunde: Der Superframe wird zu Ende gesendet, dann der Terminator.
+Relaisbetrieb geht nicht. Noch mit keinem DMR-Funkgerät geprüft; Anleitung zum
+Test in [docs/DMR_TX_PLAN.md](docs/DMR_TX_PLAN.md).
 
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
 Reiter "Digimodes" in beiden Apps. Läuft unabhängig vom gerade
@@ -746,7 +756,7 @@ vendort. Das gilt auch für `./install.sh dmr`: Der DMR-Decoder aus
 unter **GPL-3.0-only**, ebenso die beiden C-Dateien `scripts/install/dmr_*.c`,
 die darauf aufbauen, und damit die gebaute `libplutodmr.so`.
 [mbelib-neo](https://github.com/arancormonk/mbelib-neo) (GPL-2.0-or-later)
-dekodiert AMBE+2, wofür Patente bestehen können
+dekodiert und kodiert AMBE+2, wofür Patente bestehen können
 ([Hinweis des Projekts](https://github.com/arancormonk/mbelib-neo/blob/main/legal/patents.md));
 deshalb ist DMR nicht im `.deb` enthalten. WSJT-X (`jt9`, GPLv3) wird als eigenständiges Programm aufgerufen.
 `pluto_tx/js8_tables.py` ist aus dem JS8Call-Quelltext (GPLv3) abgeleitet;

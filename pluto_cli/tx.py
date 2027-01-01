@@ -9,7 +9,7 @@ import argparse
 import sys
 
 from pluto_tx.flowgraph import (
-    PlutoTxFlowgraph, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
+    PlutoTxFlowgraph, DMR_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
     FT8_AVAILABLE,
 )
 from pluto_tx import ft8 as tx_ft8
@@ -17,13 +17,14 @@ from pluto_tx import js8 as tx_js8
 from pluto_tx import js8_message as tx_js8_message
 from pluto_tx import config as tx_config
 from pluto_tx import dcs as tx_dcs
+from pluto_tx import dmr_codec
 from pluto_tx import aprs_codec as tx_aprs_codec
 from pluto_tx import pocsag_codec as tx_pocsag
 from pluto_tx import devices as tx_devices
 
 from . import runtime, wfm
 
-MODES = ("fm", "ssb", "lsb", "m17", "freedv", "rade", "digitext", "psk31", "rtty", "pocsag", "aprs", "jtty", "ft8", "js8", "meshtastic", "meshcore", "filebroadcast", "baseband")
+MODES = ("fm", "ssb", "lsb", "m17", "dmr", "freedv", "rade", "digitext", "psk31", "rtty", "pocsag", "aprs", "jtty", "ft8", "js8", "meshtastic", "meshcore", "filebroadcast", "baseband")
 
 
 def add_common_args(parser):
@@ -254,6 +255,45 @@ def run_m17(args):
     return _run(
         args, PlutoTxFlowgraph.MODE_M17, emitter,
         m17_src_callsign=args.src_callsign, m17_dst_callsign=args.dst_callsign,
+    )
+
+
+def add_dmr_subparser(subparsers):
+    p = subparsers.add_parser(
+        "dmr", help="DMR voice, direct mode/simplex (see ./install.sh dmr)", description=__doc__,
+    )
+    add_common_args(p)
+    p.add_argument("--src-id", type=int, required=True, help="Your own DMR ID (radioid.net)")
+    p.add_argument("--dst-id", type=int, default=dmr_codec.DEFAULT_TALKGROUP,
+                   help=f"Talkgroup, or with --private a station's ID (default: talkgroup {dmr_codec.DEFAULT_TALKGROUP})")
+    p.add_argument("--private", action="store_true", help="--dst-id is a single station, not a talkgroup")
+    p.add_argument("--color-code", type=int, default=dmr_codec.DEFAULT_COLOR_CODE,
+                   help=f"0..15 (default: {dmr_codec.DEFAULT_COLOR_CODE})")
+    p.add_argument("--callsign", default="",
+                   help=f"Sent as talker alias, shown by the receiving radio (max {dmr_codec.ALIAS_MAX} ASCII characters)")
+    p.set_defaults(func=run_dmr)
+
+
+def run_dmr(args):
+    emitter = runtime.Emitter(args.json)
+    if not DMR_AVAILABLE:
+        emitter.error("DMR is not available -- see ./install.sh dmr")
+        return 1
+    try:  # before any device is opened
+        dmr_codec.call_lc(args.src_id, args.dst_id, not args.private)
+        dmr_codec.alias_lcs(args.callsign)
+        if not 0 <= args.color_code <= 15:
+            raise ValueError("--color-code must be 0..15")
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+    if tx_devices.DEVICE_REGISTRY[args.device].is_audio_only():
+        emitter.error("DMR needs an RF device: 4FSK cannot go into a radio's microphone input")
+        return 1
+    return _run(
+        args, PlutoTxFlowgraph.MODE_DMR, emitter,
+        dmr_source_id=args.src_id, dmr_destination_id=args.dst_id, dmr_color_code=args.color_code,
+        dmr_group=not args.private, dmr_callsign=args.callsign,
     )
 
 
@@ -799,6 +839,7 @@ def add_subparsers(tx_subparsers):
     add_ssb_subparser(tx_subparsers)
     add_lsb_subparser(tx_subparsers)
     add_m17_subparser(tx_subparsers)
+    add_dmr_subparser(tx_subparsers)
     add_freedv_subparser(tx_subparsers)
     add_rade_subparser(tx_subparsers)
     add_digitext_subparser(tx_subparsers)

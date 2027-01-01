@@ -457,6 +457,12 @@ RTTY_PREAMBLE_S = 1.0
 RTTY_TAIL_S = 0.2  # mirrors PSK31_TAIL_S's own real-hardware-motivated rationale
 RTTY_AUTO_UNKEY_WATCHDOG_S = 2.0  # mirrors PSK31_AUTO_UNKEY_WATCHDOG_S
 
+# --- DMR direct mode (pluto_tx/dmr_codec.py, dmr.py) ---------------------------------------------------------
+# After the PTT release the call is completed (up to a superframe of 360 ms and the terminator), then the buffers
+# between the encoder and the antenna have to run empty before the transmitter is turned down.
+DMR_DRAIN_S = 0.6
+DMR_TAIL_TIMEOUT_S = 3.0  # turned down at the latest then, whatever the encoder says
+
 # --- Repeat series for the one-shot digimodes (GUI and CLI) ---
 REPEAT_COUNT_MAX = 999  # transmissions per PTT press (1 = send once)
 REPEAT_INTERVAL_RANGE_S = (1.0, 86400.0)  # pause between the end of one transmission and the start of the next

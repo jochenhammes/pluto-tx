@@ -390,6 +390,12 @@ def _tail_wait_tx(tb, mode):
     if mode == PlutoTxFlowgraph.MODE_M17:
         time.sleep(tx_config.M17_EOT_HOLD_S)
         tb.finish_unkey_m17()
+    elif mode == PlutoTxFlowgraph.MODE_DMR:
+        deadline = time.monotonic() + tx_config.DMR_TAIL_TIMEOUT_S
+        while not tb.dmr_done and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(tx_config.DMR_DRAIN_S)
+        tb.finish_unkey_dmr()
     elif mode == PlutoTxFlowgraph.MODE_RADE and getattr(tb, "rade_eoo_enabled", False):
         time.sleep(tb.rade_eoo_hold_s)
         tb.finish_unkey_rade()

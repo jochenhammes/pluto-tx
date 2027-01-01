@@ -11,7 +11,7 @@ feature_label() {
         m17)     echo "M17 Digitalsprache (gr-m17)" ;;
         lora)    echo "LoRa: Meshtastic und MeshCore (gr-lora_sdr)" ;;
         rade)    echo "RADE Digitalsprache (rade_c)" ;;
-        dmr)     echo "DMR Empfang mit Sprache (esp32-multiband-sdr, mbelib-neo)" ;;
+        dmr)     echo "DMR Empfang und Senden mit Sprache (esp32-multiband-sdr, mbelib-neo)" ;;
         ft8)     echo "FT8 (ft8_lib)" ;;
         wsjtx)   echo "WSJT-X als besserer FT8-Decoder (jt9)" ;;
         jtty)    echo "JTTY (wsjt-codec)" ;;
@@ -73,7 +73,7 @@ feature_fingerprint() {
             m17)     lock_get GR_M17_COMMIT ;;
             lora)    lock_get GR_LORA_SDR_COMMIT ;;
             rade)    lock_get RADE_C_COMMIT ;;
-            dmr)     cat "$INSTALL_DIR/dmr_wrap.c" "$INSTALL_DIR/dmr_testsignal.c"
+            dmr)     cat "$INSTALL_DIR/dmr_wrap.c" "$INSTALL_DIR/dmr_testsignal.c" "$INSTALL_DIR/dmr_tx.c"
                      lock_get DMR_DECODER_COMMIT; lock_get MBELIB_NEO_COMMIT ;;
             ft8)     lock_get FT8_LIB_COMMIT ;;
             jtty)    lock_get WSJT_CODEC_TAG; lock_get WSJT_CODEC_SHA256_X86_64 ;;

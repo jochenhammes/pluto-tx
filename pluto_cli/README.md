@@ -128,6 +128,7 @@ Common flags (every mode):
 | `ssb`, `lsb` | -- | analog voice, upper / lower sideband |
 | `m17` | `--src-callsign`, `--dst-callsign` | requires `./install.sh m17`; holds keyed briefly after unkey to send the EOT frame |
 | `freedv` | `--variant {2020,2020b}`, `--callsign` | digital voice |
+| `dmr` | `--src-id` (required), `--dst-id` (9), `--private`, `--color-code` (1), `--callsign` | direct mode (simplex) voice, experimental; requires `./install.sh dmr`; RF devices only; the callsign is sent as talker alias; after unkey the superframe and the terminator are still sent |
 | `rade` | `--eoo` | requires `./install.sh rade`; `--eoo` sends an End-Of-Over marker after unkey and waits for it to finish |
 | `digitext` | `--text` (required), `--layout {horizontal,vertical}`, `--zoom`, `--min-freq-hz` | waterfall-drawn text; `--duration` is ignored -- the transmission runs exactly once for however long the rendered text takes |
 | `psk31` | `--text` (required), `--tone-hz` | BPSK31 chat; `--duration` ignored, same reason as digitext |

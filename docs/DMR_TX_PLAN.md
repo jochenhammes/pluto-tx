@@ -1,96 +1,85 @@
-# DMR senden mit Software-Encoder: Machbarkeit und Plan
+# DMR senden (Direktmodus): Stand, Test und Plan
 
-Stand 2027-01-01. Noch nichts davon ist gebaut oder gesendet; nur die Kette in Software ist geprüft.
+Stand 2027-01-01. Der Sender ist gebaut und in Software geprüft. **Über Funk wurde noch nichts gesendet, und kein
+DMR-Funkgerät hat ihn bisher gehört.**
 
-## Ergebnis
+## Was es gibt
 
-- **Direktmodus (Simplex): machbar, mit wenig neuem Code.** Alle Bausteine gibt es schon.
-- **Über ein Relais: deutlich schwerer.** Der Sender muss sich auf das Zeitraster des Relais synchronisieren. Das ist
-  mit den vorhandenen Mitteln unerprobt.
+- GUI `pluto-tx`: Modus **DMR (Direct Mode)** mit eigener DMR-ID, Rufzeichen, Ziel (Talkgroup oder Einzelruf) und
+  Color Code. ID und Rufzeichen werden gespeichert.
+- CLI: `pluto-cli tx dmr --freq 433450000 --src-id <ID> --callsign <Rufzeichen>`
+  (Talkgroup 9, Color Code 1; `--dst-id`, `--private`, `--color-code`).
+- Aufbau eines Durchgangs: 2 × Voice LC Header, Superframes (360 ms), 1 × Terminator. Im Embedded LC wechseln sich
+  Ruf-LC und Talker Alias ab. Die Sprache kommt 120 ms verzögert (die Header).
+- Wie bei M17 geht das Mikrofon an Noise Gate und Kompressor vorbei; „Audio Gain“ wirkt.
+- Code: `scripts/install/dmr_tx.c` (Bits, AMBE+2, Modulation), `pluto_tx/dmr_codec.py` (Ablauf),
+  `pluto_tx/dmr.py` (GNU-Radio-Block). Tests: `tests/test_dmr_tx.py`.
 
 ## Was geprüft ist
 
-Reine Software, kein Funk: 9,6 s synthetische Sprache → AMBE+2-Encoder (`mbelib-neo` v2.6.16) → Direktmodus-Bursts →
-4FSK als I/Q bei 100 kS/s → der DMR-Empfänger dieses Branches. Ergebnis: Rufbeginn und -ende mit IDs und Color Code
-dekodiert, Audio mit 0,95 Hüllkurven-Korrelation zum Original. Das Testprogramm liegt nicht im Repo.
+**Empfang über Funk** (2027-01-01): Aufzeichnung einer Aussendung eines OpenGD77, Simplex 433,450 MHz, HackRF.
+Ruf, ID, Color Code und 20 s Sprache dekodiert, gut verständlich. Gemessene Ablage −108 Hz, also rund 0,25 ppm:
+Dieser HackRF braucht zum Senden keine Korrektur.
 
-Nicht geprüft: ob ein echtes DMR-Funkgerät das Signal und die Sprache annimmt. Encoder und Decoder stammen aus
-derselben Bibliothek, ein gemeinsamer Fehler fiele so nicht auf.
+**Senden nur in Software:** Flowgraph mit Ersatzgerät → eigener DMR-Empfänger. ID, Talkgroup, Einzelruf, Color Code, Talker Alias
+und Terminator kommen an, die Sprachhüllkurve passt zum Original. 99-%-Bandbreite 7,6 kHz (DMR: 7K60),
+Nachbarkanal rund −62 dB, zwischen den Bursts ist das Basisband null.
 
-## Bausteine
+Nicht geprüft: ob ein Funkgerät Signal und Sprache annimmt. Encoder und Decoder stammen aus derselben Bibliothek,
+ein gemeinsamer Fehler fiele so nicht auf. Auch nicht geprüft: das HF-Signal selbst (LO-Rest in den Pausen,
+Flanken, Frequenz).
 
-| Baustein | Quelle | Stand |
-|---|---|---|
-| Sprachencoder AMBE+2 | `mbelib-neo`, `mbe_encodeAmbe2450Parms*`, `mbe_encodeAmbe3600x2450Frame` | wird von `./install.sh dmr` schon mitgebaut |
-| FEC, Slot Type, EMB, Embedded LC, BPTC | `dmr_fec.c` von kbeckmann | Encoder vorhanden |
-| Burst-Aufbau, Sync-Wörter, RRC-Puls, Hub | `dmr_test.c` von kbeckmann | Vorlage; dort mit Zufalls-Sprachbits |
-| Verschachtelung der Sprachframes | Umkehrung von `unpack_frame()` in `voice.c` | im Test nachgebaut |
-| 4FSK-Modulator im Flowgraph | wie der M17-Zweig in `pluto_tx/flowgraph.py` | anzupassen |
-| PTT, Nachlauf, Leistungsgrenze, E-STOP | `pluto-tx` (M17 hat denselben Nachlauf) | vorhanden |
+## Test mit einem Funkgerät (OpenGD77)
 
-Andere Encoder ([dmr-vocoder](https://github.com/va3bpf/dmr-vocoder), der in [OP25](https://github.com/boatbod/op25))
-werden damit nicht gebraucht. [MMDVMHost](https://github.com/g4klx/MMDVMHost) ist eine gute Referenz für den
-Protokollablauf, steht aber unter GPL-2.0 (ohne „or later“) und darf nicht mit dem GPL-3.0-only-Decoder vermischt
-werden.
+1. `git pull`, dann `./install.sh dmr` (baut die Bibliothek mit der Sendeseite neu).
+2. Funkgerät: DMR-Simplexkanal, z. B. 433,450 MHz, Color Code 1. Talkgroup-Filter aus oder TG 9.
+3. **Erst das Gerät kalibrieren** (beim oben gemessenen HackRF nicht nötig, beim Pluto noch nicht gemessen). DMR erlaubt nur wenige ppm Ablage, ein unkorrigiertes SDR kann weit darüber
+   liegen. Am Funkgerät kurz senden (kleine Leistung), mit demselben SDR empfangen:
+   `pluto-cli rx dmr --device pluto --freq 433450000 --json`. Das Feld `khz` einer Meldung ist die gemessene
+   Frequenz. Korrektur in ppm = −(gemessen − 433450 kHz) × 1000 / 433,45.
+   **Gegenprobe:** Mit `--freq-correction-ppm <Wert>` erneut empfangen, die Ablage muss fast 0 sein. Hat sie sich
+   verdoppelt, das Vorzeichen drehen. Liegt die Ablage anfangs über etwa 3 kHz, wird nichts dekodiert: dann mit
+   dem Wasserfall von `pluto-advanced-rx` grob abstimmen.
+4. Senden, Funkgerät in einigen Metern Abstand:
+   `pluto-cli tx dmr --freq 433450000 --src-id <ID> --callsign <Rufzeichen> --freq-correction-ppm <Wert> --duration 10`
+5. Worauf es ankommt: Öffnet das Funkgerät? Zeigt es ID und Rufzeichen? Ist die Sprache verständlich, ohne
+   Aussetzer? Endet der Empfang sauber nach dem Loslassen?
 
-## Eckwerte der Funkschnittstelle
+Wenn das Funkgerät stumm bleibt: Frequenzablage prüfen, dann Color Code und Filter, dann mit dem HackRF oder einem
+zweiten SDR mitschneiden (`rx dmr` und Wasserfall).
 
-- 4800 Symbole/s, 4FSK, Hub ±648 Hz und ±1944 Hz, Wurzel-Kosinus-Filter α = 0,2, Kanal 12,5 kHz.
-- Direktmodus: ein Burst von 27,5 ms alle 60 ms, dazwischen Pause. 3 AMBE-Frames (60 ms Sprache) je Burst,
-  Superframe aus 6 Bursts (360 ms).
-- Sync der Mobilstation: Daten `D5D7F77FD757`, Sprache das Inverse.
-- Frequenzfehler laut [ETSI TS 102 361-1](https://www.etsi.org/deliver/etsi_ts/102300_102399/10236101/02.05.01_60/ts_10236101v020501p.pdf):
-  Mobilgerät höchstens ±2 ppm, bei 433 MHz also rund ±870 Hz. **HackRF und Pluto müssen dafür kalibriert sein.**
-  Dafür eignet sich die Ablage, die der Empfänger beim Relais auf 439,5625 MHz anzeigt; sie gilt für das Gerät, mit
-  dem gemessen wurde.
+## Offen
 
-## Plan
+- LO-Rest in den Sendepausen messen, ggf. mit LO-Ablage aus dem Kanal schieben.
+- Aussetzer unter Last, vor allem Pluto über Netzwerk: Ein verspäteter Burst stört den Takt des Empfängers.
+- Web-TRX kennt DMR noch nicht.
 
-### Phase 1: Encoder ohne Funk
+## Relais (Forschung, nicht gebaut)
 
-- `scripts/install/dmr_wrap.c` bekommt die Sendeseite: Ruf beginnen (LC-Header), je 960 Samples Sprache (8 kHz) einen
-  Burst als Symbole liefern, Ruf beenden (Terminator).
-- Embedded LC abwechselnd mit Ruf-LC und **Talker Alias = Rufzeichen**.
-- Tests: Schleife in den eigenen Empfänger, auch mit Rauschen und Frequenzablage.
-
-### Phase 2: Direktmodus über Funk
-
-- `MODE_DMR` in `pluto_tx/flowgraph.py`: Mikrofon oder Datei → 8 kHz → Encoder-Block → RRC → FM-Modulator. Pausen
-  sind Nullen, Rampen an den Burst-Kanten.
-- PTT: Header beim Tasten, Terminator nach dem Loslassen (Nachlauf wie bei M17).
-- CLI `pluto-cli tx dmr --src-id --dst-id --color-code --callsign`, dann die GUI.
-- Offen: Der LO strahlt in den Pausen weiter. Messen, ggf. mit LO-Ablage aus dem Kanal schieben.
-- Testreihenfolge:
-  1. I/Q in eine Datei, eigener Empfänger.
-  2. Per Kabel mit Dämpfungsglied (mindestens 40 dB): Pluto sendet, HackRF empfängt.
-  3. **Ein echtes DMR-Funkgerät** muss es hören. Ohne das bleibt die Kompatibilität offen. Derzeit ist keines da.
-  4. Erst dann auf Sendung, kleine Leistung, z. B. DMR-Simplex-Anruffrequenz 433,450 MHz.
-
-### Phase 3: Relais (Forschung)
-
-Nötig sind: Relais aufwecken (CSBK `BS_Dwn_Act`), Downlink empfangen, Zeitschlitz und Takt daraus ableiten (CACH/TACT),
-auf der Eingabefrequenz im richtigen Schlitz senden, auf deutlich unter 1 ms genau.
+Nötig sind: Relais aufwecken (CSBK `BS_Dwn_Act`), Downlink empfangen, Zeitschlitz und Takt daraus ableiten
+(CACH/TACT), auf der Eingabefrequenz im richtigen Schlitz senden, auf deutlich unter 1 ms genau.
 
 - Dafür braucht es gleichzeitiges Senden und Empfangen mit fester Zeitbeziehung. Der HackRF (halbduplex) reicht allein
   nicht.
 - Pluto: Die Serienfirmware kennt keine Zeitstempel. Wege: Firmware mit Zeitstempeln
   ([pgreenland/plutosdr-fw](https://github.com/pgreenland/plutosdr-fw)) oder den konstanten Versatz zwischen Sende- und
   Empfangsstrom am eigenen Signal messen. Über Netzwerk (Pluto+) ist mit Aussetzern zu rechnen.
-- Eingabefrequenz zu 439,5625 MHz vor dem ersten Versuch beim Relaisbetreiber bzw. auf repeatermap prüfen.
+- Eingabefrequenz zu 439,5625 MHz vor dem ersten Versuch auf repeatermap oder beim Betreiber prüfen.
 
-Vorschlag: Phase 3 erst angehen, wenn Phase 2 mit einem echten Funkgerät funktioniert.
+## Eckwerte und Quellen
+
+- 4800 Symbole/s, 4FSK, Hub ±648 Hz und ±1944 Hz, Wurzel-Kosinus-Filter α = 0,2, Kanal 12,5 kHz. Direktmodus: ein
+  Burst von 27,5 ms alle 60 ms, Sync der Mobilstation.
+- Frequenzfehler laut [ETSI TS 102 361-1](https://www.etsi.org/deliver/etsi_ts/102300_102399/10236101/02.05.01_60/ts_10236101v020501p.pdf):
+  Mobilgerät höchstens ±2 ppm.
+- Kanalcodierung und Symbolfilter: [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr), Sprache:
+  [mbelib-neo](https://github.com/arancormonk/mbelib-neo).
 
 ## Rechtliches
 
-- Amateurfunk: eigene DMR-ID ([radioid.net](https://radioid.net)) als Absender, keine Test-ID aus den
-  Beispielen; unverschlüsselt; Rufzeichen mitsenden.
+- Amateurfunk: eigene DMR-ID ([radioid.net](https://radioid.net)) als Absender, unverschlüsselt, Rufzeichen
+  mitsenden.
 - AMBE+2: Patente von DVSI. `mbelib-neo` führt in
   [`legal/patents.md`](https://github.com/arancormonk/mbelib-neo/blob/main/legal/patents.md) US 8,359,197 als „Active“
-  mit voraussichtlichem Ablauf 2028-05-20; keine Rechtsberatung, andere Länder nicht geprüft. Wie beim Empfang: nicht
-  ins `.deb`.
-- Lizenz: Mit kbeckmanns Code ist die Kombination GPL-3.0-only.
-
-## Vor dem Start zu klären
-
-1. Gibt es eine DMR-ID?
-2. Kann ein DMR-Funkgerät zum Gegentest beschafft oder geliehen werden?
+  mit voraussichtlichem Ablauf 2028-05-20; keine Rechtsberatung, andere Länder nicht geprüft. Nicht im `.deb`.
+- Lizenz: Mit dem Code von kbeckmann ist die Kombination GPL-3.0-only.
