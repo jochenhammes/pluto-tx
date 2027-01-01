@@ -11,6 +11,29 @@
   function outside(e: PointerEvent): void {
     if (open && root && !root.contains(e.target as Node)) open = false;
   }
+
+  const MARGIN = 8;
+
+  // The toolbar's buttons wrap with the window, so neither side a panel is aligned to is safe: move it back inside.
+  function inWindow(panel: HTMLElement) {
+    const place = () => {
+      panel.style.translate = "";
+      const { left, right } = panel.getBoundingClientRect();
+      const width = document.documentElement.clientWidth;
+      const shift = left < MARGIN ? MARGIN - left : Math.min(0, width - MARGIN - right);
+      if (shift) panel.style.translate = `${shift}px`;
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(panel);
+    window.addEventListener("resize", place);
+    return {
+      destroy() {
+        resized.disconnect();
+        window.removeEventListener("resize", place);
+      },
+    };
+  }
 </script>
 
 <svelte:window onpointerdown={outside} />
@@ -20,7 +43,7 @@
     {@render label()}
   </button>
   {#if open}
-    <div class="body {align}" class:up role="dialog" aria-label={title}>{@render children()}</div>
+    <div class="body {align}" class:up role="dialog" aria-label={title} use:inWindow>{@render children()}</div>
   {/if}
 </div>
 
