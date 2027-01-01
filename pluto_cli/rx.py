@@ -376,6 +376,9 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
     def on_c4fm_event(entry):
         emitter.emit("c4fm_message", **entry)
 
+    def on_dv_detected(mode):
+        emitter.emit("dv_detected", mode=mode)
+
     direct_sampling = {"off": 0, "i": 1, "q": 2}[args.direct_sampling]
     if direct_sampling and not rx_devices.DEVICE_REGISTRY[args.device].supports_direct_sampling:
         emitter.error(f"--direct-sampling is only available for --device rtlsdr, not {args.device}")
@@ -480,7 +483,7 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
             active_digimode=args.digimode,
             psk31_tone_hz=args.psk31_tone_hz,
             on_psk31_char=on_psk31_char, on_filebroadcast_frame=on_filebroadcast_frame,
-            on_m17_fields=on_m17_fields, on_dmr_event=on_dmr_event, on_dstar_event=on_dstar_event, on_c4fm_event=on_c4fm_event,
+            on_m17_fields=on_m17_fields, on_dmr_event=on_dmr_event, on_dstar_event=on_dstar_event, on_c4fm_event=on_c4fm_event, on_dv_detected=on_dv_detected,
             rtty_mark_hz=args.rtty_mark_hz, rtty_shift_hz=args.rtty_shift_hz,
             rtty_baud_rate=args.rtty_baud_rate, rtty_reverse=args.rtty_reverse,
             on_rtty_char=on_rtty_char,

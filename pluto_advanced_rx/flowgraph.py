@@ -50,7 +50,7 @@ from .aprs_deframer import AprsDeframer
 from . import dmr_ctypes
 from .dmr_decoder import DmrDecoder
 from .dstar_rx import DstarReceiver
-from .dv_decoder import DvDecoder
+from .dv_decoder import DvDecoder, DvDetect
 from .ysf_rx import YsfReceiver
 from . import dv_rx
 from pluto_tx import dv_voice
@@ -131,6 +131,7 @@ class AdvancedRxFlowgraph(gr.top_block):
     MODE_DSTAR = 8  # digital voice (dv_decoder.py around dstar_rx.py), likewise
     MODE_C4FM = 9  # digital voice (dv_decoder.py around ysf_rx.py), likewise
     DV_MODES = (MODE_DMR, MODE_DSTAR, MODE_C4FM)
+    DV_DETECT_MODES = (MODE_FM, MODE_M17) + DV_MODES
 
     def __init__(self, uri=None, frequency=config.DEFAULT_FREQUENCY,
                  sample_rate=None, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -141,7 +142,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  ssb_demod_width_hz=config.SSB_DEMOD_WIDTH_DEFAULT_HZ, device_type="pluto",
                  gain_values=None, on_filebroadcast_frame=None, on_psk31_char=None,
                  psk31_tone_hz=config.PSK31_DEFAULT_TONE_HZ, audio_device="",
-                 on_m17_fields=None, on_dmr_event=None, on_dstar_event=None, on_c4fm_event=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
+                 on_m17_fields=None, on_dmr_event=None, on_dstar_event=None, on_c4fm_event=None, on_dv_detected=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
                  on_rtty_char=None, rtty_mark_hz=config.RTTY_MARK_HZ_DEFAULT,
                  rtty_shift_hz=config.RTTY_SHIFT_HZ_DEFAULT, rtty_baud_rate=config.RTTY_BAUD_RATE_DEFAULT,
                  rtty_reverse=False, active_digimode=None, buffer_size=None,
@@ -630,6 +631,14 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.c4fm_decoder = DvDecoder(YsfReceiver(), on_c4fm_event, khz=khz, active=demod_mode == self.MODE_C4FM)
             self.connect(self.if_filter, self.c4fm_rx_resampler, self.c4fm_decoder)
             self.dv_decoders[self.MODE_C4FM] = self.c4fm_decoder
+
+        # Which digital voice mode is on the channel (dv_detect.py), if somebody wants to know: in plain FM and the
+        # digital voice modes (DV_DETECT_MODES), whether or not the decoders could be built.
+        self.dv_detect = None
+        if on_dv_detected is not None and not self.device.is_audio_only() and active_digimode is None and self.wfm is None:
+            self.dv_detect_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
+            self.dv_detect = DvDetect(on_dv_detected, khz=khz, active=demod_mode in self.DV_DETECT_MODES)
+            self.connect(self.if_filter, self.dv_detect_resampler, self.dv_detect)
 
         # --- Digimodes (PSK31, RTTY -- more may be added later). `self.
         # active_digimode` (None/"psk31"/"rtty") selects which ONE
@@ -1123,6 +1132,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.device.set_frequency(actual - self.lo_offset_hz)
         for decoder in self.dv_decoders.values():
             decoder.set_frequency_khz(actual / 1e3)
+        if getattr(self, "dv_detect", None) is not None:
+            self.dv_detect.set_frequency_khz(actual / 1e3)
         for channel_hz, xlate, _demod, _deframer in self.adsl_channels:
             xlate.set_center_freq(channel_hz - actual)
         if self.adsl_channels:
@@ -1272,6 +1283,8 @@ class AdvancedRxFlowgraph(gr.top_block):
 
         for decoder_mode, decoder in self.dv_decoders.items():
             decoder.set_active(mode == decoder_mode)
+        if self.dv_detect is not None:
+            self.dv_detect.set_active(mode in self.DV_DETECT_MODES)
         if self.lo_rotator is not None:
             offset = self._lo_offset_for(type(self.device), self.sample_rate, mode, self.active_digimode)
             if offset != self.lo_offset_hz:

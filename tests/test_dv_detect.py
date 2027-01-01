@@ -1,14 +1,19 @@
 """Which digital voice mode is on the channel (pluto_advanced_rx/dv_detect.py), with synthetic signals of the four
 modes, noise and analog FM. No radio."""
+import contextlib
+import io
+import json
 import math
+import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
 from pluto_advanced_rx import dv_detect
 from pluto_tx import dstar_codec, dv_tx, dv_voice
 from pluto_tx import ysf_codec as ysf
-from tests.test_dstar import NOT_BUILT, RATE, channel, transmit
+from tests.test_dstar import NOT_BUILT, RATE, channel, resample, transmit
 
 
 def m17_signal(seconds: float) -> np.ndarray:
@@ -22,7 +27,6 @@ def m17_signal(seconds: float) -> np.ndarray:
 
 def dmr_signal(repeater: bool) -> np.ndarray:
     from pluto_advanced_rx import dmr_ctypes
-    from tests.test_dstar import resample
     return resample(dmr_ctypes.testsignal(repeater), 12, 25)
 
 
@@ -96,6 +100,27 @@ class NothingTests(unittest.TestCase):
             with self.subTest(name):
                 iq = np.exp(2j * math.pi * np.cumsum(audio * deviation) / RATE).astype(np.complex64)
                 self.assertEqual(heard(channel(iq, snr_db=25, lead=0.0))[0], set())
+
+
+@unittest.skipUnless(dv_voice.VOICE_AVAILABLE, NOT_BUILT)
+class FlowgraphTests(unittest.TestCase):
+    def test_pluto_cli_says_which_mode_is_on_the_channel(self):
+        from pluto_advanced_rx import config as rx_config
+        from pluto_cli import app
+        from tests import fakes
+        iq = resample(channel(transmit(dstar_codec.DstarTransmitter(my="N0CALL"), 2.5), snr_db=25, tail=1.0), 125, 6)
+        t = np.arange(len(iq)) / 1_000_000
+        # in FM the receiver is tuned to the frequency itself, in the digital modes below it by the LO offset
+        for mode, offset in (("fm", 0.0), ("c4fm", rx_config.DMR_LO_OFFSET_HZ)):
+            with self.subTest(mode):
+                fakes.make_fake_rx((iq * np.exp(2j * math.pi * offset * t)).astype(np.complex64), 1_000_000)
+                out = io.StringIO()
+                with mock.patch.object(sys, "argv", ["pluto-cli", "rx", mode, "--json", "--device", "fake", "--freq",
+                                                     "433450000", "--bandwidth", "1000000", "--duration", "5"]), \
+                        contextlib.redirect_stdout(out):
+                    self.assertFalse(app.main())
+                events = [json.loads(line) for line in out.getvalue().splitlines() if line.startswith("{")]
+                self.assertIn("dstar", [e.get("mode") for e in events if e["event"] == "dv_detected"], out.getvalue())
 
 
 if __name__ == "__main__":
