@@ -1,5 +1,5 @@
 """What D-STAR's and C4FM's transmitters share, without GNU Radio: the FM modulator with its symbol filters and the
-sequence of a transmission. The block for the flowgraph is pluto_tx/dmr.py (DvEncoder).
+sequence of a transmission. The block for the flowgraph is pluto_tx/dv_block.py.
 
 Like DmrTransmitter (dmr_codec.py): start() and end() may come from another thread, period() is called for every piece
 of speech and returns as much time of baseband, silence (all zero, no carrier) unless a call is running.
@@ -95,21 +95,21 @@ class VoiceTransmitter:
     def _finish(self):
         raise NotImplementedError
 
-    def _check_ready(self):
+    def check_ready(self):
         """Raise ValueError with the reason if a call cannot be started."""
 
     # --- the sequence ----------------------------------------------------------------------------------------
     @property
     def ready(self) -> bool:
         try:
-            self._check_ready()
+            self.check_ready()
         except ValueError:
             return False
         return True
 
     def start(self):
         with self._lock:
-            self._check_ready()
+            self.check_ready()
             self._encoder.reset()
             self._modulator.reset()
             self._queue = np.zeros(0)
@@ -155,12 +155,12 @@ class VoiceTransmitter:
             symbols, self._queue = self._queue[:self.period_symbols], self._queue[self.period_symbols:]
             n = len(symbols) * SPS
             out[:n] = self._modulator.modulate(symbols)
-            ramp = np.sin(np.pi / 2 * (np.arange(RAMP) + 0.5) / RAMP) ** 2
-            if self._ramp_up and n >= RAMP:
-                out[:RAMP] *= ramp
+            r = min(RAMP, n)
+            ramp = np.sin(np.pi / 2 * (np.arange(r) + 0.5) / max(r, 1)) ** 2
+            if self._ramp_up and n:
+                out[:r] *= ramp
                 self._ramp_up = False
             if self._state == "ending" and not self._take and not len(self._queue):
-                if n >= RAMP:
-                    out[n - RAMP:n] *= ramp[::-1]
+                out[n - r:n] *= ramp[::-1]
                 self._state = "idle"
         return out

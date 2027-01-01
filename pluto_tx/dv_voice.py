@@ -56,7 +56,7 @@ class _Vocoder:
         _lib.pluto_dv_reset(self._state)
 
     def __del__(self):
-        if getattr(self, "_state", None):
+        if getattr(self, "_state", None) and _lib is not None:  # None: the interpreter is shutting down
             _lib.pluto_dv_free(self._state)
             self._state = None
 

@@ -9,7 +9,7 @@ import argparse
 import sys
 
 from pluto_tx.flowgraph import (
-    PlutoTxFlowgraph, DMR_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
+    PlutoTxFlowgraph, DMR_AVAILABLE, DSTAR_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
     FT8_AVAILABLE,
 )
 from pluto_tx import ft8 as tx_ft8
@@ -18,13 +18,14 @@ from pluto_tx import js8_message as tx_js8_message
 from pluto_tx import config as tx_config
 from pluto_tx import dcs as tx_dcs
 from pluto_tx import dmr_codec
+from pluto_tx import dstar_codec
 from pluto_tx import aprs_codec as tx_aprs_codec
 from pluto_tx import pocsag_codec as tx_pocsag
 from pluto_tx import devices as tx_devices
 
 from . import runtime, wfm
 
-MODES = ("fm", "ssb", "lsb", "m17", "dmr", "freedv", "rade", "digitext", "psk31", "rtty", "pocsag", "aprs", "jtty", "ft8", "js8", "meshtastic", "meshcore", "filebroadcast", "baseband")
+MODES = ("fm", "ssb", "lsb", "m17", "dmr", "dstar", "freedv", "rade", "digitext", "psk31", "rtty", "pocsag", "aprs", "jtty", "ft8", "js8", "meshtastic", "meshcore", "filebroadcast", "baseband")
 
 
 def add_common_args(parser):
@@ -294,6 +295,43 @@ def run_dmr(args):
         args, PlutoTxFlowgraph.MODE_DMR, emitter,
         dmr_source_id=args.src_id, dmr_destination_id=args.dst_id, dmr_color_code=args.color_code,
         dmr_group=not args.private, dmr_callsign=args.callsign,
+    )
+
+
+def add_dstar_subparser(subparsers):
+    p = subparsers.add_parser(
+        "dstar", help="D-STAR digital voice (see ./install.sh digital)", description=__doc__,
+    )
+    add_common_args(p)
+    p.add_argument("--callsign", required=True, help="Your own callsign (MYCALL, up to 8 characters)")
+    p.add_argument("--suffix", default="", help="MYCALL suffix, up to 4 characters, e.g. the radio or 'PLUT'")
+    p.add_argument("--ur", default=dstar_codec.CQ, help=f"URCALL: whom you call (default: {dstar_codec.CQ})")
+    p.add_argument("--rpt1", default=dstar_codec.DIRECT, help=f"Repeater to use, e.g. 'N0CALL B' (default: {dstar_codec.DIRECT}: simplex)")
+    p.add_argument("--rpt2", default=dstar_codec.DIRECT, help=f"Gateway, e.g. 'N0CALL G' (default: {dstar_codec.DIRECT})")
+    p.add_argument("--text", default="", help=f"Short message shown by the receiving radio (max {dstar_codec.TEXT_LENGTH} characters)")
+    p.set_defaults(func=run_dstar)
+
+
+def run_dstar(args):
+    emitter = runtime.Emitter(args.json)
+    if not DSTAR_AVAILABLE:
+        emitter.error("D-STAR is not available -- see ./install.sh digital")
+        return 1
+    try:
+        dstar_codec.Header(my=args.callsign, ur=args.ur, rpt1=args.rpt1, rpt2=args.rpt2, suffix=args.suffix).pack()
+        dstar_codec.check_text(args.text)
+        if not args.callsign.strip():
+            raise ValueError("--callsign must not be empty")
+    except ValueError as e:
+        emitter.error(str(e))
+        return 1
+    if tx_devices.DEVICE_REGISTRY[args.device].is_audio_only():
+        emitter.error("D-STAR needs an RF device: GMSK cannot go into a radio's microphone input")
+        return 1
+    return _run(
+        args, PlutoTxFlowgraph.MODE_DSTAR, emitter,
+        dstar_callsign=args.callsign, dstar_ur=args.ur, dstar_rpt1=args.rpt1, dstar_rpt2=args.rpt2,
+        dstar_suffix=args.suffix, dstar_text=args.text,
     )
 
 
@@ -840,6 +878,7 @@ def add_subparsers(tx_subparsers):
     add_lsb_subparser(tx_subparsers)
     add_m17_subparser(tx_subparsers)
     add_dmr_subparser(tx_subparsers)
+    add_dstar_subparser(tx_subparsers)
     add_freedv_subparser(tx_subparsers)
     add_rade_subparser(tx_subparsers)
     add_digitext_subparser(tx_subparsers)

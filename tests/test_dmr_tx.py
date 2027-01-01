@@ -233,10 +233,10 @@ class TimingTests(unittest.TestCase):
             hiccup.stall = 0.12
             time.sleep(1.5)
             tb.unkey_ptt()
-            while not tb.dmr_done:
+            while not tb.dv_done:
                 time.sleep(0.02)
-            time.sleep(config.DMR_DRAIN_S)
-            tb.finish_unkey_dmr()
+            time.sleep(config.DV_DRAIN_S)
+            tb.finish_unkey_dv()
             time.sleep(0.5)
             apart = np.diff(tb.device.sink.bursts()[sent:]) * 1000
             self.assertGreater(len(apart), 40)
@@ -265,14 +265,14 @@ class FlowgraphTests(unittest.TestCase):
         tb.key_ptt()
         time.sleep(1.5)
         tb.unkey_ptt()
-        self.assertTrue(tb.dmr_ending and tb.keyed)
-        deadline = time.monotonic() + config.DMR_TAIL_TIMEOUT_S
-        while not tb.dmr_done and time.monotonic() < deadline:
+        self.assertTrue(tb.dv_ending and tb.keyed)
+        deadline = time.monotonic() + config.DV_TAIL_TIMEOUT_S
+        while not tb.dv_done and time.monotonic() < deadline:
             time.sleep(0.02)
-        self.assertTrue(tb.dmr_done)
-        time.sleep(config.DMR_DRAIN_S)
-        tb.finish_unkey_dmr()
-        self.assertFalse(tb.dmr_ending or tb.keyed)
+        self.assertTrue(tb.dv_done)
+        time.sleep(config.DV_DRAIN_S)
+        tb.finish_unkey_dv()
+        self.assertFalse(tb.dv_ending or tb.keyed)
         tb.stop()
         tb.wait()
         iq = self.sent(tb)
@@ -311,13 +311,13 @@ class FlowgraphTests(unittest.TestCase):
         time.sleep(0.3)
         tb.unkey_ptt()
         tb.set_mode(FG.MODE_FM)
-        self.assertFalse(tb.dmr_ending or tb.keyed)
+        self.assertFalse(tb.dv_ending or tb.keyed)
         tb.set_mode(FG.MODE_DMR)
         tb.key_ptt()
         time.sleep(0.3)
         tb.emergency_stop()
-        self.assertFalse(tb.dmr_ending or tb.keyed)
-        self.assertTrue(tb.dmr_done)
+        self.assertFalse(tb.dv_ending or tb.keyed)
+        self.assertTrue(tb.dv_done)
 
 
 class CliTests(unittest.TestCase):

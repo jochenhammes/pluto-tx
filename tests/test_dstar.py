@@ -4,10 +4,16 @@ signals. The vocoder needs libplutodv.so (./install.sh digital). No radio.
 Recordings of real transmissions are not part of this repository. With PLUTO_DV_TESTDATA=<folder>, files there named
 dstar*.s16 or dstar*.dis (FM discriminator audio, 16 bit, mono, 48 kHz) are decoded as well.
 """
+import contextlib
+import io
+import json
 import math
 import os
 import pathlib
+import sys
+import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -201,6 +207,125 @@ class TransmitterTests(unittest.TestCase):
     def test_the_symbol_filters_keep_the_level(self):
         for pulse in (dv_tx.gaussian_pulse(), dv_tx.rrc_pulse()):
             self.assertAlmostEqual(float(pulse.sum()), 10.0)
+
+
+def resample(iq, interpolation, decimation):
+    from gnuradio import blocks, filter, gr
+    tb = gr.top_block()
+    sink = blocks.vector_sink_c()
+    tb.connect(blocks.vector_source_c(np.asarray(iq).tolist(), False),
+               filter.rational_resampler_ccf(interpolation, decimation, [], 0.4), sink)
+    tb.run()
+    return np.array(sink.data(), np.complex64)
+
+
+@unittest.skipUnless(dv_voice.VOICE_AVAILABLE, NOT_BUILT)
+class FlowgraphTests(unittest.TestCase):
+    """Through the GNU Radio flowgraphs, with devices that only collect or replay samples."""
+
+    FREQUENCY = 433_450_000.0
+
+    def test_ptt_sends_a_transmission_and_ends_it_cleanly(self):
+        from pluto_tx import config
+        from pluto_tx.flowgraph import PlutoTxFlowgraph as FG
+        from tests import fakes
+        fakes.register_tx()
+        tb = FG(device_type="fake", connection="x", frequency=self.FREQUENCY, mode=FG.MODE_DSTAR, source=FG.SRC_FILE,
+                dstar_callsign="N0CALL", dstar_text="Flowgraph")
+        self.addCleanup(tb.shutdown_safe)
+        self.assertEqual(tb.mode, FG.MODE_DSTAR)
+        tb.start()
+        time.sleep(0.5)
+        tb.key_ptt()
+        time.sleep(1.5)
+        tb.unkey_ptt()
+        self.assertTrue(tb.dv_ending and tb.keyed)
+        deadline = time.monotonic() + config.DV_TAIL_TIMEOUT_S
+        while not tb.dv_done and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(tb.dv_done)
+        time.sleep(config.DV_DRAIN_S)
+        tb.finish_unkey_dv()
+        self.assertFalse(tb.dv_ending or tb.keyed)
+        tb.stop()
+        tb.wait()
+        iq = np.array(tb.device.sink.data(), np.complex64)
+        on = np.flatnonzero(np.abs(iq) > 0.5)
+        iq = resample(iq[max(on[0] - 25_000, 0):on[-1] + 25_000], 12, 625)  # 2.5 MS/s of the fake device to 48 kS/s
+        end = int(np.flatnonzero(np.abs(iq) > 0.5)[-1])
+        tail = np.angle(iq[end - 460:end - 60] * np.conj(iq[end - 461:end - 61])) * RATE / (2 * math.pi)
+        self.assertGreater(np.abs(tail).max(), 600)  # the end pattern was still on the air
+        _, events, states = receive(DstarReceiver(), channel(iq, lead=0.0))
+        self.assertEqual([(e["info"], e["text"]) for e in events],
+                         [("D-STAR N0CALL → CQCQCQ", ""), ("D-STAR N0CALL", "Flowgraph")])
+        self.assertEqual(states[-1]["to"], "CQCQCQ")
+
+    def test_without_a_callsign_ptt_is_refused(self):
+        from pluto_tx.flowgraph import PlutoTxFlowgraph as FG
+        from tests import fakes
+        fakes.register_tx()
+        tb = FG(device_type="fake", connection="x", frequency=self.FREQUENCY, mode=FG.MODE_DSTAR, source=FG.SRC_FILE)
+        self.addCleanup(tb.shutdown_safe)
+        tb.start()
+        with self.assertRaises(ValueError):
+            tb.key_ptt()
+        self.assertFalse(tb.keyed)
+
+    def device_signal(self, rate):
+        """A transmission as a receiving device delivers it: above zero by the LO offset of the digital voice modes."""
+        from pluto_advanced_rx import config as rx_config
+        iq = channel(transmit(dstar.DstarTransmitter(my="N0CALL", text="Empfang"), 2.0), snr_db=25, offset_hz=400,
+                     tail=1.0)
+        iq = resample(iq, 125, 6)  # 48 kS/s to 1 MS/s
+        t = np.arange(len(iq)) / rate
+        return (iq * np.exp(2j * math.pi * rx_config.DMR_LO_OFFSET_HZ * t)).astype(np.complex64)
+
+    def test_the_receive_flowgraph_reads_the_call(self):
+        from gnuradio import blocks
+        from pluto_advanced_rx import flowgraph as rxf
+        from tests import fakes
+        fakes.make_fake_rx(self.device_signal(1_000_000), 1_000_000)
+        events = []
+        rx = rxf.AdvancedRxFlowgraph(uri="x", frequency=self.FREQUENCY, sample_rate=1_000_000, device_type="fake",
+                                     demod_mode=rxf.AdvancedRxFlowgraph.MODE_DSTAR, on_dstar_event=events.append)
+        audio = blocks.vector_sink_f()
+        rx.connect(rx.dstar_decoder, audio)
+        rx.start()
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and len(events) < 2:
+                time.sleep(0.01)
+            time.sleep(0.5)
+        finally:
+            rx.stop()
+            rx.wait()
+        self.assertEqual([e["text"] for e in events], ["", "Empfang"])
+        self.assertAlmostEqual(events[0]["khz"], 433_450.0, delta=0.1)
+        self.assertGreater(np.count_nonzero(np.abs(np.array(audio.data())) > 0.01), 48_000)
+
+    def test_the_command_line(self):
+        from pluto_cli import app
+        from tests import fakes
+        fakes.register_tx()
+
+        def run(*args):
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["pluto-cli", *args]), contextlib.redirect_stdout(out):
+                try:
+                    return app.main() or 0, out.getvalue()
+                except SystemExit as e:
+                    return e.code, out.getvalue()
+
+        self.assertEqual(run("tx", "dstar", "--device", "fake", "--freq", "433450000")[0], 2)  # no callsign
+        self.assertNotEqual(run("tx", "dstar", "--device", "fake", "--freq", "433450000", "--callsign", "TOOLONGCALL")[0], 0)
+        code, out = run("tx", "dstar", "--device", "fake", "--freq", "433450000", "--callsign", "N0CALL", "--yes",
+                        "--duration", "0.5", "--source", "file", "--json")
+        self.assertEqual(code, 0, out)
+        fakes.make_fake_rx(self.device_signal(1_000_000), 1_000_000)
+        code, out = run("rx", "dstar", "--json", "--device", "fake", "--freq", "433450000", "--bandwidth", "1000000",
+                        "--duration", "5")
+        events = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+        self.assertIn("Empfang", [e.get("text") for e in events if e["event"] == "dstar_message"], out)
 
 
 @unittest.skipUnless(os.environ.get("PLUTO_DV_TESTDATA"), "PLUTO_DV_TESTDATA not set (recordings)")

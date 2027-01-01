@@ -2077,13 +2077,13 @@ class GnuRadioBackend(SessionBackend):
             tb = self.tx.tb
             if tb is not None:
                 await asyncio.to_thread(tb.unkey_ptt)
-                if self.tx.mode == "dmr":
+                if self.tx.mode in ("dmr", "dstar"):
                     # The end of the superframe and the terminator, then RF down -- pluto_cli.runtime._tail_wait_tx().
-                    deadline = time.monotonic() + tx_config.DMR_TAIL_TIMEOUT_S
-                    while not tb.dmr_done and time.monotonic() < deadline:
+                    deadline = time.monotonic() + tx_config.DV_TAIL_TIMEOUT_S
+                    while not tb.dv_done and time.monotonic() < deadline:
                         await asyncio.sleep(0.02)
-                    await asyncio.sleep(tx_config.DMR_DRAIN_S)
-                    await asyncio.to_thread(tb.finish_unkey_dmr)
+                    await asyncio.sleep(tx_config.DV_DRAIN_S)
+                    await asyncio.to_thread(tb.finish_unkey_dv)
                 elif self.tx.mode == "m17":
                     # EOT tail, then RF down -- pluto_cli.runtime._tail_wait_tx().
                     await asyncio.sleep(tx_config.M17_EOT_HOLD_S)

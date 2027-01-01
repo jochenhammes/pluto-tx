@@ -5,7 +5,7 @@ Voice bursts B to E carry the "embedded" link control, which lets a receiver tha
 superframe it is replaced by the talker alias, normally the callsign.
 
 Bits, speech coding (AMBE+2, mbelib-neo) and modulation are in scripts/install/dmr_tx.c, part of libplutodv.so
-(./install.sh digital, GPL-3.0-only). The block for the flowgraph is pluto_tx/dmr.py.
+(./install.sh digital, GPL-3.0-only). The block for the flowgraph is pluto_tx/dv_block.py.
 """
 import ctypes
 import threading
@@ -100,6 +100,8 @@ class DmrTransmitter:
     superframe with silence and then the terminator. `done` is False from start() until that has been returned.
     """
 
+    period_in, period_out, lead_periods = PERIOD_IN, PERIOD_OUT, LEAD_PERIODS
+
     def __init__(self, source_id: int = 0, destination_id: int = DEFAULT_TALKGROUP,
                  color_code: int = DEFAULT_COLOR_CODE, group: bool = True, alias: str = ""):
         if not DMR_TX_AVAILABLE:
@@ -124,6 +126,11 @@ class DmrTransmitter:
     def ready(self) -> bool:
         """An ID is set, start() will not refuse."""
         return self._next_lc is not None
+
+    def check_ready(self):
+        """Raise ValueError with the reason if a call cannot be started."""
+        if self._next_lc is None:
+            raise ValueError(NO_ID)
 
     def start(self):
         with self._lock:

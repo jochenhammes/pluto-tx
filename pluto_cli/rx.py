@@ -16,7 +16,7 @@ pluto_cli/README.md."""
 import threading
 import time
 
-from pluto_advanced_rx.flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, DMR_AVAILABLE, LORA_AVAILABLE
+from pluto_advanced_rx.flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, DMR_AVAILABLE, DSTAR_AVAILABLE, LORA_AVAILABLE
 from pluto_advanced_rx import config as rx_config
 from pluto_advanced_rx import devices as rx_devices
 from pluto_advanced_rx.filebroadcast_state import FileBroadcastState
@@ -31,7 +31,7 @@ from pluto_advanced_rx.rtty_state import RttyChatState
 
 from . import runtime, wfm_rx
 
-MODES = ("fm", "ssb", "lsb", "rade", "m17", "dmr", "baseband")
+MODES = ("fm", "ssb", "lsb", "rade", "m17", "dmr", "dstar", "baseband")
 
 
 def add_common_args(parser):
@@ -370,6 +370,9 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
     def on_dmr_event(entry):
         emitter.emit("dmr_message", **entry)
 
+    def on_dstar_event(entry):
+        emitter.emit("dstar_message", **entry)
+
     direct_sampling = {"off": 0, "i": 1, "q": 2}[args.direct_sampling]
     if direct_sampling and not rx_devices.DEVICE_REGISTRY[args.device].supports_direct_sampling:
         emitter.error(f"--direct-sampling is only available for --device rtlsdr, not {args.device}")
@@ -474,7 +477,7 @@ def _build_and_run(args, mode, emitter, **mode_kwargs):
             active_digimode=args.digimode,
             psk31_tone_hz=args.psk31_tone_hz,
             on_psk31_char=on_psk31_char, on_filebroadcast_frame=on_filebroadcast_frame,
-            on_m17_fields=on_m17_fields, on_dmr_event=on_dmr_event,
+            on_m17_fields=on_m17_fields, on_dmr_event=on_dmr_event, on_dstar_event=on_dstar_event,
             rtty_mark_hz=args.rtty_mark_hz, rtty_shift_hz=args.rtty_shift_hz,
             rtty_baud_rate=args.rtty_baud_rate, rtty_reverse=args.rtty_reverse,
             on_rtty_char=on_rtty_char,
@@ -632,6 +635,22 @@ def run_dmr(args):
     return _build_and_run(args, AdvancedRxFlowgraph.MODE_DMR, emitter)
 
 
+def add_dstar_subparser(subparsers):
+    p = subparsers.add_parser(
+        "dstar", help="D-STAR digital voice, receive (requires ./install.sh digital)", description=__doc__,
+    )
+    add_common_args(p)
+    p.set_defaults(func=run_dstar)
+
+
+def run_dstar(args):
+    emitter = runtime.Emitter(args.json)
+    if not DSTAR_AVAILABLE:
+        emitter.error("D-STAR is not available -- libplutodv.so is not built, see ./install.sh digital")
+        return 1
+    return _build_and_run(args, AdvancedRxFlowgraph.MODE_DSTAR, emitter)
+
+
 def add_baseband_subparser(subparsers):
     p = subparsers.add_parser(
         "baseband", help="Raw, wideband, unprocessed audio passthrough (for digimode software)",
@@ -660,5 +679,6 @@ def add_subparsers(rx_subparsers):
     add_rade_subparser(rx_subparsers)
     add_m17_subparser(rx_subparsers)
     add_dmr_subparser(rx_subparsers)
+    add_dstar_subparser(rx_subparsers)
     add_baseband_subparser(rx_subparsers)
     wfm_rx.add_subparser(rx_subparsers)

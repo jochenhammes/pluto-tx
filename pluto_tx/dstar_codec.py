@@ -165,7 +165,7 @@ class DstarTransmitter(dv_tx.VoiceTransmitter):
             self.my = header.my
             self._next = (packed, text)
 
-    def _check_ready(self):
+    def check_ready(self):
         if not self.my:
             raise ValueError("no callsign set: a D-STAR transmission carries your own callsign")
 

@@ -3755,9 +3755,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_M17:
             self._set_indicator_ending()
             QtCore.QTimer.singleShot(int(config.M17_EOT_HOLD_S * 1000), self._finish_m17_unkey)
-        elif self.tb.dmr_ending:
+        elif self.tb.dv_ending:
             self._set_indicator_ending()
-            self._poll_dmr_tail(self.tb, self.tb.dmr_tail_id, time.monotonic() + config.DMR_TAIL_TIMEOUT_S)
+            self._poll_dv_tail(self.tb, self.tb.dv_tail_id, time.monotonic() + config.DV_TAIL_TIMEOUT_S)
         elif self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_RADE and self.tb.rade_eoo_enabled:
             self._set_indicator_ending()
             QtCore.QTimer.singleShot(int(self.tb.rade_eoo_hold_s * 1000), self._finish_rade_unkey)
@@ -3769,20 +3769,20 @@ class MainWindow(QtWidgets.QMainWindow):
             self.tb.finish_unkey_m17()
         self._set_indicator_idle()
 
-    def _poll_dmr_tail(self, tb, tail, deadline):
+    def _poll_dv_tail(self, tb, tail, deadline):
         """Waits for the terminator, then for the buffers, then turns the transmitter down. A newer press or
         release, or another flowgraph, makes this one void."""
-        if self.tb is not tb or tb.dmr_tail_id != tail:
+        if self.tb is not tb or tb.dv_tail_id != tail:
             return
-        if not tb.dmr_done and time.monotonic() < deadline:
-            QtCore.QTimer.singleShot(20, lambda: self._poll_dmr_tail(tb, tail, deadline))
+        if not tb.dv_done and time.monotonic() < deadline:
+            QtCore.QTimer.singleShot(20, lambda: self._poll_dv_tail(tb, tail, deadline))
         else:
-            QtCore.QTimer.singleShot(int(config.DMR_DRAIN_S * 1000), lambda: self._finish_dmr_unkey(tb, tail))
+            QtCore.QTimer.singleShot(int(config.DV_DRAIN_S * 1000), lambda: self._finish_dv_unkey(tb, tail))
 
-    def _finish_dmr_unkey(self, tb, tail):
-        if self.tb is not tb or tb.dmr_tail_id != tail or tb.keyed and not tb.dmr_ending:
+    def _finish_dv_unkey(self, tb, tail):
+        if self.tb is not tb or tb.dv_tail_id != tail or tb.keyed and not tb.dv_ending:
             return
-        tb.finish_unkey_dmr()
+        tb.finish_unkey_dv()
         self._set_indicator_idle()
 
     def _finish_rade_unkey(self):
