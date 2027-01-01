@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self.install = self.repo / "scripts" / "install"
         self.install.mkdir(parents=True)
         for name in ("lib.sh", "features.sh", "write-launchers.sh", "packages-base.txt",
-                     "dmr_wrap.c", "dmr_testsignal.c"):
+                     "dmr_wrap.c", "dmr_testsignal.c", "dmr_tx.c"):
             shutil.copy(ROOT / "scripts" / "install" / name, self.install)
         self.ran = self.tmp / "ran"
         for feature in FEATURES:

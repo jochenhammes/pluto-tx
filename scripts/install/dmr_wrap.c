@@ -121,7 +121,8 @@ void pluto_dmr_status(char *buf, int size)
 
 	text_add(&out, "[");
 	for (s = slots; s < slots + ARRAY_SIZE(slots); s++) {
-		if (!s->used)
+		/* Speech data can look like a sync word once; that slot never shows a color code or a call. */
+		if (!s->used || (s->color < 0 && !s->call.on))
 			continue;
 		text_add(&out, "%s{\"slot\":%d,\"color_code\":%d,\"offset_hz\":%ld,\"repeater\":%s", count++ ? "," : "",
 			 s->number, s->color, lrintf(s->sync.mid), json_bool(s->sync.sync && s->sync.sync->repeater));

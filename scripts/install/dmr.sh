@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DMR receive, voice included: the decoder of kbeckmann/esp32-multiband-sdr (GPL-3.0-only) and mbelib-neo for AMBE+2,
+# DMR receive and transmit (direct mode), voice included: the decoder of kbeckmann/esp32-multiband-sdr (GPL-3.0-only) and mbelib-neo for AMBE+2,
 # built from source in ./dmr_build. Run through ./install.sh. pluto_advanced_rx/dmr_ctypes.py finds
 # dmr_build/libplutodmr.so by itself.
 set -euo pipefail
@@ -23,7 +23,7 @@ cmake --install "$MBE/build"
 
 SRC="$DECODER/src"
 gcc -O2 -Wall -shared -fPIC -Wl,-z,defs -DHAVE_MBELIB -I "$BUILD/mbelib/include" -I "$SRC" \
-    "$INSTALL_DIR/dmr_wrap.c" "$INSTALL_DIR/dmr_testsignal.c" \
+    "$INSTALL_DIR/dmr_wrap.c" "$INSTALL_DIR/dmr_testsignal.c" "$INSTALL_DIR/dmr_tx.c" \
     "$SRC"/{dmr_data.c,dmr_fec.c,dmr_test.c,channel.c,packets.c,util.c,voice.c} \
     "$BUILD/mbelib/lib/libmbe-neo.a" -lm -o "$BUILD/libplutodmr.so"
 
@@ -36,4 +36,4 @@ if lib.pluto_dmr_selftest() or not lib.pluto_dmr_has_voice():
 print("libplutodmr.so: self-test passed")
 PY
 
-notice "DMR: die Sprache ist AMBE+2, dafuer bestehen ggf. Patente (dmr_build/mbelib-neo/legal/patents.md). Nur Empfang."
+notice "DMR: die Sprache ist AMBE+2, dafuer bestehen ggf. Patente (dmr_build/mbelib-neo/legal/patents.md). Senden nur mit Amateurfunkzulassung und eigener DMR-ID."
