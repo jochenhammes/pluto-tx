@@ -1,7 +1,10 @@
-## DMR im Direktmodus, experimentell (Entwurf für die nächsten Release-Notes)
+## Digitale Sprache: DMR, D-STAR, C4FM, experimentell (Entwurf für die nächsten Release-Notes)
 
-- **Empfangen und senden** mit Sprache in `pluto-advanced-rx`, `pluto-tx` und `pluto-cli` (`rx dmr`, `tx dmr`); geprüft mit einem OpenGD77-Funkgerät an Pluto und HackRF. Kein Relaisbetrieb, noch nicht in Web-TRX.
-- **Installation nur aus dem Checkout** mit `./install.sh dmr`, nicht in `--all` und nicht im `.deb` (GPL-3.0-only, AMBE+2-Patente).
+- **DMR im Direktmodus:** Empfangen und senden mit Sprache, geprüft mit einem OpenGD77-Funkgerät an Pluto und HackRF. Kein Relaisbetrieb.
+- **D-STAR und C4FM (System Fusion, DN):** Empfangen und senden mit Sprache und Rufzeichen. Geprüft ohne Funk (synthetische Signale, Aufnahmen, dsd-neo), **noch nicht über Funk und nicht mit passenden Funkgeräten**.
+- **Erkennung der Betriebsart:** Passt das Signal nicht zur gewählten Art (DMR, D-STAR, C4FM, M17), bieten Web-TRX und `pluto-advanced-rx` das Umschalten an.
+- In `pluto-tx`, `pluto-advanced-rx`, `pluto-cli` und Web-TRX.
+- **Installation nur aus dem Checkout** mit `./install.sh digital` (`dmr` geht weiter), nicht in `--all` und nicht im `.deb` (GPL-3.0-only, AMBE-Patente). Wer `dmr` schon installiert hatte: einmal `./install.sh digital`.
 
 ## ESP32-S3 (13 cm): mehr Betriebsarten (Entwurf für die nächsten Release-Notes)
 

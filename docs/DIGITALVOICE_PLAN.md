@@ -5,6 +5,29 @@ Installer für DMR, D-STAR und C4FM, und eine **Erkennung der Betriebsart** in W
 
 Dieses Dokument ist der Auftrag. Es ist so geschrieben, dass die lokale Session ohne Rückfragen durcharbeiten kann.
 
+## Stand (2027-01-01, Branch `dstar-c4fm`)
+
+Auf Wunsch des Nutzers hat eine Cloud-Session die Phasen 1 bis 4 gebaut; die lokale Session übernimmt die Funktests.
+
+**Fertig und ohne Funk geprüft:** gemeinsamer Installer, D-STAR und C4FM DN (Senden und Empfang), Erkennung der
+Betriebsart, Flowgraphs, `pluto-cli`, beide Qt-Apps, Web-TRX 2.0 (de/en).
+
+Messwerte:
+
+- D-STAR: Rundlauf mit Rauschen (bis 8 dB), invertiert und mit 20 ppm Taktfehler; die drei Aufnahmen dekodieren
+  durchgehend (Rufzeichen, Text, Position). `dsd-neo` dekodiert unsere Aussendung ohne Header- und Sprachfehler.
+- C4FM: alle Rahmen der IQ-Aufnahme dekodieren (FICH und Rufzeichen mit gültiger Prüfsumme), die Sprache ohne
+  Bitfehler und bis auf höchstens 2 Bit gleich wie bei `dsd-neo`.
+- Erkennung: jede der vier Arten aus synthetischen Signalen erkannt, D-STAR und C4FM auch auf den Aufnahmen; nichts
+  in 15 Minuten Rauschen und bei FM.
+
+**Polarität D-STAR:** Eine **1 ist die höhere Frequenz** (in diesem Dokument früher offen bzw. anders angenommen). Belegt
+durch MMDVM (`TXInvert=1`, mit dem auch DMR und C4FM richtig herauskommen) und die Aufnahmen. Was DSD „nicht
+invertiert“ nennt, ist das Gegenteil. Der Empfänger nimmt beide Richtungen.
+
+**Offen:** die [Funktests](#funktests); ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
+
 ## Auftrag und Freigaben
 
 - **Sendefreigabe ist erteilt** (Nutzer, 2027-01-01), für die Tests dieses Plans, im Rahmen von [Senden](#senden).

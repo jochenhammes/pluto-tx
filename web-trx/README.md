@@ -22,14 +22,16 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
   (eine FT8/JS8-Serie oder die Automatik kann von selbst senden), **SENDET**.
 - **Bedienung:** Leertaste = PTT, Esc = NOTAUS, Pfeil links/rechts = einen Schritt tiefer/höher (mit Umschalt zehn).
   Klick oder Antippen im Wasserfall stimmt ab; auf Touch-Geräten verschiebt Wischen zur Seite die Frequenz, und
-  auf dem iPad stehen zwei Tasten (‹ ›) neben der Frequenz. Wer in FM, DMR, M17, APRS, POCSAG oder WFM neben
-  ein Signal tippt, landet auf dessen Mitte (nicht bei SSB und den Arten darauf, und nicht mit der Maus). Schritt: 12,5 kHz bei FM, M17, DMR, APRS, POCSAG;
+  auf dem iPad stehen zwei Tasten (‹ ›) neben der Frequenz. Wer in FM, DMR, D-STAR, C4FM, M17, APRS, POCSAG oder WFM neben
+  ein Signal tippt, landet auf dessen Mitte (nicht bei SSB und den Arten darauf, und nicht mit der Maus). Schritt: 12,5 kHz bei FM, M17, DMR, D-STAR, C4FM, APRS, POCSAG;
   100 Hz bei SSB und den Arten darauf; 500 Hz bei FT8/JS8; 100 kHz bei WFM.
 - **Zwei Empfänger** gleichzeitig (etwa Pluto und RTL-SDR), nacheinander oder untereinander angezeigt.
 - **TX folgt RX:** mit der Ablage aus dem Bandplan für Relais; nie in Betriebsarten, die nur empfangen.
 - **Ein HackRF** für beides geht abwechselnd: der Empfang pausiert, solange gesendet wird. FT8 und JS8 brauchen
   dann einen zweiten Empfänger.
-- **Sprache:** FM (beim Senden mit CTCSS-Ton oder DCS-Code), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
+- **Sprache:** FM (beim Senden mit CTCSS-Ton oder DCS-Code), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), **D-STAR** und **C4FM** (mit Rufliste; Rufzeichen aus den
+  Stationsdaten), RADE; erkennt der Empfang eine andere digitale Sprache als die gewählte, bietet ein Hinweis das
+  Umschalten an. WFM-Rundfunk (Stereo) nur Empfang.
 - **Text und Daten:** FT8, JS8, JTTY, RTTY, PSK31, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
   (nur Empfang). Stationen erscheinen auf der Karte.
 - **Frequenzspeicher** auf dem Server und **Aufnahmen** (von Hand oder je Rauschsperren-Öffnung).
