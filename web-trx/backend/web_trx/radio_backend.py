@@ -211,8 +211,8 @@ DIRECT_SAMPLING_MODES = {"off": 0, "i": 1, "q": 2}
 TX_GAIN_NAMES = ("power", "freq_correction_ppm")  # "power" is stored per device, see _Direction.power_by_device
 # Oscillator error correction (pluto-tx: positive = the device runs too high).
 # Two different devices easily differ by ~0.5 ppm (~70 Hz at 145 MHz) --
-# enough to break RTTY (170 Hz shift), whose AFC deliberately ignores
-# offsets below RTTY_AFC_DEADBAND_HZ.
+# enough to break RTTY (170 Hz shift) where its AFC does not get to correct
+# it (it needs a strong signal).
 PPM_RANGE = (-200.0, 200.0)
 # Waterfall: FftProbe's zoom-FFT (FFT of fft_size*zoom samples, centre bins
 # kept) stays sharp where cropping rows in the browser got pixelated. The
@@ -1659,6 +1659,11 @@ class GnuRadioBackend(SessionBackend):
                 self.keyed = True
                 self._keyed_at = time.monotonic()
                 hold_s = tb.ft8_hold_s
+                late_s = getattr(tb, "ft8_late_s", None)
+            if late_s is not None:
+                await self._emit_event("error", {"message": f"tx: FT8 not sent, the transmitter was only ready "
+                                                            f"{late_s:.1f} s after the start time"})
+                return hold_s  # 0: unkeyed at once
             await self._emit_event("keyed", {"mode": "ft8", "text": text})
             await self._emit_event("tx_text", {"mode": "ft8", "text": text,
                                                "duration_s": round(tb.ft8_duration_s, 2)})

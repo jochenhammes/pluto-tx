@@ -36,7 +36,7 @@ MAX_ATTEN = 0.0
 # Audio front end.
 AUDIO_RATE = 48_000
 
-# Caps how many samples blocks.throttle (file_throttle in flowgraph.py)
+# Caps how many samples the file throttle (file_throttle in flowgraph.py)
 # releases per internal wait cycle. The default (0 = unbounded) lets a
 # large accumulated time surplus drain in one big burst whenever
 # downstream buffer room opens up -- confirmed on real M17 hardware this
@@ -65,6 +65,8 @@ AUDIO_RATE = 48_000
 # (m17_coder itself, 192-symbol frames) is the next thing to re-check for
 # a similar alignment issue -- see M17_CHOPPING_HANDOFF.md.
 FILE_THROTTLE_CHUNK_SAMPLES = 960
+FILE_LEAD_S = 0.3  # reserve queued ahead of the device when the audio comes from a file
+FILE_LEAD_S = 0.3  # reserve queued ahead of the device when the audio comes from a file
 
 DEFAULT_FREQUENCY = 432_150_000  # Hz, matches today's verified carrier test; valid for every device backend
 FINE_TUNE_RANGE_HZ = 2_000  # +/- range of the fine-tune spinbox
@@ -457,6 +459,12 @@ RTTY_PREAMBLE_S = 1.0
 RTTY_TAIL_S = 0.2  # mirrors PSK31_TAIL_S's own real-hardware-motivated rationale
 RTTY_AUTO_UNKEY_WATCHDOG_S = 2.0  # mirrors PSK31_AUTO_UNKEY_WATCHDOG_S
 
+# --- DMR direct mode (pluto_tx/dmr_codec.py, dmr.py) ---------------------------------------------------------
+# After the PTT release the call is completed (up to a superframe of 360 ms and the terminator), then the buffers
+# between the encoder and the antenna have to run empty before the transmitter is turned down.
+DMR_DRAIN_S = 0.9  # the reserve of dmr_codec.LEAD_PERIODS (240 ms) is part of that
+DMR_TAIL_TIMEOUT_S = 3.0  # turned down at the latest then, whatever the encoder says
+
 # --- Repeat series for the one-shot digimodes (GUI and CLI) ---
 REPEAT_COUNT_MAX = 999  # transmissions per PTT press (1 = send once)
 REPEAT_INTERVAL_RANGE_S = (1.0, 86400.0)  # pause between the end of one transmission and the start of the next
@@ -751,6 +759,8 @@ FT8_KEY_EARLY_S = 3.0
 # Buffering between Ft8TimedSource and the antenna: the source switches to the signal this much early.
 # Measured 0.11 s on a Pluto+ (signal onset vs. slot start in time-stamped RTL-SDR captures).
 FT8_TX_LATENCY_S = 0.11
+# If the signal can only start later than this into its slot (DT +2 s; decoders accept about +2.5 s), it is not sent.
+FT8_TX_MAX_LATE_S = 2.5
 # Reference-oscillator drift of the device while it transmits FT8, pre-compensated with an opposite
 # chirp (PlutoTxFlowgraph.ft8_drift_hz_per_s()), in ppb/s of the carrier frequency:
 #   tx + warmup * exp(-t_since_flowgraph_start / warmup_tau) + cooldown * (1 - exp(-pause / cooldown_tau))

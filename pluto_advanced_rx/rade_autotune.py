@@ -85,6 +85,44 @@ def estimate_signal_center(row_db, center_hz, span_hz, freq_hz, radius_hz, thres
     return center_hz + (centroid_bin - fft_size // 2) * bin_hz
 
 
+DC_BLANK_HZ = 100.0  # half width of what is cut out around the device's own frequency, where its DC spike sits
+
+
+def estimate_dial_hz(row_db, center_hz, span_hz, tuned_hz, device_hz, band_center_hz, radius_hz,
+                     exclude_radius_hz=None):
+    """Where to tune so that the signal sits as a RADE signal should: `band_center_hz` ABOVE the tuned frequency
+    (upper sideband), not on it. Searches around tuned_hz + band_center_hz, ignoring the DC spike at `device_hz`,
+    the frequency the device itself is on. None if there is no signal to go by."""
+    bin_hz = span_hz / len(row_db)
+    first_hz = center_hz - (len(row_db) // 2) * bin_hz
+    at_dc = np.abs(first_hz + bin_hz * np.arange(len(row_db)) - device_hz) <= DC_BLANK_HZ
+    if at_dc.any():
+        row_db = np.where(at_dc, np.median(row_db), row_db)
+    est = estimate_signal_center(row_db, center_hz, span_hz, tuned_hz + band_center_hz, radius_hz,
+                                 exclude_radius_hz=exclude_radius_hz)
+    return None if est is None else est - band_center_hz
+
+
+def estimate_tone_pair_offset(row_db, center_hz, span_hz, low_hz, high_hz, range_hz, threshold_db,
+                              max_imbalance_db=15.0):
+    """How far two tones nominally at low_hz and high_hz (FSK) lie from there, within +-range_hz: the one offset at
+    which BOTH stand threshold_db above the noise and are about equally strong. None if there is none -- an idle
+    FSK signal is a single tone, and from that alone one cannot tell which of the two it is."""
+    bin_hz = span_hz / len(row_db)
+    freqs = center_hz + (np.arange(len(row_db)) - len(row_db) // 2) * bin_hz
+    offsets = np.arange(-range_hz, range_hz + bin_hz / 2, bin_hz / 4)
+    low = np.interp(low_hz + offsets, freqs, row_db)
+    high = np.interp(high_hz + offsets, freqs, row_db)
+    lo, hi = _window_slice(row_db, center_hz, span_hz, (low_hz + high_hz) / 2, (high_hz - low_hz) / 2 + range_hz)
+    if hi <= lo:
+        return None
+    floor_db = np.percentile(row_db[lo:hi], 20)
+    ok = (np.minimum(low, high) >= floor_db + threshold_db) & (np.abs(low - high) <= max_imbalance_db)
+    if not ok.any():
+        return None
+    return float(offsets[ok][np.argmax((low + high)[ok])])
+
+
 def measure_peak_db(row_db, center_hz, span_hz, freq_hz, radius_hz):
     """Peak (max) dB value within [freq_hz-radius_hz, freq_hz+radius_hz]."""
     lo, hi = _window_slice(row_db, center_hz, span_hz, freq_hz, radius_hz)

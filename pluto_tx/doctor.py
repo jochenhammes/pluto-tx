@@ -111,6 +111,11 @@ def check_components(r: Report):
         r.ok(f"FT8 (ft8_lib): {lib}")
     else:
         r.warn("FT8 (ft8_lib) not available", _hint("ft8"))
+    from pluto_advanced_rx import dmr_ctypes
+    if dmr_ctypes.DMR_AVAILABLE:
+        r.ok("DMR receive (libplutodmr.so)")
+    elif not paths.is_package():  # not part of the .deb
+        r.info("DMR receive not installed", _hint("dmr"))
     jt9 = shutil.which("jt9")
     if jt9:
         r.ok(f"FT8 decoder jt9 (WSJT-X): {jt9}")

@@ -262,7 +262,8 @@ def _run_ft8_series(tb, args, emitter: Emitter):
 
     count = getattr(args, "repeat_count", 1) or 1
     parity = args.slot
-    for i in range(count):
+    i, retried = 0, False
+    while i < count:
         tb.prepare_ft8()
         at, start = tx_ft8.plan_transmission(time.time(), parity, tx_config.FT8_KEY_EARLY_S,
                                              tx_config.FT8_START_IN_SLOT_S, tx_config.FT8_LATE_START_MAX_S)
@@ -278,6 +279,12 @@ def _run_ft8_series(tb, args, emitter: Emitter):
         time.sleep(tb.ft8_hold_s)
         tb.unkey_ptt()
         emitter.emit("unkeyed", mode=PlutoTxFlowgraph.MODE_FT8)
+        if tb.ft8_late_s is not None:
+            emitter.emit("ft8_missed", late_s=round(tb.ft8_late_s, 1), retry=not retried)
+            if not retried:  # once more, in the next slot of the same parity
+                retried = True
+                continue
+        i, retried = i + 1, False
 
 
 # JS8 drift pre-compensation across CLI runs: the drift model (PlutoTxFlowgraph.ft8_drift_hz_per_s()) counts
@@ -390,6 +397,12 @@ def _tail_wait_tx(tb, mode):
     if mode == PlutoTxFlowgraph.MODE_M17:
         time.sleep(tx_config.M17_EOT_HOLD_S)
         tb.finish_unkey_m17()
+    elif mode == PlutoTxFlowgraph.MODE_DMR:
+        deadline = time.monotonic() + tx_config.DMR_TAIL_TIMEOUT_S
+        while not tb.dmr_done and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(tx_config.DMR_DRAIN_S)
+        tb.finish_unkey_dmr()
     elif mode == PlutoTxFlowgraph.MODE_RADE and getattr(tb, "rade_eoo_enabled", False):
         time.sleep(tb.rade_eoo_hold_s)
         tb.finish_unkey_rade()
@@ -413,6 +426,7 @@ def run_rx_session(tb, args, emitter: Emitter, filebroadcast_state=None):
     last_progress = {}
     start_time = time.monotonic()
     last_afc = 0.0
+    rade_locked = False
     tick_s = 0.2
     try:
         while True:
@@ -427,6 +441,12 @@ def run_rx_session(tb, args, emitter: Emitter, filebroadcast_state=None):
             elif tb.active_digimode == "rtty" and now - last_afc >= rx_config.RTTY_AFC_POLL_INTERVAL_S:
                 last_afc = now
                 tb.rtty_afc_step()
+
+            decoder = getattr(tb, "rade_decoder", None)
+            if decoder is not None and decoder.locked != rade_locked:
+                rade_locked = decoder.locked
+                emitter.emit("rade_sync", locked=rade_locked, offset_hz=round(decoder.offset_hz, 1),
+                             snr_db=round(decoder.snr_db, 1))
 
             if filebroadcast_state is not None:
                 for entry in filebroadcast_state.get_snapshot():

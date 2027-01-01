@@ -128,6 +128,7 @@ Common flags (every mode):
 | `ssb`, `lsb` | -- | analog voice, upper / lower sideband |
 | `m17` | `--src-callsign`, `--dst-callsign` | requires `./install.sh m17`; holds keyed briefly after unkey to send the EOT frame |
 | `freedv` | `--variant {2020,2020b}`, `--callsign` | digital voice |
+| `dmr` | `--src-id` (required), `--dst-id` (9), `--private`, `--color-code` (1), `--callsign` | direct mode (simplex) voice, experimental; requires `./install.sh dmr`; RF devices only; the callsign is sent as talker alias; after unkey the superframe and the terminator are still sent |
 | `rade` | `--eoo` | requires `./install.sh rade`; `--eoo` sends an End-Of-Over marker after unkey and waits for it to finish |
 | `digitext` | `--text` (required), `--layout {horizontal,vertical}`, `--zoom`, `--min-freq-hz` | waterfall-drawn text; `--duration` is ignored -- the transmission runs exactly once for however long the rendered text takes |
 | `psk31` | `--text` (required), `--tone-hz` | BPSK31 chat; `--duration` ignored, same reason as digitext |
@@ -206,8 +207,9 @@ for the whole process lifetime via `--digimode` at startup.
 |---|---|---|
 | `fm`, `ssb`, `lsb`, `baseband` | `--width-hz` | demod filter width |
 | `fm` | `--no-deemphasis` | turn off the 750 µs de-emphasis (on by default, like a real FM receiver) |
-| `rade` | -- | requires `./install.sh rade` |
+| `rade` | `--auto-fine-tune` | requires `./install.sh rade`; RADE itself only finds a signal within ±50 Hz of `--freq`, with this option up to 350 Hz beside it (not for very weak signals) |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
+| `dmr` | -- | receive only, experimental; requires `./install.sh dmr`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
 | `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
 Example:
@@ -305,6 +307,7 @@ With `--json`, every line on stdout is exactly one JSON object with an
 | `meshtastic_frame` | TX `meshtastic`: the frame about to be sent (`preset`, `freq_hz`, `text`, `bytes`, `airtime_s`). RX: one received frame | RX: `kind`, `bytes`, and for decodable frames `from`, `to` (hex), `id`, `hop_limit`, `hop_start`, `text` |
 | `pocsag_message` | TX `pocsag`: the call about to be sent (`ric`, `function`, `kind`, `baud`, `text`, `duration_s`). RX `--digimode pocsag`: one decoded call | RX: `baud`, `ric`, `function`, `text`, `corrected` (bit errors fixed), `uncorrectable` (codewords lost) |
 | `ft8_message` / `ft8_waiting` | TX `ft8`: the message (`text`, `offset_hz`, `duration_s`); before each transmission the slot it goes out in | `slot_utc` (HH:MM:SS), `seconds` until keying, `repetition`/`of` in a series |
+| `ft8_missed` | TX `ft8`: the transmitter was ready too late (slow Pluto connection), nothing was sent; with `retry` true it is sent in the next slot of the same parity instead (once) | `late_s` after the start time, `retry` |
 | `ft8_decode` / `ft8_slot` | RX `--digimode ft8`: one decoded message; then one summary per decoded slot | `utc` (HHMMSS slot start), `snr_db`, `dt_s`, `freq_hz` (audio offset), `text`; summary: `decodes` |
 | `jtty_message` (RX) | RX `--digimode jtty`: every state of a message, the text grows from line to line and the last line of a message is final | `utc`, `freq_hz`, `snr_db`, `text`, `state` (`growing`, `complete`, `expired`, `ended`), `gaps` (offsets of `...` for lost frames) |
 | `js8_message` / `js8_waiting` (TX) | TX `js8`: the message as a receiver shows it (`text`, `frames`, `speed`, `offset_hz`, `duration_s`); then the period the first frame goes out in | `slot_utc`, `seconds` until the first frame, `frames` |
@@ -312,6 +315,8 @@ With `--json`, every line on stdout is exactly one JSON object with an
 | `js8_frame` / `js8_message` / `js8_slot` (RX) | RX `--digimode js8`: every decoded frame; every finished (or timed-out) multi-frame message; one summary per decoded period | `utc`, `speed`, `snr_db`, `dt_s`, `freq_hz`, `text`, `frame`, `flags`; message: `sender`, `to`, `text`, `complete`; summary: `decodes` |
 | `rtty_char` | RX `--digimode rtty`: one decoded character (RX-only; TX `rtty` prints nothing) | `char` (single character string) |
 | `m17_fields` | RX `m17` mode: one decoded M17 frame | the decoded LSF fields dict as reported by `gr-m17` (`dst`, `src`, `type`, `meta`, ...; numpy arrays are converted to plain lists) |
+| `dmr_message` | RX `dmr` mode: a call started or ended, a talker alias, a text message, a position, a control message | `at` (Unix time), `khz` (tuned frequency plus the measured offset), `info` (color code, slot, call IDs), `text`, `crc_ok`, `lat`/`lon` if it carries a position |
+| `rade_sync` | RX `rade` mode: a RADE signal was locked or lost | `locked`, `offset_hz` (where the signal is, relative to the tuned frequency), `snr_db` (the modem's estimate) |
 | `filebroadcast_added` | TX `filebroadcast`: a `--file` was registered at startup | `file_id`, `filename`, `bytes` |
 | `filebroadcast_progress` | RX: a watched file's received-byte count changed | `file_id`, `filename`, `bytes_received`, `total_size`, `is_complete` |
 | `filebroadcast_saved` | RX: a complete file was written to `--filebroadcast-save-dir` | `file_id`, `filename`, `path` |
@@ -506,7 +511,7 @@ navigation or collision avoidance.
 
 ```bash
 pluto-cli rx fm --device rtlsdr --digimode adsl --json
-pluto-cli rx fm --device pluto --uri ip:plutoplus.local --digimode adsl --buffer-size 262144 --json
+pluto-cli rx fm --device pluto --uri ip:plutoplus.local --digimode adsl --json
 ```
 
 Receives 868.2 and 868.4 MHz at the same time and emits one `adsl_packet` per packet that passes its

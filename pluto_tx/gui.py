@@ -9,13 +9,14 @@ import subprocess
 import sys
 import time
 
-from PyQt5 import QtCore, QtWidgets, sip
+from PyQt5 import QtCore, QtGui, QtWidgets, sip
 
 from . import audio_devices
 from . import config
 from . import dcs
 from . import devices
 from . import digitext
+from . import dmr_codec
 from . import filebroadcast
 from . import pocsag
 from . import aprs_codec
@@ -26,7 +27,7 @@ from . import js8, js8_message, js8_phy
 from . import freq_correction
 from .devices import pluto as pluto_device
 from .flowgraph import (
-    PlutoTxFlowgraph, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
+    PlutoTxFlowgraph, DMR_AVAILABLE, M17_AVAILABLE, FREEDV_AVAILABLE, RADE_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE,
     FT8_AVAILABLE,
     _default_wav_path,
 )
@@ -49,6 +50,10 @@ def _ntp_synchronized():
         return out != "no"
     except Exception:
         return True
+
+
+# PlutoTxFlowgraph's arguments for the DMR row, in the order of set_dmr_call()
+_DMR_ARGS = ("dmr_source_id", "dmr_destination_id", "dmr_color_code", "dmr_group", "dmr_callsign")
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -337,6 +342,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mode_combo.setItemData(
                 m17_item_idx, "gr-m17 is not installed -- see ./install.sh m17 / README", QtCore.Qt.ToolTipRole
             )
+        self.mode_combo.addItem("DMR (Direct Mode)", PlutoTxFlowgraph.MODE_DMR)
+        if not DMR_AVAILABLE:
+            dmr_item_idx = self.mode_combo.findData(PlutoTxFlowgraph.MODE_DMR)
+            self.mode_combo.model().item(dmr_item_idx).setEnabled(False)
+            self.mode_combo.setItemData(
+                dmr_item_idx, "DMR is not built -- see ./install.sh dmr / README", QtCore.Qt.ToolTipRole
+            )
         self.mode_combo.addItem("FreeDV", PlutoTxFlowgraph.MODE_FREEDV)
         if not FREEDV_AVAILABLE:
             # Unlike M17, this normally shouldn't trigger -- libcodec2 with
@@ -473,6 +485,42 @@ class MainWindow(QtWidgets.QMainWindow):
         self.m17_row_widget = QtWidgets.QWidget()
         self.m17_row_widget.setLayout(m17_row)
         audio_tab_layout.addWidget(self.m17_row_widget)
+
+        # --- DMR (direct mode) -- visible in DMR mode only, like M17's row. The operator's own ID and callsign are
+        # remembered, they are the same every time.
+        dmr_settings = QtCore.QSettings("pluto-tx", "dmr")
+        dmr_row = QtWidgets.QHBoxLayout()
+        dmr_row.addWidget(QtWidgets.QLabel("My DMR ID:"))
+        self.dmr_id_edit = QtWidgets.QLineEdit(str(dmr_settings.value("id", "") or ""))
+        self.dmr_id_edit.setPlaceholderText("radioid.net")
+        self.dmr_id_edit.setValidator(QtGui.QRegularExpressionValidator(QtCore.QRegularExpression("[0-9]{0,8}")))
+        dmr_row.addWidget(self.dmr_id_edit)
+        dmr_row.addWidget(QtWidgets.QLabel("Callsign:"))
+        self.dmr_callsign_edit = QtWidgets.QLineEdit(str(dmr_settings.value("callsign", "") or ""))
+        self.dmr_callsign_edit.setMaxLength(dmr_codec.ALIAS_MAX)
+        self.dmr_callsign_edit.setValidator(QtGui.QRegularExpressionValidator(QtCore.QRegularExpression("[ -~]*")))
+        dmr_row.addWidget(self.dmr_callsign_edit)
+        dmr_row.addWidget(QtWidgets.QLabel("To:"))
+        self.dmr_destination_spin = QtWidgets.QSpinBox()
+        self.dmr_destination_spin.setRange(1, dmr_codec.ID_MAX)
+        self.dmr_destination_spin.setValue(dmr_codec.DEFAULT_TALKGROUP)
+        dmr_row.addWidget(self.dmr_destination_spin)
+        self.dmr_private_check = QtWidgets.QCheckBox("Private call")
+        self.dmr_private_check.setToolTip("\"To\" is a single station, not a talkgroup")
+        dmr_row.addWidget(self.dmr_private_check)
+        dmr_row.addWidget(QtWidgets.QLabel("CC:"))
+        self.dmr_color_spin = QtWidgets.QSpinBox()
+        self.dmr_color_spin.setRange(0, 15)
+        self.dmr_color_spin.setValue(dmr_codec.DEFAULT_COLOR_CODE)
+        dmr_row.addWidget(self.dmr_color_spin)
+        dmr_row.addStretch(1)
+        for signal in (self.dmr_id_edit.textChanged, self.dmr_callsign_edit.textChanged,
+                       self.dmr_destination_spin.valueChanged, self.dmr_private_check.toggled,
+                       self.dmr_color_spin.valueChanged):
+            signal.connect(self._on_dmr_changed)
+        self.dmr_row_widget = QtWidgets.QWidget()
+        self.dmr_row_widget.setLayout(dmr_row)
+        audio_tab_layout.addWidget(self.dmr_row_widget)
 
         # Baseband deviation -- same "hide the whole row outside its mode"
         # pattern as M17's row above. No existing adjustable-width control
@@ -1814,6 +1862,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.file_button.setEnabled(enabled and self.source_combo.currentData() == PlutoTxFlowgraph.SRC_FILE)
         self._m17_connected = enabled
         self._update_m17_controls_enabled()
+        self._update_dmr_controls_enabled()
         self._freedv_connected = enabled
         self._update_freedv_controls_enabled()
         self._rade_connected = enabled
@@ -1902,6 +1951,25 @@ class MainWindow(QtWidgets.QMainWindow):
         connected = getattr(self, "_m17_connected", True)
         self.m17_src_edit.setEnabled(connected)
         self.m17_dst_edit.setEnabled(connected)
+
+    def _update_dmr_controls_enabled(self):
+        self.dmr_row_widget.setVisible(self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_DMR)
+        # Taken over at the next PTT press, so they need no connected device.
+
+    def _dmr_call(self):
+        """The DMR row as the flowgraph's arguments (set_dmr_call's order)."""
+        return (int(self.dmr_id_edit.text() or 0), self.dmr_destination_spin.value(), self.dmr_color_spin.value(),
+                not self.dmr_private_check.isChecked(), self.dmr_callsign_edit.text())
+
+    def _on_dmr_changed(self, *_):
+        settings = QtCore.QSettings("pluto-tx", "dmr")
+        settings.setValue("id", self.dmr_id_edit.text())
+        settings.setValue("callsign", self.dmr_callsign_edit.text())
+        if self.tb is not None:
+            try:
+                self.tb.set_dmr_call(*self._dmr_call())
+            except ValueError as e:
+                self.status_label.setText(str(e))
 
     def _update_baseband_controls_enabled(self):
         # Visibility follows the selected mode (row hidden entirely outside
@@ -2425,9 +2493,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._repeat_update_button()
         else:
             self.ptt_button.setText("FT8 sending (click to stop)")
-        slot = ft8.current_slot_start(self._ft8_start_at)
-        self.ft8_sent_log.append(f"{time.strftime('%H%M%S', time.gmtime(slot))}  {self.ft8_offset_spin.value():4d} Hz  "
-                                 f"{self.ft8_message_edit.text().strip().upper()}")
+        if self.tb.ft8_late_s is not None:
+            self.status_label.setText(f"FT8 not sent: the transmitter was only ready {self.tb.ft8_late_s:.1f} s "
+                                      "after the start time. Try again.")
+        else:
+            slot = ft8.current_slot_start(self._ft8_start_at)
+            self.ft8_sent_log.append(f"{time.strftime('%H%M%S', time.gmtime(slot))}  "
+                                     f"{self.ft8_offset_spin.value():4d} Hz  "
+                                     f"{self.ft8_message_edit.text().strip().upper()}")
         hold_s = self.tb.ft8_hold_s
         QtCore.QTimer.singleShot(int(hold_s * 1000), lambda: self._finish_ft8_auto_unkey(token, epoch))
         QtCore.QTimer.singleShot(int((hold_s + config.FT8_AUTO_UNKEY_WATCHDOG_S) * 1000),
@@ -2755,6 +2828,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.tb is not None:
             self.tb.set_meshtastic_node_id(self._meshtastic_node_id)
 
+    def _dmr_ptt_allowed(self):
+        """A DMR call carries the operator's own ID: no transmission without one."""
+        if self._current_mode != PlutoTxFlowgraph.MODE_DMR or int(self.dmr_id_edit.text() or 0):
+            return True
+        self.status_label.setText(f"Not sent: {dmr_codec.NO_ID}")
+        return False
+
     def _meshtastic_ptt_allowed(self):
         """Pre-flight for a Meshtastic PTT press (True outside Meshtastic mode):
         refuses BEFORE any RF action -- empty text, bad PSK, missing Ham-Mode
@@ -2976,6 +3056,7 @@ class MainWindow(QtWidgets.QMainWindow):
             PlutoTxFlowgraph.MODE_SSB: True,
             PlutoTxFlowgraph.MODE_LSB: True,
             PlutoTxFlowgraph.MODE_M17: M17_AVAILABLE,
+            PlutoTxFlowgraph.MODE_DMR: DMR_AVAILABLE,
             PlutoTxFlowgraph.MODE_FREEDV: FREEDV_AVAILABLE,
             PlutoTxFlowgraph.MODE_RADE: RADE_AVAILABLE,
         }
@@ -3005,7 +3086,7 @@ class MainWindow(QtWidgets.QMainWindow):
     # Modes whose enabled state _sync_mode_combo_availability computes itself on every call (module availability, LoRa): not restored here.
     _MODES_SYNCED_ELSEWHERE = (
         PlutoTxFlowgraph.MODE_SSB, PlutoTxFlowgraph.MODE_LSB, PlutoTxFlowgraph.MODE_M17, PlutoTxFlowgraph.MODE_FREEDV,
-        PlutoTxFlowgraph.MODE_RADE, PlutoTxFlowgraph.MODE_MESHTASTIC, PlutoTxFlowgraph.MODE_MESHCORE,
+        PlutoTxFlowgraph.MODE_DMR, PlutoTxFlowgraph.MODE_RADE, PlutoTxFlowgraph.MODE_MESHTASTIC, PlutoTxFlowgraph.MODE_MESHCORE,
     )
 
     def _apply_device_mode_support(self, device_cls):
@@ -3044,7 +3125,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tx_indicator.setStyleSheet("background-color: #c0392b; color: white; font-size: 18pt; font-weight: bold;")
 
     def _set_indicator_ending(self):
-        # M17 only: shown during the brief EOT tail after PTT release, while
+        # M17, DMR, RADE: shown during the tail after PTT release, while
         # RF is intentionally still up so the receiver gets a clean end-of-
         # stream instead of a hard cutoff.
         self.tx_indicator.setText("ENDING...")
@@ -3141,6 +3222,7 @@ class MainWindow(QtWidgets.QMainWindow):
         elif mode == PlutoTxFlowgraph.MODE_MESHCORE:
             self._update_meshcore_info()
         self._update_m17_controls_enabled()
+        self._update_dmr_controls_enabled()
         self._update_freedv_controls_enabled()
         self._update_rade_controls_enabled()
         self._update_digitext_controls_enabled()
@@ -3542,7 +3624,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _all_ptt_allowed(self):
         return (self._meshtastic_ptt_allowed() and self._pocsag_ptt_allowed() and self._aprs_ptt_allowed() and self._jtty_ptt_allowed() and self._meshcore_ptt_allowed()
-                and self._ft8_ptt_allowed() and self._js8_ptt_allowed())
+                and self._ft8_ptt_allowed() and self._js8_ptt_allowed() and self._dmr_ptt_allowed())
 
     def _key_and_schedule(self):
         """Key the transmitter and start the per-mode auto-unkey timers/logs (one-shot modes).
@@ -3673,6 +3755,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_M17:
             self._set_indicator_ending()
             QtCore.QTimer.singleShot(int(config.M17_EOT_HOLD_S * 1000), self._finish_m17_unkey)
+        elif self.tb.dmr_ending:
+            self._set_indicator_ending()
+            self._poll_dmr_tail(self.tb, self.tb.dmr_tail_id, time.monotonic() + config.DMR_TAIL_TIMEOUT_S)
         elif self.mode_combo.currentData() == PlutoTxFlowgraph.MODE_RADE and self.tb.rade_eoo_enabled:
             self._set_indicator_ending()
             QtCore.QTimer.singleShot(int(self.tb.rade_eoo_hold_s * 1000), self._finish_rade_unkey)
@@ -3682,6 +3767,22 @@ class MainWindow(QtWidgets.QMainWindow):
     def _finish_m17_unkey(self):
         if self.tb is not None:
             self.tb.finish_unkey_m17()
+        self._set_indicator_idle()
+
+    def _poll_dmr_tail(self, tb, tail, deadline):
+        """Waits for the terminator, then for the buffers, then turns the transmitter down. A newer press or
+        release, or another flowgraph, makes this one void."""
+        if self.tb is not tb or tb.dmr_tail_id != tail:
+            return
+        if not tb.dmr_done and time.monotonic() < deadline:
+            QtCore.QTimer.singleShot(20, lambda: self._poll_dmr_tail(tb, tail, deadline))
+        else:
+            QtCore.QTimer.singleShot(int(config.DMR_DRAIN_S * 1000), lambda: self._finish_dmr_unkey(tb, tail))
+
+    def _finish_dmr_unkey(self, tb, tail):
+        if self.tb is not tb or tb.dmr_tail_id != tail or tb.keyed and not tb.dmr_ending:
+            return
+        tb.finish_unkey_dmr()
         self._set_indicator_idle()
 
     def _finish_rade_unkey(self):
@@ -4002,6 +4103,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 enable_waterfall=True,
                 m17_src_callsign=self.m17_src_edit.text(),
                 m17_dst_callsign=self.m17_dst_edit.text(),
+                **dict(zip(_DMR_ARGS, self._dmr_call())),
                 freedv_variant=self.freedv_variant_combo.currentData(),
                 freedv_callsign=self.freedv_callsign_edit.text(),
                 digitext_text=self.digitext_text_edit.text(),

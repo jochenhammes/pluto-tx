@@ -32,6 +32,7 @@ from . import config
 from . import dcs
 from . import devices
 from . import digitext
+from . import dmr_codec
 from . import dynamics
 from . import emphasis
 from . import filebroadcast
@@ -46,6 +47,7 @@ from . import rtty
 from . import ft8
 from .armed_source import ArmedAudioSource
 from .ft8_source import Ft8TimedSource
+from .lead_throttle import LeadThrottle
 from . import js8, js8_phy
 from .js8_source import Js8SequenceSource
 from . import lora_airtime
@@ -141,6 +143,12 @@ def _opposite_chirp(audio, drift_hz_s, rate):
     return (analytic * np.exp(-1j * np.pi * drift_hz_s * t * t)).real.astype(np.float32)
 
 
+# DMR (direct mode) is optional: from-source build (./install.sh dmr) of the channel coder and mbelib-neo's AMBE+2.
+DMR_AVAILABLE = dmr_codec.DMR_TX_AVAILABLE
+if DMR_AVAILABLE:
+    from .dmr import DmrEncoder
+
+
 class PlutoTxFlowgraph(gr.top_block):
     SRC_MIC = 0
     SRC_FILE = 1
@@ -162,10 +170,11 @@ class PlutoTxFlowgraph(gr.top_block):
     MODE_JS8 = 15
     MODE_APRS = 16
     MODE_JTTY = 17
+    MODE_DMR = 18  # direct mode (simplex), see pluto_tx/dmr.py
     # The names the CLI and TxDevice.supported_modes use for the modes.
     _aprs_last_sent = -1e9  # per process, across rebuilt flowgraphs, so a rebuild does not hide how recent the last one was
     MODE_NAMES = {0: "fm", 1: "ssb", 2: "m17", 3: "freedv", 4: "rade", 5: "digitext", 6: "filebroadcast", 7: "psk31", 8: "baseband",
-                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty"}
+                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty", 18: "dmr"}
 
     def __init__(self, device_type="pluto", connection=None, frequency=config.DEFAULT_FREQUENCY,
                  power_ceiling=None, audio_device="",
@@ -191,7 +200,9 @@ class PlutoTxFlowgraph(gr.top_block):
                  meshcore_route="flood", meshcore_role=1, meshcore_location=None,
                  meshcore_channel_name="Public", meshcore_channel_secret_hex="", meshcore_identity=None,
                  meshcore_recipient_hex="",
-                 js8_frames=None, js8_submode=js8_phy.NORMAL, js8_tone_hz=config.JS8_DEFAULT_TONE_HZ):
+                 js8_frames=None, js8_submode=js8_phy.NORMAL, js8_tone_hz=config.JS8_DEFAULT_TONE_HZ,
+                 dmr_source_id=0, dmr_destination_id=dmr_codec.DEFAULT_TALKGROUP,
+                 dmr_color_code=dmr_codec.DEFAULT_COLOR_CODE, dmr_group=True, dmr_callsign=""):
         super().__init__("PlutoTxFlowgraph")
 
         device_cls = devices.DEVICE_REGISTRY[device_type]
@@ -209,6 +220,8 @@ class PlutoTxFlowgraph(gr.top_block):
         self.target_power = power_ceiling
         self._keyed = False
         self._m17_ending = False  # True during the brief EOT tail after unkey_ptt() in M17 mode
+        self._dmr_ending = False  # the same in DMR mode: the end of the superframe and the terminator
+        self.dmr_tail_id = 0      # counts the releases, for a timer that finishes a tail
         self._rade_ending = False  # True during the brief EOO tail after unkey_ptt() in RADE mode (if enabled)
         self._rade_eoo_source = None
         self.rade_eoo_enabled = False  # off by default -- see unkey_ptt()'s RADE branch; needs its own
@@ -223,6 +236,8 @@ class PlutoTxFlowgraph(gr.top_block):
             mode = self.MODE_FM
         if mode == self.MODE_FREEDV and not FREEDV_AVAILABLE:
             mode = self.MODE_FM
+        if mode == self.MODE_DMR and (not DMR_AVAILABLE or device_cls.is_audio_only()):
+            mode = self.MODE_FM  # 4FSK needs the I/Q of an RF device
         if mode == self.MODE_RADE and not RADE_AVAILABLE:
             mode = self.MODE_FM
         if mode == self.MODE_FT8 and not FT8_AVAILABLE:
@@ -300,10 +315,9 @@ class PlutoTxFlowgraph(gr.top_block):
         # leaving wavfile_source's own delivery pattern as the remaining
         # variable. This throttle forces it back to a smooth, real-time
         # trickle, mirroring the identical fix already applied to File
-        # Broadcast's own unthrottled background source above.
-        self.file_throttle = blocks.throttle(
-            gr.sizeof_float, config.AUDIO_RATE, True, config.FILE_THROTTLE_CHUNK_SAMPLES,
-        )
+        # Broadcast's own unthrottled background source above. It runs FILE_LEAD_S ahead (lead_throttle.py):
+        # handing the device only what it is about to send left gaps in the carrier on a HackRF.
+        self.file_throttle = LeadThrottle(config.AUDIO_RATE, config.FILE_THROTTLE_CHUNK_SAMPLES, config.FILE_LEAD_S)
         self.connect(file_mono, self.file_throttle)
         file_mono = self.file_throttle
 
@@ -483,6 +497,22 @@ class PlutoTxFlowgraph(gr.top_block):
             g_m17_tx = math.gcd(quad_rate, config.M17_BASEBAND_RATE)
             self.m17_tx_resampler = filter.rational_resampler_ccf(
                 interpolation=quad_rate // g_m17_tx, decimation=config.M17_BASEBAND_RATE // g_m17_tx,
+                taps=[], fractional_bw=0.4,
+            )
+
+        # --- DMR branch (optional, ./install.sh dmr): speech straight from ptt_mute like M17 (a vocoder wants no
+        # compressor ahead of it), only the audio gain, direct mode 4FSK bursts out, the gaps without a carrier.
+        self.dmr_encoder = None
+        if DMR_AVAILABLE:
+            self.dmr_gain = blocks.multiply_const_ff(config.DEFAULT_NF_GAIN)  # set_nf_gain()
+            self.dmr_audio_resampler = filter.rational_resampler_fff(
+                interpolation=1, decimation=config.AUDIO_RATE // dmr_codec.AUDIO_RATE, taps=[], fractional_bw=0.4,
+            )
+            self.dmr_encoder = DmrEncoder()
+            self.set_dmr_call(dmr_source_id, dmr_destination_id, dmr_color_code, dmr_group, dmr_callsign)
+            g_dmr = math.gcd(quad_rate, dmr_codec.SAMPLE_RATE)
+            self.dmr_tx_resampler = filter.rational_resampler_ccf(
+                interpolation=quad_rate // g_dmr, decimation=dmr_codec.SAMPLE_RATE // g_dmr,
                 taps=[], fractional_bw=0.4,
             )
 
@@ -755,6 +785,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self.ft8_start_at = None
         self.ft8_hold_s = 0.0          # keyed time of the current transmission (silence + signal)
         self.ft8_swap_s = None         # duration of the last swap, informational
+        self.ft8_late_s = None         # set when the last one was not sent: how late into its slot it would have been
         # Oscillator drift pre-compensation (see ft8_drift_hz_per_s()): on by default where the device
         # has measured drift parameters (config.FT8_DRIFT_MODEL), off everywhere else.
         self.ft8_drift_comp_enabled = True
@@ -909,8 +940,12 @@ class PlutoTxFlowgraph(gr.top_block):
         # waterfall). Rate matches the byte stream this source emits:
         # FILEBROADCAST_SYMBOL_RATE_HZ bits/sec / 8 = bytes/sec (do_unpack=True
         # below unpacks each byte into 8 one-bit GFSK symbols).
-        self.filebroadcast_throttle = blocks.throttle(
-            gr.sizeof_char, config.FILEBROADCAST_SYMBOL_RATE_HZ / 8,
+        # In chunks of 20 ms: blocks.throttle without a limit slept for whole buffers (2.6 s), and since this branch
+        # always runs, every unlock() of the flowgraph -- each FT8 or JS8 start, mode change, HackRF unkey -- had to
+        # wait for that sleep to end.
+        self.filebroadcast_throttle = LeadThrottle(
+            config.FILEBROADCAST_SYMBOL_RATE_HZ / 8, int(config.FILEBROADCAST_SYMBOL_RATE_HZ / 8 * 0.02),
+            config.FILE_LEAD_S, dtype=np.uint8,
         )
         fb_sensitivity = 2 * math.pi * config.FILEBROADCAST_DEVIATION_HZ / config.FILEBROADCAST_WORKING_RATE_HZ
         self.filebroadcast_mod = digital.gfsk_mod(
@@ -1089,6 +1124,8 @@ class PlutoTxFlowgraph(gr.top_block):
         self._null_sink_selector = blocks.null_sink(gr.sizeof_gr_complex)
         if M17_AVAILABLE:
             self._null_sink_m17 = blocks.null_sink(gr.sizeof_gr_complex)
+        if DMR_AVAILABLE:
+            self._null_sink_dmr = blocks.null_sink(gr.sizeof_gr_complex)
         if FREEDV_AVAILABLE:
             self._null_sink_freedv = blocks.null_sink(gr.sizeof_gr_complex)
         if RADE_AVAILABLE:
@@ -1217,6 +1254,11 @@ class PlutoTxFlowgraph(gr.top_block):
             self.connect(self.m17_rrc, self.m17_fm_mod)
             self.connect(self.m17_fm_mod, self.m17_tx_resampler)
 
+        if DMR_AVAILABLE:
+            self.connect(self.ptt_mute, self.dmr_gain, self.dmr_audio_resampler)
+            self.connect(self.dmr_audio_resampler, self.dmr_encoder)
+            self.connect(self.dmr_encoder, self.dmr_tx_resampler)
+
         if FREEDV_AVAILABLE:
             # Taps ptt_mute directly -- see the FreeDV branch construction
             # comment above.
@@ -1327,6 +1369,8 @@ class PlutoTxFlowgraph(gr.top_block):
                      self.MODE_LSB: self.mode_selector}
         if M17_AVAILABLE:
             producers[self.MODE_M17] = self.m17_tx_resampler
+        if DMR_AVAILABLE:
+            producers[self.MODE_DMR] = self.dmr_tx_resampler
         if FREEDV_AVAILABLE:
             producers[self.MODE_FREEDV] = self.freedv_ssb_resampler
         if RADE_AVAILABLE:
@@ -1351,6 +1395,8 @@ class PlutoTxFlowgraph(gr.top_block):
             return self._null_sink_selector
         if M17_AVAILABLE and producer is self.m17_tx_resampler:
             return self._null_sink_m17
+        if DMR_AVAILABLE and producer is self.dmr_tx_resampler:
+            return self._null_sink_dmr
         if FREEDV_AVAILABLE and producer is self.freedv_ssb_resampler:
             return self._null_sink_freedv
         if RADE_AVAILABLE and producer is self.rade_tx_resampler:
@@ -1416,6 +1462,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self.connect(gain_block, self._soundcard_sink)
 
     def set_mode(self, mode: int):
+        self.finish_unkey_dmr()  # no tail may put the next mode's signal on the air
         self._restore_rade_path()
         prev_mode = self.mode
         producers = self._tx_gain_producer_map()
@@ -1462,7 +1509,7 @@ class PlutoTxFlowgraph(gr.top_block):
         if mode in (self.MODE_M17, self.MODE_FREEDV, self.MODE_RADE, self.MODE_DIGITEXT,
                     self.MODE_PSK31, self.MODE_RTTY, self.MODE_FILEBROADCAST, self.MODE_BASEBAND,
                     self.MODE_MESHTASTIC, self.MODE_MESHCORE, self.MODE_POCSAG, self.MODE_FT8,
-                    self.MODE_JS8, self.MODE_APRS, self.MODE_JTTY):
+                    self.MODE_JS8, self.MODE_APRS, self.MODE_JTTY, self.MODE_DMR):
             return  # all nine bypass the NF filter/dynamics chain entirely, nothing to retap
 
         sideband_mode = mode in (self.MODE_SSB, self.MODE_LSB)
@@ -2008,6 +2055,23 @@ class PlutoTxFlowgraph(gr.top_block):
         if M17_AVAILABLE:
             self.m17_coder.set_dst_id(self.m17_dst_callsign)
 
+    def set_dmr_call(self, source_id: int, destination_id: int, color_code: int = dmr_codec.DEFAULT_COLOR_CODE,
+                     group: bool = True, callsign: str = ""):
+        """Who calls whom, from the next PTT press on. source_id 0: not set yet, key_ptt() then refuses.
+        Raises ValueError for an ID, color code or callsign that cannot be sent."""
+        if self.dmr_encoder is not None:
+            self.dmr_encoder.transmitter.set_call(source_id, destination_id, color_code, group, callsign)
+
+    @property
+    def dmr_done(self) -> bool:
+        """The terminator of the last DMR call has left the encoder (it is still on its way through the buffers)."""
+        return self.dmr_encoder is None or self.dmr_encoder.transmitter.done
+
+    @property
+    def dmr_ending(self) -> bool:
+        """Released in DMR mode, the end of the call is still on the air."""
+        return self._dmr_ending
+
     def set_freedv_callsign(self, callsign: str):
         self.freedv_callsign = callsign
         if FREEDV_AVAILABLE:
@@ -2199,12 +2263,15 @@ class PlutoTxFlowgraph(gr.top_block):
         if drift:
             t = np.arange(len(iq)) / config.AUDIO_RATE
             iq = (iq * np.exp(-1j * np.pi * drift * t * t)).astype(np.complex64)
+        # the latest the signal may start: FT8_TX_MAX_LATE_S into its slot (half a second after start_at at least)
+        latest = None if start_at is None else max(
+            start_at + 0.5, ft8.current_slot_start(start_at) + config.FT8_TX_MAX_LATE_S)
         self.lock()
         try:
             self.disconnect(self.ft8_source, self.ft8_tx_resampler)
             self.disconnect(self.ft8_source, self.ft8_to_audio)
             self.ft8_source = Ft8TimedSource(iq, config.AUDIO_RATE, start_at,
-                                             lead_s=config.FT8_TX_LATENCY_S)
+                                             lead_s=config.FT8_TX_LATENCY_S, latest=latest)
             # small output buffer: little silence queued ahead, so the clock-based switch stays exact
             self.ft8_source.set_max_output_buffer(2048)
             self.connect(self.ft8_source, self.ft8_tx_resampler)
@@ -2212,8 +2279,14 @@ class PlutoTxFlowgraph(gr.top_block):
         finally:
             self.unlock()
         self.ft8_swap_s = time.monotonic() - t0
+        self.ft8_late_s = None
+        if start_at is not None and time.time() + config.FT8_TX_LATENCY_S > start_at:  # the swap overran
+            self.ft8_source.decided.wait(1.0)
+            if self.ft8_source.missed:
+                self.ft8_late_s = (time.time() + config.FT8_TX_LATENCY_S
+                                   - ft8.current_slot_start(start_at) - config.FT8_START_IN_SLOT_S)
         wait_s = 0.0 if start_at is None else max(0.0, start_at - time.time())
-        self.ft8_hold_s = wait_s + len(self._ft8_iq) / config.AUDIO_RATE
+        self.ft8_hold_s = 0.0 if self.ft8_late_s is not None else wait_s + len(self._ft8_iq) / config.AUDIO_RATE
 
     # --- JS8 ------------------------------------------------------------
     def set_js8_message(self, frames, submode=None, tone_hz=None):
@@ -2375,6 +2448,8 @@ class PlutoTxFlowgraph(gr.top_block):
 
     def set_nf_gain(self, gain: float):
         self.nf_gain.set_k(gain)
+        if self.dmr_encoder is not None:
+            self.dmr_gain.set_k(gain)
 
     def set_gate_enabled(self, enabled: bool):
         # pwr_squelch_ff has no enable/disable API -- bypass by dropping the
@@ -2503,8 +2578,11 @@ class PlutoTxFlowgraph(gr.top_block):
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))
         else:
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))  # the ESP32-S3 sends some modes one way, others another
+        if self.mode == self.MODE_DMR and not self.dmr_encoder.transmitter.ready:
+            raise ValueError(dmr_codec.NO_ID)  # refused before any RF action
         self._m17_ending = False
         self._rade_ending = False
+        self._dmr_ending = False
         self._restore_rade_path()  # keyed again while the End-of-Over tail was still on the air
         if self.mode == self.MODE_MESHTASTIC and self._meshtastic_pending is None:
             ok, message, _info = self.prepare_meshtastic_tx()
@@ -2723,6 +2801,8 @@ class PlutoTxFlowgraph(gr.top_block):
             self._meshcore_busy_until = now + self.meshcore_hold_s
             self._meshcore_duty.record(airtime_s, now)
             self.lora_encoder.send_payload_bytes(packet)
+        if self.mode == self.MODE_DMR:
+            self.dmr_encoder.transmitter.start()  # with the RF path open, so that no header is lost
         self._keyed = True
         if self.mode == self.MODE_POCSAG:
             self._pocsag_start_source()
@@ -2884,6 +2964,12 @@ class PlutoTxFlowgraph(gr.top_block):
             self.ptt_mute.set_k(0.0)
             self.m17_coder.post(_pmt.intern("transmission_control"), _pmt.intern("EOT"))
             self._m17_ending = True
+        elif self.mode == self.MODE_DMR:
+            # Like M17: the microphone is muted at once, RF stays up until finish_unkey_dmr().
+            self.ptt_mute.set_k(0.0)
+            self.dmr_encoder.transmitter.end()
+            self._dmr_ending = True
+            self.dmr_tail_id += 1
         elif self.mode == self.MODE_RADE and self.rade_eoo_enabled:
             self.ptt_mute.set_k(0.0)
             eoo_iq = self.rade_encoder.send_eoo()
@@ -2929,6 +3015,21 @@ class PlutoTxFlowgraph(gr.top_block):
         if not self.device.supports_persistent_sink:
             self._rebuild_device_sink()
         self._m17_ending = False
+        self._keyed = False
+
+    def finish_unkey_dmr(self):
+        """Called by the GUI or CLI once dmr_done and config.DMR_DRAIN_S have passed after unkey_ptt() in DMR mode
+        (or after config.DMR_TAIL_TIMEOUT_S at the latest). No-op if no tail is pending."""
+        if not self._dmr_ending:
+            return
+        self.tx_gain.set_k(0.0 + 0j)
+        stage = self.device.primary_stage
+        self.device.set_power(stage.name, stage.off_value)
+        self.device.post_unkey()
+        self.dmr_encoder.transmitter.abort()
+        if not self.device.supports_persistent_sink:
+            self._rebuild_device_sink()
+        self._dmr_ending = False
         self._keyed = False
 
     def finish_unkey_rade(self):
@@ -3000,6 +3101,7 @@ class PlutoTxFlowgraph(gr.top_block):
         try:
             self.unkey_ptt()
             self.finish_unkey_m17()
+            self.finish_unkey_dmr()
             self.finish_unkey_rade()
         except Exception as e:  # noqa: BLE001 -- nothing may keep the caller from forcing the safe state
             print(f"WARNING: unkeying failed, turning the transmitter off: {e}", file=sys.stderr)
@@ -3010,7 +3112,7 @@ class PlutoTxFlowgraph(gr.top_block):
                     step()
                 except Exception as step_error:  # noqa: BLE001
                     print(f"WARNING: {step_error}", file=sys.stderr)
-            self._keyed = self._m17_ending = self._rade_ending = False
+            self._keyed = self._m17_ending = self._rade_ending = self._dmr_ending = False
 
     def shutdown_safe(self):
         """Stop the flowgraph and force the TX chain dark. Safe to call more than once."""

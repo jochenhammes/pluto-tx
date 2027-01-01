@@ -29,6 +29,17 @@ class MathTests(unittest.TestCase):
         self.assertAlmostEqual(hw(432.15e6, -56.0) - 432.15e6, 24_200, delta=10)
 
 
+    def test_a_receiver_with_a_crystal_error_is_put_right_by_that_error(self):
+        """What the help texts say: a fast crystal puts the LO too high, so a carrier shows up low."""
+        def shown(crystal_ppm, entered_ppm, carrier=100e6, dial=100e6):
+            lo = freq_correction.hardware_frequency(dial, entered_ppm) * (1 + crystal_ppm * 1e-6)
+            return dial + (carrier - lo)  # where the app draws it: it believes the LO is at the dial
+
+        self.assertAlmostEqual(shown(30, 0), 99.997e6, delta=1)   # the example in the help texts
+        self.assertAlmostEqual(shown(30, +30), 100e6, delta=1)    # ... and what it says to enter
+        self.assertAlmostEqual(shown(30, -30), 99.994e6, delta=1)  # the wrong sign doubles the error
+
+
 class BackendTests(unittest.TestCase):
     def _check(self, device, attr, tuned):
         """`tuned(call)` extracts the Hz from a recorded set_frequency call."""

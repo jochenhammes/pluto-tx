@@ -29,7 +29,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | | |
 |---|---|
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
-| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
+| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, DMR mit Sprache (experimentell; Senden nur im Direktmodus), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
@@ -69,6 +69,7 @@ Nur Debian/Ubuntu, nicht mit `sudo` starten (das Skript ruft es selbst auf). Der
 | `m17` | M17 | [gr-m17](https://github.com/M17-Project/gr-m17), Build nach `~/.local` |
 | `lora` | Meshtastic und MeshCore | [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) (GPL-3.0), Build nach `~/.local` |
 | `rade` | RADE V1 | [rade_c](https://github.com/freedv/rade_c), Build in `rade_c/` |
+| `dmr` | DMR mit Sprache, Empfang und Senden im Direktmodus (experimentell); nicht in `--all` | [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) und [mbelib-neo](https://github.com/arancormonk/mbelib-neo), Build in `dmr_build/` |
 | `ft8` | FT8 | [ft8_lib](https://github.com/kgoba/ft8_lib) (MIT), Build in `ft8_lib/` |
 | `wsjtx` | besserer FT8-Decoder `jt9`, findet rund 1,5-mal so viele Signale wie ft8_lib | apt |
 | `jtty` | JTTY | Release des WSJT-X-Projekts mit Prüfsumme, in `wsjt-codec/` |
@@ -211,6 +212,35 @@ Empfänger (auch `pluto-advanced-rx` selbst, oder SDR++ mit dessen
 eigenem M17-Demodulator) kann mitlesen/mithören. Rufzeichen (Quelle/
 Ziel) direkt in der GUI einstellbar.
 
+**DMR mithören (experimentell).** Nach `./install.sh dmr` gibt es in
+`pluto-advanced-rx` den Modus **DMR** und in der CLI `pluto-cli rx dmr`:
+Direktmodus und Repeater mit beiden Zeitschlitzen, Rufnummern und Talkgroup,
+Color Code, Talker Alias, Textnachrichten, Positionen und die Sprache
+(AMBE+2). Läuft gleichzeitig ein Ruf in beiden Zeitschlitzen, ist nur einer zu
+hören. Verschlüsselte Rufe werden angezeigt, aber nicht dekodiert. Das Signal
+muss auf etwa 3 kHz genau abgestimmt sein; die Anzeige nennt die gemessene
+Ablage, dauerhaft korrigiert sie „Freq. correction (ppm)“. Beispiel:
+`pluto-cli rx dmr --device hackrf --freq 439562500`. Über Funk im Direktmodus
+mit einem Funkgerät mit OpenGD77 an Pluto und HackRF geprüft (RTL-SDR mit den
+Aussendungen von Pluto und HackRF), ein Relais noch nicht. Web-TRX kennt DMR
+noch nicht.
+
+**DMR senden (experimentell, nur Direktmodus/Simplex).** In `pluto-tx` der Modus
+**DMR (Direct Mode)**, in der CLI `pluto-cli tx dmr`. Nötig ist die eigene
+DMR-ID ([radioid.net](https://radioid.net)); ohne sie wird nicht gesendet. Das
+Rufzeichen geht als Talker Alias mit. Beispiel:
+`pluto-cli tx dmr --freq 433450000 --src-id <deine ID> --callsign <Rufzeichen>`
+(Talkgroup 9, Color Code 1). Nach dem Loslassen der PTT läuft der Sender noch
+etwa eine Sekunde: Der Superframe wird zu Ende gesendet, dann der Terminator.
+Relaisbetrieb geht nicht. Über Funk mit Pluto und HackRF gesendet und mit einem
+Funkgerät mit OpenGD77 gehört; Anleitung zum Abgleich und Stand der Prüfung in
+[docs/DMR_TX_PLAN.md](docs/DMR_TX_PLAN.md).
+
+**RADE empfangen.** RADE selbst findet ein Signal nur innerhalb von ±50 Hz um die
+eingestellte Frequenz. In `pluto-advanced-rx` sucht und zentriert es der Knopf
+**Auto Fine-Tune**, in der CLI `pluto-cli rx rade --auto-fine-tune` (bis 350 Hz
+Ablage; für sehr schwache Signale von Hand abstimmen).
+
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
 Reiter "Digimodes" in beiden Apps. Läuft unabhängig vom gerade
 gewählten primären Empfangsmodus (man kann z.B. FM hören und
@@ -262,7 +292,10 @@ gespeichert, DX-Rufzeichen und Rapport einstellbar, Audio-Offset 200–2900 Hz
 (Signal 50 Hz breit), Slot „Next“, „1st (:00/:30)“ oder „2nd (:15/:45)“. PTT
 schaltet die Aussendung für den nächsten passenden UTC-Slot scharf (Countdown
 auf dem PTT-Knopf, ein erneuter Klick bricht ab). Gesendet wird 0,5 s nach
-Slotbeginn, Repeat wiederholt alle 30 s im selben Slot. Das GFSK-Signal wird
+Slotbeginn, Repeat wiederholt alle 30 s im selben Slot. Ist der Sender erst
+mehr als 2,5 s nach Slotbeginn bereit (langsame Verbindung zum Pluto), wird
+nicht mehr gesendet; Apps und Web-TRX melden das, `pluto-cli` versucht es einmal
+im nächsten Slot gleicher Parität. Das GFSK-Signal wird
 direkt als komplexes Basisband erzeugt (USB, kein Hilbert-Umweg), Soundkarte
 und AIOC bekommen dasselbe Signal als Audio. **RX:** USB-Demodulation auf der
 eingestellten Dial-Frequenz (z. B. 14,074 / 144,174 MHz), Dekodierung jedes
@@ -425,7 +458,7 @@ dekodiert. Solange ADS-L aktiv ist, ist der File-Broadcast-Empfang abgeschaltet.
 
 **Empfangstipps:** Das Signal braucht rund 10 dB über dem Rauschen im 200-kHz-Kanal. Beim RTL-SDR stellt
 der Modus eine unveränderte Verstärkung selbst auf 40 dB und beim Verlassen zurück; die allgemeine Vorgabe
-von 20 dB ist hierfür zu wenig. Am Pluto über das Netzwerk für Dauerbetrieb den RX-Puffer 262144 wählen. In `pluto-cli` bleibt der Ton bei ADS-L stumm, in der App
+von 20 dB ist hierfür zu wenig. In `pluto-cli` bleibt der Ton bei ADS-L stumm, in der App
 ist er wie immer aus, bis du den Empfang einschaltest. Ob gerade jemand in der Nähe sendet, zeigt das
 [OGN-Netz](https://www.glidernet.org) (Protokollkennung `OGADSL`); im Test war ADS-L deutlich seltener
 als FLARM.
@@ -577,6 +610,13 @@ weitere Rezepte) in [`pluto_cli/README.md`](pluto_cli/README.md).
 | **AIOC-Adapter / analoges Funkgerät** (z. B. Quansheng UV-K5) | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY (Audio + echtes serielles PTT) | — (kein RX-Backend) |
 | **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
 
+**HackRF-Empfang, Abstimmung neben dem Kanal:** Direkt auf den Kanal abgestimmt
+stört der HackRF schmale Signale mit seinem eigenen Gleichanteil. Der Empfänger
+stimmt ihn deshalb 250 kHz daneben ab und mischt das Signal digital zurück (alle
+Betriebsarten außer ADS-L und ADS-B; WFM hat einen eigenen Versatz). Ungezoomt
+liegt der Kanal im Wasserfall entsprechend neben der Mitte, gezoomt in der Mitte.
+Im DMR-Modus gilt derselbe Versatz auch für Pluto und RTL-SDR.
+
 Geräteauswahl per editierbarem Dropdown ("Device") plus Scan- und
 Connect/Disconnect-Buttons. **Nur `pluto-tx`** hat zusätzlich ein
 "Device Type"-Dropdown (PlutoSDR/HackRF/Soundcard/AIOC/ESP32-S3), das Verbindungsfeld,
@@ -618,6 +658,8 @@ pluto_tx/                 # Sende-App
 ├── lora.py / lora_airtime.py    # LoRa-PHY (gr-lora_sdr), Airtime-Formel + Duty-Cycle-Begrenzer
 ├── meshtastic_codec.py         # Meshtastic-Paketformat (Header, AES-CTR, Protobuf)
 ├── meshcore_codec.py / meshcore_identity.py  # MeshCore: Paketformat, Adverts (Ed25519), Gruppentext (AES-ECB+HMAC), Knotenidentität
+├── dmr.py / dmr_codec.py        # DMR senden: Ablauf eines Rufs, GNU-Radio-Block (Bits und Modulation: scripts/install/dmr_tx.c)
+├── lead_throttle.py             # Takt für Datei-Quellen mit Reserve vor dem Gerät
 ├── pocsag.py / pocsag_codec.py  # POCSAG: NRZ-Audio, Codewörter/BCH/Batches/Decoder (auch von der RX-App genutzt)
 ├── aprs_codec.py / aprs.py          # APRS: AX.25 und Infofeld, AFSK-Audio
 ├── jtty_codec.py                # JTTY: wsjt-codec aus WSJT-X als Unterprozess (Senden und Empfang)
@@ -632,6 +674,7 @@ pluto_tx/                 # Sende-App
 pluto_advanced_rx/         # Empfänger-App mit interaktivem Wasserfall
 ├── devices/                  # RX-Geräte-Abstraktionsschicht (Pluto/HackRF/RTL-SDR/Audio)
 ├── waterfall_widget.py         # eigenes pyqtgraph-Wasserfall-Widget
+├── dmr_decoder.py / dmr_ctypes.py  # DMR-Empfang: GNU-Radio-Hülle, ctypes-Anbindung an libplutodmr
 ├── jtty_rx.py / jtty_state.py   # JTTY: Audio an wsjt-codec, wachsende Nachrichten
 ├── aprs_demod.py / aprs_deframer.py / aprs_state.py  # APRS: AFSK-Demodulator (numpy), GNU-Radio-Hülle, Stationen und Nachrichten
 ├── adsl_demod.py / adsl_deframer.py / adsl_state.py  # ADS-L: Burst-Demodulator (numpy), GNU-Radio-Hülle je Kanal, Luftfahrzeugliste
@@ -666,9 +709,7 @@ Averaging standardmäßig 3. RX-Bandbreiten-Presets bis 10 MHz
 ## Bekannte Einschränkungen
 
 - **ADS-L ist noch nicht an echtem Flugverkehr bestätigt**, sondern an synthetischen Signalen und an
-  eigenen Testpaketen über Funk. Empfangen wird nur das M-Band. Am Pluto über das Netzwerk ist für
-  Dauerbetrieb ein großer RX-Puffer (262144) sinnvoll, mit dem Standardpuffer traten vereinzelt
-  Überläufe auf.
+  eigenen Testpaketen über Funk. Empfangen wird nur das M-Band.
 - **Meshtastic ist ein Basis-Digimode, kein vollwertiger Mesh-Knoten**:
   gesendet wird eine Textnachricht als Broadcast (kein NodeInfo/Position,
   keine Empfangsbestätigungen, kein Weiterleiten fremder Pakete), nur der
@@ -692,9 +733,11 @@ Averaging standardmäßig 3. RX-Bandbreiten-Presets bis 10 MHz
   RX-Bandbreite, verschiebt das messbar den tatsächlich gesendeten Takt.
   RX allein ist nicht betroffen. Workaround bis zu einer echten Lösung:
   RX-Bandbreite nicht während aktiver Sendung ändern.
-- **5/10 MHz RX-Bandbreite nur eingeschränkt nutzbar**: die
-  `ip:plutoplus.local`-Netzwerkverbindung (IIOD-Protokoll) schafft nur
-  ~4,7-4,9 MSa/s, darüber gibt es Overruns/abgehacktes Audio.
+- **Große RX-Bandbreiten am Pluto über das Netzwerk sind unvollständig**: bei
+  10 MS/s kamen nur rund 6 MSa/s an, der Rest fehlt ohne Meldung. Für schmale
+  Betriebsarten die Standardbandbreite lassen. Der RX-Puffer steht in den
+  Empfängern auf 262144; mit 32768 gingen schon bei 2,5 MS/s Daten verloren,
+  524288 war bei 10 MS/s schlechter.
 - **FreeDV-Rufzeichen/Stationskennung ist dauerhaft deaktiviert** — ein
   bestätigter Bug in der gepackten `libcodec2` (1.2.0-4) führt beim
   Verknüpfen des Textkanals zu einem reproduzierbaren Absturz.
@@ -729,7 +772,14 @@ Repositories steht unter GPLv3. Die Kopie erzeugt `tools/sync-espdr.sh`, der Sta
 Die optionalen Abhängigkeiten `gr-m17` (GPLv2), `rade_c`/RADE
 (BSD-2-Clause) und `ft8_lib` (MIT) werden von `./install.sh m17`/`rade`/
 `ft8` separat aus ihren jeweiligen Quellen gebaut, nicht in diesem Repo
-vendort. WSJT-X (`jt9`, GPLv3) wird als eigenständiges Programm aufgerufen.
+vendort. Das gilt auch für `./install.sh dmr`: Der DMR-Decoder aus
+[esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) steht
+unter **GPL-3.0-only**, ebenso die beiden C-Dateien `scripts/install/dmr_*.c`,
+die darauf aufbauen, und damit die gebaute `libplutodmr.so`.
+[mbelib-neo](https://github.com/arancormonk/mbelib-neo) (GPL-2.0-or-later)
+dekodiert und kodiert AMBE+2, wofür Patente bestehen können
+([Hinweis des Projekts](https://github.com/arancormonk/mbelib-neo/blob/main/legal/patents.md));
+deshalb ist DMR nicht im `.deb` enthalten. WSJT-X (`jt9`, GPLv3) wird als eigenständiges Programm aufgerufen.
 `pluto_tx/js8_tables.py` ist aus dem JS8Call-Quelltext (GPLv3) abgeleitet;
 `./install.sh js8` klont JS8Call separat und baut `tools/js8ref` gegen die
 unveränderten Quellen.
@@ -738,6 +788,8 @@ unveränderten Quellen.
 
 - [gr-m17](https://github.com/M17-Project/gr-m17) / [M17-Project](https://m17project.org/) — offener Digitalsprache-Standard
 - [freedv/rade_c](https://github.com/freedv/rade_c) — RADE (Radio Autoencoder)
+- [kbeckmann/esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) — DMR-Decoder
+- [mbelib-neo](https://github.com/arancormonk/mbelib-neo) — AMBE+2-Sprachdecoder
 - [FreeDV](https://freedv.org/) / [codec2](https://github.com/drowe67/codec2) — HF-Digitalsprache
 - [kgoba/ft8_lib](https://github.com/kgoba/ft8_lib) und [WSJT-X](https://wsjt.sourceforge.io/) — FT8
 - [JS8Call](http://js8call.com/) (KN4CRD) und [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) — JS8

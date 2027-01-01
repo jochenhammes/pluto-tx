@@ -4,6 +4,7 @@ pluto_tx/_silence.wav
 gr-m17/
 rade_c/
 ft8_lib/
+dmr_build/
 gr-lora_sdr/
 # Local working notes/briefings -- not meant to be synced to GitHub.
 install-improvements.md

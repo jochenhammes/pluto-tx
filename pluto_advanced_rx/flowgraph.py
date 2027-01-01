@@ -47,6 +47,8 @@ from .pocsag_deframer import PocsagDeframer
 from .adsl_deframer import AdslDeframer
 from .adsb_deframer import AdsbDeframer
 from .aprs_deframer import AprsDeframer
+from . import dmr_ctypes
+from .dmr_decoder import DmrDecoder
 from . import adsl_demod
 from pluto_tx.lora_airtime import cr_index as _lora_cr_index
 
@@ -90,6 +92,25 @@ except ImportError:
     _m17 = None
     M17_AVAILABLE = False
 
+# DMR receive is optional too: ./install.sh dmr builds libplutodmr.so (see dmr_ctypes.py).
+DMR_AVAILABLE = dmr_ctypes.DMR_AVAILABLE
+
+
+class LevelNormalizer(gr.hier_block2):
+    """Scales a complex signal to an RMS of 1, however weak it arrives: a Costas loop and a symbol timing loop work
+    with errors that grow with the signal's level."""
+
+    def __init__(self, alpha: float):
+        gr.hier_block2.__init__(self, "LevelNormalizer", gr.io_signature(1, 1, gr.sizeof_gr_complex),
+                                gr.io_signature(1, 1, gr.sizeof_gr_complex))
+        rms = blocks.rms_cf(alpha)
+        floor = blocks.add_const_ff(1e-12)  # never divide by zero on silence
+        as_complex = blocks.float_to_complex()
+        divide = blocks.divide_cc()
+        self.connect(self, (divide, 0))
+        self.connect(self, rms, floor, as_complex, (divide, 1))
+        self.connect(divide, self)
+
 
 class AdvancedRxFlowgraph(gr.top_block):
     MODE_FM = 0
@@ -99,6 +120,7 @@ class AdvancedRxFlowgraph(gr.top_block):
     MODE_BASEBAND = 4
     MODE_LSB = 5  # shares the SSB branch/selector port; only the filter's side differs
     MODE_WFM = 6  # broadcast FM, stereo: its own decoder (wfm.py) and two audio channels, fixed at construction like a digimode
+    MODE_DMR = 7  # digital voice, receive only (dmr_decoder.py), a producer of its own like RADE and M17
 
     def __init__(self, uri=None, frequency=config.DEFAULT_FREQUENCY,
                  sample_rate=None, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -109,7 +131,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  ssb_demod_width_hz=config.SSB_DEMOD_WIDTH_DEFAULT_HZ, device_type="pluto",
                  gain_values=None, on_filebroadcast_frame=None, on_psk31_char=None,
                  psk31_tone_hz=config.PSK31_DEFAULT_TONE_HZ, audio_device="",
-                 on_m17_fields=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
+                 on_m17_fields=None, on_dmr_event=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
                  on_rtty_char=None, rtty_mark_hz=config.RTTY_MARK_HZ_DEFAULT,
                  rtty_shift_hz=config.RTTY_SHIFT_HZ_DEFAULT, rtty_baud_rate=config.RTTY_BAUD_RATE_DEFAULT,
                  rtty_reverse=False, active_digimode=None, buffer_size=None,
@@ -120,7 +142,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  on_js8_decodes=None, js8_submodes=config.JS8_DEFAULT_SUBMODES,
                  js8_backend=config.JS8_DECODER_BACKEND, on_adsl_packet=None, on_adsb_message=None, on_aprs_frame=None,
                  on_jtty_update=None, jtty_rxfreq_hz=config.JTTY_RX_FREQ_HZ, jtty_tolerance_hz=config.JTTY_RX_TOLERANCE_HZ,
-                 wfm_stereo=True, wfm_deemphasis_us=config.WFM_DEEMPHASIS_DEFAULT_US):
+                 wfm_stereo=True, wfm_deemphasis_us=config.WFM_DEEMPHASIS_DEFAULT_US, rade_auto_tune=False):
         """uri doubles as the generic "connection" string for every backend
         (a libiio URI for Pluto, a serial/Soapy-args string for HackRF) --
         default is None, NOT config.DEFAULT_URI: that Pluto-specific default
@@ -165,15 +187,23 @@ class AdvancedRxFlowgraph(gr.top_block):
             demod_mode = self.MODE_FM
         if demod_mode == self.MODE_M17 and not M17_AVAILABLE:
             demod_mode = self.MODE_FM  # same reasoning as MODE_RADE's fallback above
+        if demod_mode == self.MODE_DMR and not DMR_AVAILABLE:
+            demod_mode = self.MODE_FM
         self.wfm = None  # the WfmDecoder of MODE_WFM, else None
         # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
         # outside the 240 kHz channel. nominal_freq_hz stays the station; the waterfall's centre is the device's.
         self.lo_offset_hz = wfm_decoder.LO_OFFSET_HZ if demod_mode == self.MODE_WFM else 0.0
+        self.lo_rotator = None  # the narrow-band modes may have an LO offset too, see _lo_offset_for()
         self.demod_mode = demod_mode  # tracked so set_demod_mode() knows the PREVIOUS producer to swap away from
 
         self.nominal_freq_hz = float(frequency)
         self.fine_offset_hz = 0.0
         self._freq_lock = threading.RLock()  # a poll of the radio must not undo a retune in progress on another thread
+
+        device_class = devices.DEVICE_REGISTRY[device_type]
+        if demod_mode != self.MODE_WFM:
+            self.lo_offset_hz = self._lo_offset_for(device_class, sample_rate or device_class.default_sample_rate_hz,
+                                                    demod_mode, active_digimode)
 
         self.device = devices.build_device(
             device_type, connection=uri, frequency_hz=self.nominal_freq_hz - self.lo_offset_hz,
@@ -203,6 +233,18 @@ class AdvancedRxFlowgraph(gr.top_block):
         # enable/disable toggle is needed.
         self.fft_probe = FftProbe(fft_size, self.sample_rate, config.WATERFALL_WINDOW, config.FFT_COMPUTE_RATE_HZ)
         self.connect(self.pluto_source, self.fft_probe)
+        # Zooming in magnifies around the channel, not around an LO offset beside it.
+        self.fft_probe.set_view_offset(self.lo_offset_hz)
+
+        # Everything that expects the channel in the middle of the I/Q taps this, not pluto_source: it mixes the LO offset
+        # back (_lo_offset_for()) and passes through when there is none. The waterfall keeps the raw spectrum, see
+        # spectrum_center_hz().
+        self.baseband_source = self.pluto_source
+        if (demod_mode != self.MODE_WFM and not self.device.is_audio_only()
+                and (DMR_AVAILABLE or self.device.dc_avoid_offset_hz)):
+            self.lo_rotator = blocks.rotator_cc(-2 * math.pi * self.lo_offset_hz / self.sample_rate)
+            self.connect(self.pluto_source, self.lo_rotator)
+            self.baseband_source = self.lo_rotator
 
         if demod_mode == self.MODE_WFM:
             if self.device.is_audio_only() or self.sample_rate < wfm_decoder.MIN_SAMPLE_RATE_HZ:
@@ -253,23 +295,21 @@ class AdvancedRxFlowgraph(gr.top_block):
             # finding: rational_resampler_ccf's auto-designed taps corrupt
             # phase-continuous GFSK badly enough to break the receiver's own
             # symbol clock recovery, even in a lossless software round-trip.
-            # Every RX_BANDWIDTH_PRESETS entry is a clean multiple of
-            # FILEBROADCAST_WORKING_RATE_HZ by construction (confirmed:
-            # {1M,2.5M,5M,8M,10M} all divide evenly by 500kHz), so fb_interp is
-            # 1 (pure decimation) for every currently offered preset -- gain=
-            # fb_interp (not hardcoded 1.0) stays correct even if that ever
-            # changes: an interpolating (fb_interp>1) stage needs its taps
-            # scaled by the interpolation factor, the same reasoning already
-            # documented for pluto_tx's M17 RRC filter and this mode's own
-            # mirror-image TX resampler.
+            # Pluto's and HackRF's rates are multiples of
+            # FILEBROADCAST_WORKING_RATE_HZ (fb_interp is 1), most RTL-SDR rates
+            # are not. An interpolating stage needs its taps scaled by the
+            # interpolation factor (gain) AND designed for the interpolated
+            # rate.
+            # The taps run at the interpolated rate. Designed for sample_rate they were fb_interp times too wide
+            # (2.4 MS/s on an RTL-SDR: interpolation 5): noise from beside the signal folded into it.
             fb_taps = firdes.low_pass(
-                float(fb_interp), self.sample_rate, config.FILEBROADCAST_WORKING_RATE_HZ / 2 * 0.9,
+                float(fb_interp), self.sample_rate * fb_interp, config.FILEBROADCAST_WORKING_RATE_HZ / 2 * 0.9,
                 config.FILEBROADCAST_WORKING_RATE_HZ * 0.3, window.WIN_HAMMING,
             )
             self.filebroadcast_rx_resampler = filter.rational_resampler_ccf(
                 interpolation=fb_interp, decimation=fb_decim, taps=fb_taps,
             )
-            self.connect(self.pluto_source, self.filebroadcast_rx_resampler)
+            self.connect(self.baseband_source, self.filebroadcast_rx_resampler)
             fb_sensitivity = 2 * math.pi * config.FILEBROADCAST_DEVIATION_HZ / config.FILEBROADCAST_WORKING_RATE_HZ
             # gain_mu explicitly set (NOT gfsk_demod's own default 0.175) --
             # Phase 0's confirmed real-hardware finding: the default loop
@@ -316,7 +356,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.connect(self.audio_rotator, self.if_filter)
         else:
             self.audio_rotator = None
-            self.connect(self.wfm.channel if self.wfm is not None else self.pluto_source, self.if_filter)
+            self.connect(self.wfm.channel if self.wfm is not None else self.baseband_source, self.if_filter)
 
         # --- FM branch: quadrature demod, then an audio low-pass to clean
         # up demod noise above the voice band. fm_channel_filter is a
@@ -476,7 +516,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
             self.connect(self.if_filter, self.rade_rx_resampler)
-            self.rade_decoder = RadeDecoder()
+            self.rade_decoder = RadeDecoder(auto_tune=rade_auto_tune)
             self.connect(self.rade_rx_resampler, self.rade_decoder)
             self.rade_short_to_float = blocks.short_to_float(1, 32767.0)
             self.connect(self.rade_decoder, self.rade_short_to_float)
@@ -557,6 +597,16 @@ class AdvancedRxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
             self.connect(self.m17_short_to_float, self.m17_audio_resampler_up)
+
+        # --- DMR branch (optional, see DMR_AVAILABLE above). Taps if_filter like RADE and M17, brought to the
+        # decoder's 100 kS/s; the decoder has its own channel filter and FM discriminator and puts out 48 kHz
+        # speech (== config.AUDIO_RATE). It only works while MODE_DMR is selected (set_demod_mode()).
+        self.dmr_decoder = None
+        if DMR_AVAILABLE:
+            self.dmr_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dmr_ctypes.SAMPLE_RATE)
+            self.dmr_decoder = DmrDecoder(on_dmr_event, khz=self.nominal_freq_hz / 1e3,
+                                          active=demod_mode == self.MODE_DMR)
+            self.connect(self.if_filter, self.dmr_rx_resampler, self.dmr_decoder)
 
         # --- Digimodes (PSK31, RTTY -- more may be added later). `self.
         # active_digimode` (None/"psk31"/"rtty") selects which ONE
@@ -641,6 +691,8 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.psk31_tone_filter = filter.freq_xlating_fir_filter_ccf(
             psk31_decim, psk31_xlate_taps, self.psk31_tone_center_hz, self.if_rate,
         )
+        # Over the air the signal is tiny; without this a few tens of Hz of frequency error left the loop unlocked.
+        self.psk31_level = LevelNormalizer(1.0 / (config.PSK31_LEVEL_TIME_S * self.psk31_working_rate))
         self.psk31_costas_loop = digital.costas_loop_cc(config.PSK31_LOOP_BW, 2, False)
         self.psk31_complex_to_real = blocks.complex_to_real()
         psk31_sps = self.psk31_working_rate / config.PSK31_SYMBOL_RATE_HZ
@@ -672,13 +724,14 @@ class AdvancedRxFlowgraph(gr.top_block):
             # running flowgraph and costs nothing -- confirmed
             # empirically. Wiring only part of an inactive chain (e.g.
             # just skipping the if_filter tap but still connecting
-            # psk31_tone_filter->psk31_costas_loop) does NOT work: it
+            # psk31_tone_filter->psk31_level) does NOT work: it
             # still makes psk31_tone_filter part of the graph (as a
             # connect() source), so its own required input is still
             # validated and found lacking -- confirmed the hard way while
             # building this.
             self.connect(self.if_filter, self.psk31_tone_filter)
-            self.connect(self.psk31_tone_filter, self.psk31_costas_loop)
+            self.connect(self.psk31_tone_filter, self.psk31_level)
+            self.connect(self.psk31_level, self.psk31_costas_loop)
             self.connect(self.psk31_costas_loop, self.psk31_complex_to_real)
             self.connect(self.psk31_complex_to_real, self.psk31_symbol_sync)
             self.connect(self.psk31_symbol_sync, self.psk31_slicer)
@@ -984,6 +1037,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             self._null_sink_rade = blocks.null_sink(gr.sizeof_float)
         if M17_AVAILABLE:
             self._null_sink_m17 = blocks.null_sink(gr.sizeof_float)
+        if DMR_AVAILABLE:
+            self._null_sink_dmr = blocks.null_sink(gr.sizeof_float)
         producers = self._audio_producer_map()
         active_producer = producers[self.demod_mode]
         self.connect(active_producer, self.nf_gain)
@@ -1018,6 +1073,17 @@ class AdvancedRxFlowgraph(gr.top_block):
         if self.rx_mute_right is not None:
             self.connect(self.rx_mute_right, (self.audio_sink, 1))
 
+    @classmethod
+    def _lo_offset_for(cls, device_class, sample_rate, demod_mode, digimode):
+        """How far below the channel the device is tuned (not for MODE_WFM, which has its own, wfm.LO_OFFSET_HZ).
+        ADS-L and ADS-B take the full-rate spectrum as it is."""
+        if device_class.is_audio_only() or digimode in ("adsl", "adsb"):
+            return 0.0
+        offset = device_class.dc_avoid_offset_hz
+        if demod_mode == cls.MODE_DMR:
+            offset = max(offset, config.DMR_LO_OFFSET_HZ)
+        return min(offset, sample_rate / 4)
+
     def _audio_tuning_hz(self):
         """What the rotator shifts on an audio device. A transceiver tunes itself: an RF frequency here would move its audio
         out of the band."""
@@ -1033,6 +1099,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.audio_rotator.set_phase_inc(-2 * math.pi * self._audio_tuning_hz() / self.sample_rate)
         if self.audio_rotator is None or self.device.has_frequency_control():
             self.device.set_frequency(actual - self.lo_offset_hz)
+        if self.dmr_decoder is not None:
+            self.dmr_decoder.set_frequency_khz(actual / 1e3)
         for channel_hz, xlate, _demod, _deframer in self.adsl_channels:
             xlate.set_center_freq(channel_hz - actual)
         if self.adsl_channels:
@@ -1120,7 +1188,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             lp.spreading_factor, lora_bw, _lora_cr_index(lp.coding_rate),
             center_freq_hz=self.nominal_freq_hz, preamb_len=lp.preamble_len, sync_word=lp.sync_word,
         )
-        self.connect(self.pluto_source, resampler)
+        self.connect(self.baseband_source, resampler)
         self.connect(resampler, decoder)
         self.msg_connect(decoder, "msg", deframer, "msg")
         return resampler, decoder
@@ -1138,6 +1206,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             producers[self.MODE_RADE] = self.rade_audio_resampler_up
         if M17_AVAILABLE:
             producers[self.MODE_M17] = self.m17_audio_resampler_up
+        if DMR_AVAILABLE:
+            producers[self.MODE_DMR] = self.dmr_decoder
         if self.wfm is not None:
             producers[self.MODE_WFM] = self.wfm.left  # the right channel follows on its own path, see rx_mute_right
         return producers
@@ -1149,6 +1219,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             return self._null_sink_rade
         if M17_AVAILABLE and producer is self.m17_audio_resampler_up:
             return self._null_sink_m17
+        if DMR_AVAILABLE and producer is self.dmr_decoder:
+            return self._null_sink_dmr
         raise ValueError(f"no null_sink registered for producer {producer!r}")
 
     def set_demod_mode(self, mode: int):
@@ -1176,8 +1248,19 @@ class AdvancedRxFlowgraph(gr.top_block):
             finally:
                 self.unlock()
 
-        if mode in (self.MODE_RADE, self.MODE_M17):
-            return  # both bypass demod_selector entirely, nothing to retap there
+        if self.dmr_decoder is not None:
+            self.dmr_decoder.set_active(mode == self.MODE_DMR)
+        if self.lo_rotator is not None:
+            offset = self._lo_offset_for(type(self.device), self.sample_rate, mode, self.active_digimode)
+            if offset != self.lo_offset_hz:
+                with self._freq_lock:
+                    self.lo_offset_hz = offset
+                    self.lo_rotator.set_phase_inc(-2 * math.pi * offset / self.sample_rate)
+                    self.fft_probe.set_view_offset(offset)
+                    self._retune()
+
+        if mode in (self.MODE_RADE, self.MODE_M17, self.MODE_DMR):
+            return  # they bypass demod_selector entirely, nothing to retap there
 
         if mode in (self.MODE_SSB, self.MODE_LSB):
             self.ssb_filter.set_taps(self._ssb_taps(self.ssb_demod_width_hz, mode == self.MODE_LSB))
@@ -1389,40 +1472,25 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.rtty_deframer.set_reverse(self.rtty_reverse)
 
     def rtty_afc_step(self):
-        """Structural mirror of psk31_afc_step() -- see its own docstring
-        for the shared parts of this design (fixed-nominal search anchor,
-        large deadband, safe/cheap to call often). Two real differences
-        (see config.py's RTTY_AFC section comment for the why): searches
-        for the mark and space peaks SEPARATELY and averages the results
-        into a fresh (mark, shift) pair, instead of one wide centroid
-        search across both tones; search radius scales with the
-        configured (nominal) shift instead of a static constant."""
+        """Moves the band filter onto a signal beside the nominal tones. The
+        shift is the configured one (a station's shift is one of a few fixed
+        values), so only the offset common to both tones is searched for,
+        anchored at the nominal mark frequency like psk31_afc_step(). Safe
+        and cheap to call often; returns the signal's centre, or None if the
+        spectrum does not show both tones."""
         row, self._rtty_afc_gen = self.rtty_afc_probe.get_latest_row(self._rtty_afc_gen)
         if row is None:
             return None
-        radius = self.rtty_shift_hz / 2.0 + config.RTTY_AFC_SEARCH_MARGIN_HZ
-        space_nominal_hz = self.rtty_mark_hz + self.rtty_shift_hz
-        mark_est = rade_autotune.estimate_signal_center(
-            row, center_hz=0.0, span_hz=self.if_rate, freq_hz=self.rtty_mark_hz,
-            radius_hz=radius, threshold_db=config.RTTY_AFC_THRESHOLD_DB,
+        offset = rade_autotune.estimate_tone_pair_offset(
+            row, 0.0, self.if_rate, self.rtty_mark_hz, self.rtty_mark_hz + self.rtty_shift_hz,
+            config.RTTY_AFC_SEARCH_MARGIN_HZ, config.RTTY_AFC_THRESHOLD_DB,
         )
-        space_est = rade_autotune.estimate_signal_center(
-            row, center_hz=0.0, span_hz=self.if_rate, freq_hz=space_nominal_hz,
-            radius_hz=radius, threshold_db=config.RTTY_AFC_THRESHOLD_DB,
-        )
-        if mark_est is None or space_est is None:
+        if offset is None:
             return None
-        est_shift = space_est - mark_est
-        if est_shift <= 0:
-            return None  # nonsensical (space below mark) -- a bad estimate, ignore
-        center_est = (mark_est + space_est) / 2.0
-        current_center = self.rtty_mark_center_hz + self.rtty_shift_center_hz / 2.0
-        if abs(center_est - current_center) > config.RTTY_AFC_DEADBAND_HZ:
-            self.rtty_mark_center_hz = mark_est
-            self.rtty_shift_center_hz = est_shift
+        center_est = self.rtty_mark_hz + offset + self.rtty_shift_hz / 2.0
+        if abs(center_est - self._rtty_center_hz()) > config.RTTY_AFC_DEADBAND_HZ:
+            self.rtty_mark_center_hz = self.rtty_mark_hz + offset
             self.rtty_band_filter.set_center_freq(self._rtty_center_hz())
-            self.rtty_band_filter.set_taps(self._rtty_filter_taps())
-            self.rtty_demod.set_gain(self._rtty_demod_gain())
         return center_est
 
     def shutdown(self):
