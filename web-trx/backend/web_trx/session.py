@@ -268,6 +268,8 @@ class SessionManager:
         "set_level", "view", "rtc_offer", "rtc_close", "ping",
     )
     TX_ALWAYS = ("ptt_on", "js8_auto", "aprs_auto_ack", "couple")
+    # JS8 automation actions that only read: every page asks for them on load, which must not claim the transmitter.
+    JS8_READ_ACTIONS = ("status", "inbox")
     TX_BY_DIRECTION = ("connect", "disconnect", "select_mode", "tune", "set_gain")
     # Microphone modes: over WebRTC the audio arrives later than the PTT release, so the transmitter stays on a little.
     MIC_MODES = ("fm", "ssb", "lsb", "m17", "rade", "dmr")
@@ -559,7 +561,7 @@ class SessionManager:
         uses_tx = request in self.TX_ALWAYS or (request in self.TX_BY_DIRECTION and params.get("direction") == "tx")
         if request == "ptt_off":
             return self._tx_owner in (None, client)   # stopping someone else's transmission is what E-STOP is for
-        if not uses_tx:
+        if not uses_tx or (request == "js8_auto" and params.get("action") in self.JS8_READ_ACTIONS):
             return True
         if self._tx_owner not in (None, client):
             raise SessionError("another browser has the transmitter", code="tx_owned_elsewhere")

@@ -173,6 +173,23 @@ def test_only_one_browser_has_the_transmitter():
             next_event(second, "estop")
 
 
+def test_reading_the_js8_automation_does_not_claim_the_transmitter():
+    """Every page asks for the inbox and the status when it loads."""
+    app = app_for()
+    with TestClient(app) as client:
+        login(client)
+        with client.websocket_connect("/ws") as listener, client.websocket_connect("/ws") as operator:
+            next_event(listener, "hello")
+            next_event(operator, "hello")
+            listener.send_json({"request": "js8_auto", "action": "inbox"})
+            next_event(listener, "js8_inbox")
+            listener.send_json({"request": "js8_auto", "action": "status"})
+            next_event(listener, "js8_auto")
+            connect(operator, "tx")  # would be refused if the listener owned the transmitter now
+            listener.send_json({"request": "js8_auto", "action": "clear_queue"})
+            next_event(listener, "error", code="tx_owned_elsewhere")
+
+
 def test_the_owner_leaving_ends_its_transmission_even_with_others_connected():
     app = app_for()
     with TestClient(app) as client:
