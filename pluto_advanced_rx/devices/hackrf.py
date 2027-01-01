@@ -47,6 +47,9 @@ class HackRFDevice(RxDevice):
     connection_kind = "soapy_args"
     DEFAULT_CONNECTION = ""  # empty dev_args -- Soapy picks the only attached HackRF
 
+    # Tuned straight onto a channel, DMR, M17, POCSAG and APRS decoded nothing and RTTY was garbled (HackRF One, measured
+    # with a Pluto as the transmitter); 250 kHz beside it, the same transmissions decoded.
+    dc_avoid_offset_hz = 250_000.0
     frequency_range_hz = FREQUENCY_RANGE_HZ
     sample_rate_hz_choices = SAMPLE_RATE_HZ_CHOICES
     default_sample_rate_hz = DEFAULT_SAMPLE_RATE_HZ

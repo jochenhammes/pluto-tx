@@ -177,7 +177,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
         # outside the 240 kHz channel. nominal_freq_hz stays the station; the waterfall's centre is the device's.
         self.lo_offset_hz = wfm_decoder.LO_OFFSET_HZ if demod_mode == self.MODE_WFM else 0.0
-        self.lo_rotator = None  # MODE_DMR has an LO offset too, see below
+        self.lo_rotator = None  # the narrow-band modes may have an LO offset too, see _lo_offset_for()
         self.demod_mode = demod_mode  # tracked so set_demod_mode() knows the PREVIOUS producer to swap away from
 
         self.nominal_freq_hz = float(frequency)
@@ -185,8 +185,9 @@ class AdvancedRxFlowgraph(gr.top_block):
         self._freq_lock = threading.RLock()  # a poll of the radio must not undo a retune in progress on another thread
 
         device_class = devices.DEVICE_REGISTRY[device_type]
-        if demod_mode == self.MODE_DMR and not device_class.is_audio_only():
-            self.lo_offset_hz = self._dmr_lo_offset_hz(sample_rate or device_class.default_sample_rate_hz)
+        if demod_mode != self.MODE_WFM:
+            self.lo_offset_hz = self._lo_offset_for(device_class, sample_rate or device_class.default_sample_rate_hz,
+                                                    demod_mode, active_digimode)
 
         self.device = devices.build_device(
             device_type, connection=uri, frequency_hz=self.nominal_freq_hz - self.lo_offset_hz,
@@ -216,6 +217,16 @@ class AdvancedRxFlowgraph(gr.top_block):
         # enable/disable toggle is needed.
         self.fft_probe = FftProbe(fft_size, self.sample_rate, config.WATERFALL_WINDOW, config.FFT_COMPUTE_RATE_HZ)
         self.connect(self.pluto_source, self.fft_probe)
+
+        # Everything that expects the channel in the middle of the I/Q taps this, not pluto_source: it mixes the LO offset
+        # back (_lo_offset_for()) and passes through when there is none. The waterfall keeps the raw spectrum, see
+        # spectrum_center_hz().
+        self.baseband_source = self.pluto_source
+        if (demod_mode != self.MODE_WFM and not self.device.is_audio_only()
+                and (DMR_AVAILABLE or self.device.dc_avoid_offset_hz)):
+            self.lo_rotator = blocks.rotator_cc(-2 * math.pi * self.lo_offset_hz / self.sample_rate)
+            self.connect(self.pluto_source, self.lo_rotator)
+            self.baseband_source = self.lo_rotator
 
         if demod_mode == self.MODE_WFM:
             if self.device.is_audio_only() or self.sample_rate < wfm_decoder.MIN_SAMPLE_RATE_HZ:
@@ -282,7 +293,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.filebroadcast_rx_resampler = filter.rational_resampler_ccf(
                 interpolation=fb_interp, decimation=fb_decim, taps=fb_taps,
             )
-            self.connect(self.pluto_source, self.filebroadcast_rx_resampler)
+            self.connect(self.baseband_source, self.filebroadcast_rx_resampler)
             fb_sensitivity = 2 * math.pi * config.FILEBROADCAST_DEVIATION_HZ / config.FILEBROADCAST_WORKING_RATE_HZ
             # gain_mu explicitly set (NOT gfsk_demod's own default 0.175) --
             # Phase 0's confirmed real-hardware finding: the default loop
@@ -329,12 +340,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.connect(self.audio_rotator, self.if_filter)
         else:
             self.audio_rotator = None
-            if DMR_AVAILABLE and self.wfm is None:
-                # Mixes back the LO offset of MODE_DMR (_dmr_lo_offset_hz()); passes through in every other mode.
-                self.lo_rotator = blocks.rotator_cc(-2 * math.pi * self.lo_offset_hz / self.sample_rate)
-                self.connect(self.pluto_source, self.lo_rotator, self.if_filter)
-            else:
-                self.connect(self.wfm.channel if self.wfm is not None else self.pluto_source, self.if_filter)
+            self.connect(self.wfm.channel if self.wfm is not None else self.baseband_source, self.if_filter)
 
         # --- FM branch: quadrature demod, then an audio low-pass to clean
         # up demod noise above the voice band. fm_channel_filter is a
@@ -1048,9 +1054,16 @@ class AdvancedRxFlowgraph(gr.top_block):
         if self.rx_mute_right is not None:
             self.connect(self.rx_mute_right, (self.audio_sink, 1))
 
-    @staticmethod
-    def _dmr_lo_offset_hz(sample_rate):
-        return min(config.DMR_LO_OFFSET_HZ, sample_rate / 4)
+    @classmethod
+    def _lo_offset_for(cls, device_class, sample_rate, demod_mode, digimode):
+        """How far below the channel the device is tuned (not for MODE_WFM, which has its own, wfm.LO_OFFSET_HZ).
+        ADS-L and ADS-B take the full-rate spectrum as it is."""
+        if device_class.is_audio_only() or digimode in ("adsl", "adsb"):
+            return 0.0
+        offset = device_class.dc_avoid_offset_hz
+        if demod_mode == cls.MODE_DMR:
+            offset = max(offset, config.DMR_LO_OFFSET_HZ)
+        return min(offset, sample_rate / 4)
 
     def _audio_tuning_hz(self):
         """What the rotator shifts on an audio device. A transceiver tunes itself: an RF frequency here would move its audio
@@ -1156,7 +1169,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             lp.spreading_factor, lora_bw, _lora_cr_index(lp.coding_rate),
             center_freq_hz=self.nominal_freq_hz, preamb_len=lp.preamble_len, sync_word=lp.sync_word,
         )
-        self.connect(self.pluto_source, resampler)
+        self.connect(self.baseband_source, resampler)
         self.connect(resampler, decoder)
         self.msg_connect(decoder, "msg", deframer, "msg")
         return resampler, decoder
@@ -1219,7 +1232,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         if self.dmr_decoder is not None:
             self.dmr_decoder.set_active(mode == self.MODE_DMR)
         if self.lo_rotator is not None:
-            offset = self._dmr_lo_offset_hz(self.sample_rate) if mode == self.MODE_DMR else 0.0
+            offset = self._lo_offset_for(type(self.device), self.sample_rate, mode, self.active_digimode)
             if offset != self.lo_offset_hz:
                 with self._freq_lock:
                     self.lo_offset_hz = offset

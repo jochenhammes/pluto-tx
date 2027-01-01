@@ -70,8 +70,8 @@ AUDIO_RATE = 48_000
 
 # DMR occupies a 12.5 kHz channel; for the waterfall overlay only, the decoder has its own fixed filter.
 DMR_CHANNEL_HZ = 12_500
-# In DMR mode the device is tuned this far below the channel and the signal is mixed back digitally: tuned directly,
-# a HackRF did not decode a strong signal at all (its own DC region), 250 kHz beside it the same radio did.
+# In DMR mode every RF device is tuned this far below the channel and the signal is mixed back digitally. A HackRF
+# does that in the other narrowband modes too, see RxDevice.dc_avoid_offset_hz.
 DMR_LO_OFFSET_HZ = 250_000.0
 FM_DEVIATION_HZ = 2500.0  # matches pluto_tx's narrowband voice FM default
 SSB_AUDIO_BAND_HZ = (300.0, 2700.0, 300.0)  # (f_lo, f_hi, trans_width), USB

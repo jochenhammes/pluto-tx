@@ -3415,14 +3415,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rade_status_label.setText("Auto fine-tune: centering frequency...")
         row, _gen = self.tb.fft_probe.get_latest_row(-1)
         if row is not None:
-            center_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
+            tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
             est = rade_autotune.estimate_signal_center(
-                row, center_hz, span_hz, center_hz, config.FINE_TUNE_RANGE_HZ,
+                row, self.tb.spectrum_center_hz(), span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             if est is not None:
-                new_fine = self.tb.fine_offset_hz + (est - center_hz)
+                new_fine = self.tb.fine_offset_hz + (est - tuned_hz)
                 new_fine = max(-config.FINE_TUNE_RANGE_HZ, min(config.FINE_TUNE_RANGE_HZ, new_fine))
                 self.fine_slider.setValue(int(round(new_fine)))
             else:
@@ -3463,10 +3463,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         row, _gen = self.tb.fft_probe.get_latest_row(-1)
         if row is not None:
-            center_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
+            tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
             snr_db = rade_autotune.measure_peak_snr_db(
-                row, center_hz, span_hz, center_hz, config.FINE_TUNE_RANGE_HZ,
+                row, self.tb.spectrum_center_hz(), span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             delta = config.RADE_AUTOTUNE_TARGET_SNR_DB - snr_db
