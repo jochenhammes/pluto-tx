@@ -96,6 +96,22 @@ except ImportError:
 DMR_AVAILABLE = dmr_ctypes.DMR_AVAILABLE
 
 
+class LevelNormalizer(gr.hier_block2):
+    """Scales a complex signal to an RMS of 1, however weak it arrives: a Costas loop and a symbol timing loop work
+    with errors that grow with the signal's level."""
+
+    def __init__(self, alpha: float):
+        gr.hier_block2.__init__(self, "LevelNormalizer", gr.io_signature(1, 1, gr.sizeof_gr_complex),
+                                gr.io_signature(1, 1, gr.sizeof_gr_complex))
+        rms = blocks.rms_cf(alpha)
+        floor = blocks.add_const_ff(1e-12)  # never divide by zero on silence
+        as_complex = blocks.float_to_complex()
+        divide = blocks.divide_cc()
+        self.connect(self, (divide, 0))
+        self.connect(self, rms, floor, as_complex, (divide, 1))
+        self.connect(divide, self)
+
+
 class AdvancedRxFlowgraph(gr.top_block):
     MODE_FM = 0
     MODE_SSB = 1
@@ -675,6 +691,8 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.psk31_tone_filter = filter.freq_xlating_fir_filter_ccf(
             psk31_decim, psk31_xlate_taps, self.psk31_tone_center_hz, self.if_rate,
         )
+        # Over the air the signal is tiny; without this a few tens of Hz of frequency error left the loop unlocked.
+        self.psk31_level = LevelNormalizer(1.0 / (config.PSK31_LEVEL_TIME_S * self.psk31_working_rate))
         self.psk31_costas_loop = digital.costas_loop_cc(config.PSK31_LOOP_BW, 2, False)
         self.psk31_complex_to_real = blocks.complex_to_real()
         psk31_sps = self.psk31_working_rate / config.PSK31_SYMBOL_RATE_HZ
@@ -706,13 +724,14 @@ class AdvancedRxFlowgraph(gr.top_block):
             # running flowgraph and costs nothing -- confirmed
             # empirically. Wiring only part of an inactive chain (e.g.
             # just skipping the if_filter tap but still connecting
-            # psk31_tone_filter->psk31_costas_loop) does NOT work: it
+            # psk31_tone_filter->psk31_level) does NOT work: it
             # still makes psk31_tone_filter part of the graph (as a
             # connect() source), so its own required input is still
             # validated and found lacking -- confirmed the hard way while
             # building this.
             self.connect(self.if_filter, self.psk31_tone_filter)
-            self.connect(self.psk31_tone_filter, self.psk31_costas_loop)
+            self.connect(self.psk31_tone_filter, self.psk31_level)
+            self.connect(self.psk31_level, self.psk31_costas_loop)
             self.connect(self.psk31_costas_loop, self.psk31_complex_to_real)
             self.connect(self.psk31_complex_to_real, self.psk31_symbol_sync)
             self.connect(self.psk31_symbol_sync, self.psk31_slicer)

@@ -319,6 +319,8 @@ PSK31_XLATE_TRANS_HZ = 200.0
 # continuous-tracking headroom on its own; re-verify on real hardware
 # before tuning this independently.
 PSK31_LOOP_BW = 2 * math.pi / 30
+# Averaging time of the level the signal is divided by ahead of the two loops above, many symbols long.
+PSK31_LEVEL_TIME_S = 0.25
 
 # --- PSK31 AFC (frequency-drift compensation) -----------------------------
 # Real over-the-air testing (Phase 0) found a substantial, CONTINUOUSLY
