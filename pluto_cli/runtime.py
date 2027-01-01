@@ -262,7 +262,8 @@ def _run_ft8_series(tb, args, emitter: Emitter):
 
     count = getattr(args, "repeat_count", 1) or 1
     parity = args.slot
-    for i in range(count):
+    i, retried = 0, False
+    while i < count:
         tb.prepare_ft8()
         at, start = tx_ft8.plan_transmission(time.time(), parity, tx_config.FT8_KEY_EARLY_S,
                                              tx_config.FT8_START_IN_SLOT_S, tx_config.FT8_LATE_START_MAX_S)
@@ -278,6 +279,12 @@ def _run_ft8_series(tb, args, emitter: Emitter):
         time.sleep(tb.ft8_hold_s)
         tb.unkey_ptt()
         emitter.emit("unkeyed", mode=PlutoTxFlowgraph.MODE_FT8)
+        if tb.ft8_late_s is not None:
+            emitter.emit("ft8_missed", late_s=round(tb.ft8_late_s, 1), retry=not retried)
+            if not retried:  # once more, in the next slot of the same parity
+                retried = True
+                continue
+        i, retried = i + 1, False
 
 
 # JS8 drift pre-compensation across CLI runs: the drift model (PlutoTxFlowgraph.ft8_drift_hz_per_s()) counts

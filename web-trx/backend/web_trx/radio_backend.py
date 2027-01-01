@@ -1659,6 +1659,11 @@ class GnuRadioBackend(SessionBackend):
                 self.keyed = True
                 self._keyed_at = time.monotonic()
                 hold_s = tb.ft8_hold_s
+                late_s = getattr(tb, "ft8_late_s", None)
+            if late_s is not None:
+                await self._emit_event("error", {"message": f"tx: FT8 not sent, the transmitter was only ready "
+                                                            f"{late_s:.1f} s after the start time"})
+                return hold_s  # 0: unkeyed at once
             await self._emit_event("keyed", {"mode": "ft8", "text": text})
             await self._emit_event("tx_text", {"mode": "ft8", "text": text,
                                                "duration_s": round(tb.ft8_duration_s, 2)})

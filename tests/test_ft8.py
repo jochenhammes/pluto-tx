@@ -6,6 +6,7 @@ import os
 import time
 import unittest
 import wave
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -15,6 +16,7 @@ from pluto_tx import ft8, ft8_ctypes
 from pluto_tx import flowgraph as txf
 from pluto_advanced_rx import ft8_decoder
 from pluto_advanced_rx.ft8_decoder import Ft8SlotDecoder
+from pluto_cli import runtime
 
 FT8 = txf.PlutoTxFlowgraph.MODE_FT8
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -177,6 +179,39 @@ class TxFlowgraphTests(unittest.TestCase):
                 ph = np.unwrap(np.angle(seg))
                 f = np.polyfit(np.arange(len(ph)) / 12000, ph, 1)[0] / (2 * np.pi)
                 self.assertAlmostEqual(f, 1500 + 6.25 * tones[k], delta=0.05)
+
+    def test_a_signal_that_would_start_too_late_is_not_sent(self):
+        fg = txf.PlutoTxFlowgraph(device_type="fake", mode=FT8, ft8_text="CQ DA2JH JO31", ft8_tone_hz=1500.0)
+        fg.start()
+        self.addCleanup(lambda: (fg.stop(), fg.wait()))
+        time.sleep(0.3)
+        unlock = fg.unlock
+        fg.unlock = lambda: (time.sleep(4.0), unlock())  # a Pluto over a slow network
+        fg.ft8_start_at = time.time() + 0.3
+        fg.key_ptt()
+        self.assertIsNotNone(fg.ft8_late_s)
+        self.assertEqual(fg.ft8_hold_s, 0.0)
+        fg.unkey_ptt()
+        time.sleep(0.5)
+        self.assertIsNone(fg.ft8_source.signal_started_at)
+        self.assertFalse(np.any(np.abs(np.array(fg.device.sink.data(), dtype=np.complex64)) > 0.05))
+        fg.unlock = unlock
+        fg.ft8_start_at = time.time() + 4.0  # the next one goes out
+        fg.key_ptt()
+        self.assertIsNone(fg.ft8_late_s)
+        self.assertGreater(fg.ft8_hold_s, fg.ft8_duration_s)
+        fg.unkey_ptt()
+
+    def test_cli_sends_a_missed_transmission_in_the_next_slot(self):
+        late, events = [4.2, None], []
+        tb = SimpleNamespace(ft8_hold_s=0.0, ft8_late_s=None, prepare_ft8=lambda: None, unkey_ptt=lambda: None)
+        tb.key_ptt = lambda: setattr(tb, "ft8_late_s", late.pop(0))
+        emitter = SimpleNamespace(emit=lambda event, **kw: events.append((event, kw)))
+        with mock.patch("pluto_tx.ft8.plan_transmission", lambda now, *a: (now, now)):
+            runtime._run_ft8_series(tb, SimpleNamespace(repeat_count=1, slot="any"), emitter)
+        self.assertEqual([e for e, _ in events],
+                         ["ft8_waiting", "keyed", "unkeyed", "ft8_missed", "ft8_waiting", "keyed", "unkeyed"])
+        self.assertEqual(events[3][1], {"late_s": 4.2, "retry": True})
 
     def test_drift_precompensation_chirp_and_model(self):
         from pluto_tx import config

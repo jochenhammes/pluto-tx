@@ -757,6 +757,8 @@ FT8_KEY_EARLY_S = 3.0
 # Buffering between Ft8TimedSource and the antenna: the source switches to the signal this much early.
 # Measured 0.11 s on a Pluto+ (signal onset vs. slot start in time-stamped RTL-SDR captures).
 FT8_TX_LATENCY_S = 0.11
+# If the signal can only start later than this into its slot (DT +2 s; decoders accept about +2.5 s), it is not sent.
+FT8_TX_MAX_LATE_S = 2.5
 # Reference-oscillator drift of the device while it transmits FT8, pre-compensated with an opposite
 # chirp (PlutoTxFlowgraph.ft8_drift_hz_per_s()), in ppb/s of the carrier frequency:
 #   tx + warmup * exp(-t_since_flowgraph_start / warmup_tau) + cooldown * (1 - exp(-pause / cooldown_tau))

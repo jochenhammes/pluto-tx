@@ -785,6 +785,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self.ft8_start_at = None
         self.ft8_hold_s = 0.0          # keyed time of the current transmission (silence + signal)
         self.ft8_swap_s = None         # duration of the last swap, informational
+        self.ft8_late_s = None         # set when the last one was not sent: how late into its slot it would have been
         # Oscillator drift pre-compensation (see ft8_drift_hz_per_s()): on by default where the device
         # has measured drift parameters (config.FT8_DRIFT_MODEL), off everywhere else.
         self.ft8_drift_comp_enabled = True
@@ -2258,12 +2259,15 @@ class PlutoTxFlowgraph(gr.top_block):
         if drift:
             t = np.arange(len(iq)) / config.AUDIO_RATE
             iq = (iq * np.exp(-1j * np.pi * drift * t * t)).astype(np.complex64)
+        # the latest the signal may start: FT8_TX_MAX_LATE_S into its slot (half a second after start_at at least)
+        latest = None if start_at is None else max(
+            start_at + 0.5, ft8.current_slot_start(start_at) + config.FT8_TX_MAX_LATE_S)
         self.lock()
         try:
             self.disconnect(self.ft8_source, self.ft8_tx_resampler)
             self.disconnect(self.ft8_source, self.ft8_to_audio)
             self.ft8_source = Ft8TimedSource(iq, config.AUDIO_RATE, start_at,
-                                             lead_s=config.FT8_TX_LATENCY_S)
+                                             lead_s=config.FT8_TX_LATENCY_S, latest=latest)
             # small output buffer: little silence queued ahead, so the clock-based switch stays exact
             self.ft8_source.set_max_output_buffer(2048)
             self.connect(self.ft8_source, self.ft8_tx_resampler)
@@ -2271,8 +2275,14 @@ class PlutoTxFlowgraph(gr.top_block):
         finally:
             self.unlock()
         self.ft8_swap_s = time.monotonic() - t0
+        self.ft8_late_s = None
+        if start_at is not None and time.time() + config.FT8_TX_LATENCY_S > start_at:  # the swap overran
+            self.ft8_source.decided.wait(1.0)
+            if self.ft8_source.missed:
+                self.ft8_late_s = (time.time() + config.FT8_TX_LATENCY_S
+                                   - ft8.current_slot_start(start_at) - config.FT8_START_IN_SLOT_S)
         wait_s = 0.0 if start_at is None else max(0.0, start_at - time.time())
-        self.ft8_hold_s = wait_s + len(self._ft8_iq) / config.AUDIO_RATE
+        self.ft8_hold_s = 0.0 if self.ft8_late_s is not None else wait_s + len(self._ft8_iq) / config.AUDIO_RATE
 
     # --- JS8 ------------------------------------------------------------
     def set_js8_message(self, frames, submode=None, tone_hz=None):

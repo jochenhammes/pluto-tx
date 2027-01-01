@@ -2493,9 +2493,14 @@ class MainWindow(QtWidgets.QMainWindow):
             self._repeat_update_button()
         else:
             self.ptt_button.setText("FT8 sending (click to stop)")
-        slot = ft8.current_slot_start(self._ft8_start_at)
-        self.ft8_sent_log.append(f"{time.strftime('%H%M%S', time.gmtime(slot))}  {self.ft8_offset_spin.value():4d} Hz  "
-                                 f"{self.ft8_message_edit.text().strip().upper()}")
+        if self.tb.ft8_late_s is not None:
+            self.status_label.setText(f"FT8 not sent: the transmitter was only ready {self.tb.ft8_late_s:.1f} s "
+                                      "after the start time. Try again.")
+        else:
+            slot = ft8.current_slot_start(self._ft8_start_at)
+            self.ft8_sent_log.append(f"{time.strftime('%H%M%S', time.gmtime(slot))}  "
+                                     f"{self.ft8_offset_spin.value():4d} Hz  "
+                                     f"{self.ft8_message_edit.text().strip().upper()}")
         hold_s = self.tb.ft8_hold_s
         QtCore.QTimer.singleShot(int(hold_s * 1000), lambda: self._finish_ft8_auto_unkey(token, epoch))
         QtCore.QTimer.singleShot(int((hold_s + config.FT8_AUTO_UNKEY_WATCHDOG_S) * 1000),
