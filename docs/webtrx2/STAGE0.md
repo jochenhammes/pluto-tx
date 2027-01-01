@@ -29,6 +29,29 @@ Wie gemessen: Datenraten und Zeilen am WebSocket mit einem Testclient, Opus mit 
 (nur in „Voll“). Der Empfangsweg ist die Zeit vom Loslassen der PTT (Träger sofort weg) bis das Rauschen
 wieder im empfangenen Ton liegt; er enthält das Abschalten des Senders und ist damit eine Obergrenze.
 
+## Dauerlauf mit zwei Empfängern (Plan Stufe 3)
+
+Eine Stunde am 2027-01-01/02: Pluto als RX 1 und TX, HackRF als RX 2 mit 2 MS/s, beide in USB auf
+433,450 MHz, sechs RTTY-Durchgänge über den Pluto. Gemessen ist der angekommene Ton je Minute.
+
+| | RX 1 (Pluto) | RX 2 (HackRF) |
+|---|---|---|
+| Angekommener Ton über die Stunde | 99,48 % | 100,00 % |
+| Schlechteste Minute | 96,6 % | 99,9 % |
+| Minuten unter 99 % | 11 von 60 | 0 |
+| Längste Pause zwischen zwei Tonpaketen | 173 ms | 182 ms |
+
+Keine Fehler, keine Abstürze; Arbeitsspeicher 897 → 955 MB, Zuwachs vor allem bei den Durchgängen.
+**Das Kriterium „ohne Sample-Verlust“ ist für den Pluto nicht erfüllt.**
+
+- Der Verlust entsteht an der Quelle (der Pluto liefert die Werte nicht), nicht auf dem Weg zum Browser.
+- Mit dem HackRF bei 4 MS/s als RX 2 fehlten dem Pluto 5–8 %. Web-TRX startet den HackRF deshalb mit 2 MS/s.
+- Ohne Wirkung oder schlechter: RADE-Dekoder und Datei-Broadcast stilllegen (mehr Verlust), größerer
+  Ausgangspuffer der Quelle, niedrigere Priorität für RX 2. Der größere libiio-Puffer (524 288) halbiert
+  den Verlust ungefähr, kostet aber 0,1 s Verzögerung.
+- Bei 2 MS/s hatte der HackRF nur 15 Wasserfall-Zeilen je Sekunde (eine je Datenblock). Behoben, jetzt 25;
+  der Dauerlauf oben lief noch ohne diese Korrektur.
+
 ## Rechenlast
 
 Prozent eines Kerns, 8 Kerne vorhanden.
@@ -61,6 +84,8 @@ dieselben wie in den Qt-Apps.
   rund 2 s nach. Am Kabel nicht gemessen.
 - **DMR am Pluto, HackRF als Sender daneben:** einzelne Rufe kamen zweigeteilt an, der RTL-SDR hörte
   dieselbe Aussendung durchgehend. Ursache nicht untersucht.
+- **Pluto mit zwei Empfängern:** rund 0,5 % Sample-Verlust, siehe Dauerlauf. Abhilfe wäre, im Empfänger nur
+  die Zweige der gewählten Betriebsart zu bauen (Änderung in `pluto_advanced_rx`, betrifft die Qt-App).
 - Nicht gemessen: Verlust und Laufzeit mit `tc netem`, Gegenprobe der Datenraten mit `tcpdump`, das alte
   Web-TRX als Vergleich, VPN.
 - **iPad und iPhone** (Mikrofon, Sperrbildschirm, Unterbrechungen) brauchen den Betreiber.

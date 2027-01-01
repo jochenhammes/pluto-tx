@@ -1012,6 +1012,9 @@ class GnuRadioBackend(SessionBackend):
             tb.web_trx_level_probe = probe
             tb.set_fft_size(int(st.gains.get("fft_size", DEFAULT_FFT_SIZE)))
             tb.fft_probe.set_compute_rate(SPECTRUM_COMPUTE_HZ)
+            # The probe makes at most one row per call. A HackRF's blocks of 131072 samples would be only 15 rows/s at
+            # 2 MS/s, so it gets them in pieces of one row's length.
+            tb.fft_probe.set_max_noutput_items(int(tb.sample_rate / SPECTRUM_COMPUTE_HZ))
             for name in ("fft_zoom", "fft_avg"):
                 if name in st.gains and not (name == "fft_zoom" and rx_config.fixed_tune_frequency(mode) is not None):  # its own view
                     _apply_rx_gain(tb, name, st.gains[name])
