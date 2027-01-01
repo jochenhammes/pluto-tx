@@ -26,6 +26,10 @@ Dieser HackRF braucht zum Senden keine Korrektur.
 und Terminator kommen an, die Sprachhüllkurve passt zum Original. 99-%-Bandbreite 7,6 kHz (DMR: 7K60),
 Nachbarkanal rund −62 dB, zwischen den Bursts ist das Basisband null.
 
+**Burst-Takt über Funk** (2027-01-01): dreimal Pluto und einmal HackRF als Sender, RTL-SDR als Empfänger, je ein Ruf:
+254 von 254 Bursts im Abstand von 60 ms. Vorher kamen am Pluto einzelne Bursts bis 17 ms zu spät; die Pufferreserve
+dagegen prüft `tests/test_dmr_tx.py` (`TimingTests`).
+
 Nicht geprüft: ob ein Funkgerät Signal und Sprache annimmt. Encoder und Decoder stammen aus derselben Bibliothek,
 ein gemeinsamer Fehler fiele so nicht auf. Auch nicht geprüft: das HF-Signal selbst (LO-Rest in den Pausen,
 Flanken, Frequenz).
@@ -52,8 +56,6 @@ zweiten SDR mitschneiden (`rx dmr` und Wasserfall).
 ## Offen
 
 - LO-Rest in den Sendepausen messen, ggf. mit LO-Ablage aus dem Kanal schieben.
-- Burst-Takt am echten Pluto nachmessen. Ohne die Reserve kamen einzelne Bursts bis 17 ms zu spät; in Software
-  nachgestellt und behoben (`tests/test_dmr_tx.py`, `TimingTests`), am Gerät noch nicht bestätigt.
 - Web-TRX kennt DMR noch nicht.
 
 ## Relais (Forschung, nicht gebaut)

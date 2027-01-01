@@ -230,7 +230,8 @@ Rufzeichen geht als Talker Alias mit. Beispiel:
 `pluto-cli tx dmr --freq 433450000 --src-id <deine ID> --callsign <Rufzeichen>`
 (Talkgroup 9, Color Code 1). Nach dem Loslassen der PTT läuft der Sender noch
 etwa eine Sekunde: Der Superframe wird zu Ende gesendet, dann der Terminator.
-Relaisbetrieb geht nicht. Noch mit keinem DMR-Funkgerät geprüft; Anleitung zum
+Relaisbetrieb geht nicht. Über Funk mit Pluto und HackRF gesendet und mit einem
+RTL-SDR empfangen, mit einem DMR-Funkgerät noch nicht geprüft; Anleitung zum
 Test in [docs/DMR_TX_PLAN.md](docs/DMR_TX_PLAN.md).
 
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
@@ -598,6 +599,13 @@ weitere Rezepte) in [`pluto_cli/README.md`](pluto_cli/README.md).
 | **Xiegu X6200** mit OpenX6X00 (USB-Audio und Hamlib-CAT, siehe [`docs/x6200/SPEC.md`](docs/x6200/SPEC.md)) | SSB, LSB, FreeDV 2020, RADE, Waterfall Writer, PSK31, RTTY, FT8, JS8, JTTY | SSB, LSB, RADE, die Digimodes über Audio; Abstimmung über CAT |
 | **AIOC-Adapter / analoges Funkgerät** (z. B. Quansheng UV-K5) | FM, RADE, Waterfall Writer, PSK31, RTTY, POCSAG, APRS, FT8, JS8, JTTY (Audio + echtes serielles PTT) | — (kein RX-Backend) |
 | **ESP32-S3-Board** (nur 13 cm, experimentell) | FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV, RADE (Frequenz 2320–2450 MHz; Empfänger braucht AFC) | — (kein RX-Backend) |
+
+**HackRF-Empfang, Abstimmung neben dem Kanal:** Direkt auf den Kanal abgestimmt
+stört der HackRF schmale Signale mit seinem eigenen Gleichanteil. Der Empfänger
+stimmt ihn deshalb 250 kHz daneben ab und mischt das Signal digital zurück (alle
+Betriebsarten außer ADS-L und ADS-B; WFM hat einen eigenen Versatz). Ungezoomt
+liegt der Kanal im Wasserfall entsprechend neben der Mitte, gezoomt in der Mitte.
+Im DMR-Modus gilt derselbe Versatz auch für Pluto und RTL-SDR.
 
 Geräteauswahl per editierbarem Dropdown ("Device") plus Scan- und
 Connect/Disconnect-Buttons. **Nur `pluto-tx`** hat zusätzlich ein
