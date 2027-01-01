@@ -23,6 +23,9 @@ Dies ist ein Konzept. Gebaut ist davon noch nichts. Die Bildschirme im Design-Ca
 - Deutsch und Englisch, weitere Sprachen möglich.
 - FT8-Ansicht mit kleiner Karte der Signalherkunft.
 - DMR senden und empfangen.
+- Relais-Betrieb mit Ablage, auch mit getrennten Geräten für Senden und Empfangen; Frequenzspeicher; Aufnahme des Empfangs.
+- Geräte in 2.0: Pluto, HackRF, RTL-SDR (und weiterhin der X6200).
+- Auf dem iPhone genügen Sprechen und Mithören.
 
 ## 3. Aufbau am Desktop
 
@@ -46,7 +49,7 @@ Regeln, die überall gelten:
 |---|---|---|
 | Desktop | Cockpit wie entworfen | alles |
 | iPad | quer: Cockpit, rechtes Panel einklappbar; hoch: Panel unter dem Wasserfall | alles, Bedienflächen mindestens 44 px |
-| iPhone | eine Spalte, Reiterleiste unten, Einstellungen als ausfahrbare Blätter | Sprechen und Mithören zuerst; Text, FT8 und Karte erreichbar |
+| iPhone | eine Spalte, Reiterleiste unten, Einstellungen als ausfahrbare Blätter | Sprechen und Mithören, mit Speichern und Aufnahmen |
 
 ```
 ┌──────────────────────────────┐
@@ -60,7 +63,7 @@ Regeln, die überall gelten:
 ├──────────────────────────────┤
 │           (  PTT  )          │
 ├──────────────────────────────┤
-│ Sprache  Text  Slots  Karte ⋯│
+│ Sprache  Speicher  Aufnahmen │
 └──────────────────────────────┘
 ```
 
@@ -108,6 +111,7 @@ DMR erscheint nur, wenn es auf dem Server installiert ist (`./install.sh dmr`).
 - Reiter „RX 1“ und „RX 2“; am Desktop wahlweise übereinander. Ohne zweiten Empfänger nur „+ Empfänger“.
 - **Der Sender gehört zu genau einem Empfänger. Ein Reiterwechsel ändert daran nichts.**
   Umlegen geht nur ausdrücklich („TX hierher“) und nicht während des Sendens.
+  Der Sender übernimmt Frequenz, Betriebsart und Ablage dieses Empfängers; das Sendegerät wird getrennt gewählt.
 - Audio: Lautstärke je Empfänger, wahlweise links/rechts getrennt, beim Senden standardmäßig beide stumm.
 - Über das Netz geht nur, was man sieht oder hört: Ein verdeckter Empfänger schickt Pegel und Decodertexte, keinen Wasserfall.
 - Jeder Empfänger braucht sein eigenes Gerät.
@@ -118,7 +122,39 @@ die Audiokette des Senders den Pluto-Empfänger im selben Prozess rund 5–15 % 
 deshalb: **jeder Empfänger in einem eigenen Prozess**. Hängen RX und TX am selben Pluto, ist die
 Empfangsrate an die des Senders gebunden.
 
-## 8. FT8/JS8 mit Karte
+## 8. Relais, Speicher, Aufnahme
+
+### Relais-Betrieb
+
+- Ablage mit Vorschlag je Band (2 m −0,6 MHz, 70 cm −7,6 MHz), änderbar; dazu CTCSS/DCS.
+- „Eingabe hören“: kurz auf die Eingabefrequenz wechseln, oder einen zweiten Empfänger dauerhaft dorthin stellen.
+- Sende- und Empfangsgerät sind frei wählbar:
+
+| Aufbau | Während des Sendens |
+|---|---|
+| Pluto oder HackRF sendet, RTL-SDR hört | Empfang läuft weiter |
+| HackRF sendet, Pluto hört (oder umgekehrt) | Empfang läuft weiter |
+| Nur ein Pluto | Senden und Empfangen zugleich möglich; Abtastrate gebunden, eigener Empfänger evtl. übersteuert |
+| Nur ein HackRF | nur abwechselnd (halbduplex) |
+
+- Hört ein Empfänger während des Sendens die Ausgabefrequenz, zeigt er, ob das Relais dich aussendet.
+  Sein Ton ist dabei standardmäßig stumm, weil die eigene Stimme verzögert stört; mit Kopfhörer zuschaltbar.
+- Ob ein Empfänger neben dem Sender übersteuert, ist am Aufbau zu prüfen.
+- DMR-Relais bleiben Empfang, weil die Apps nur im Direktmodus senden.
+
+### Frequenzspeicher
+
+Ein Eintrag enthält Name, Frequenz, Betriebsart, Ablage, CTCSS/DCS oder DMR-Angaben und wahlweise die
+Geräte für Empfang und Senden. Die Einträge liegen auf dem Server und sind damit auf allen Geräten gleich.
+
+### Aufnahme des Empfangs
+
+- Je Empfänger: Aufnehmen auf Knopfdruck oder dauerhaft, solange der Squelch offen ist.
+- Jeder Durchgang wird ein Clip mit UTC-Zeit, Frequenz, Betriebsart und, falls bekannt, Rufzeichen.
+- Aufgenommen wird auf dem Server, unabhängig von der Datenstufe. Anhören und Herunterladen im Browser.
+- Einstellbare Speichergrenze; die ältesten Clips werden zuerst gelöscht.
+
+## 9. FT8/JS8 mit Karte
 
 Rechtes Panel: Slot-Uhr, Dekodierliste, QSO-Knöpfe, Sendeeinstellungen, Karte. Im Wasserfall stehen die
 Nachrichten an ihrer Audiofrequenz, dazu die Vorschau des eigenen Signals.
@@ -131,7 +167,7 @@ Nachrichten an ihrer Audiofrequenz, dazu die Vorschau des eigenen Signals.
 
 Dieselbe Karte dient JS8, APRS und DMR-Positionen.
 
-## 9. Audio und Reaktionszeit
+## 10. Audio und Reaktionszeit
 
 Audio läuft immer durch den Browser des Geräts, das man in der Hand hat. Wer direkt am Funkrechner
 arbeitet und das Letzte an Reaktion will, nimmt weiterhin die Qt-Apps.
@@ -162,7 +198,7 @@ Ziele, noch nicht gemessen:
 Über VPN und Mobilfunk kommt die Laufzeit der Verbindung hinzu. Die App kann das klein halten, nicht
 beseitigen; deshalb zeigt sie den Ping an.
 
-## 10. Datenstufen für schwache Verbindungen
+## 11. Datenstufen für schwache Verbindungen
 
 Heute, aus dem Code berechnet (nicht auf der Leitung gemessen):
 
@@ -193,7 +229,7 @@ benutzt deshalb längere Pakete (60 ms, rund 15 kbit/s Überhang).
   Sprachcodec; wie das klingt, ist zu prüfen.
 - WFM wird in „Sparsam“ und „Minimal“ mono.
 
-## 11. Verbindung, Sicherheit, mehrere Geräte
+## 12. Verbindung, Sicherheit, mehrere Geräte
 
 - Zugriff von außen nur über VPN, keine Portfreigabe ins Internet. Login bleibt. Das Zertifikat muss
   auch für die Adresse im VPN gelten.
@@ -203,13 +239,13 @@ benutzt deshalb längere Pakete (60 ms, rund 15 kbit/s Überhang).
 - Mehrere Geräte dürfen zuhören und zusehen. **Nur eines hat den Sender.** Übernehmen geht mit einem
   Knopf und nicht während einer Aussendung. NOTAUS geht von jedem Gerät. Heute darf jeder offene Tab alles.
 
-## 12. Sprachen
+## 13. Sprachen
 
 - Alle Texte in Katalogdateien (`de`, `en`) mit Schlüsseln; ein Test prüft, dass beide vollständig sind.
 - Der Server schickt Meldungen als Kennung mit Werten, nicht als fertigen Satz.
 - Zahlenformat folgt der Sprache, Zeiten sind UTC. Funkbegriffe bleiben, Gesendetes wird nie übersetzt.
 
-## 13. Technik und Modulvertrag
+## 14. Technik und Modulvertrag
 
 - Eigenes Verzeichnis (z. B. `web-trx2/`), Backend aus Web-TRX übernommen (FastAPI) und umgebaut,
   Oberfläche neu (Svelte). Das heutige Web-TRX bleibt bis zur Ablösung unverändert benutzbar.
@@ -220,9 +256,11 @@ Installationsvoraussetzung, Geräteanforderungen, Parameter (daraus entsteht das
 Markierungen im Wasserfall, Ansicht für Desktop und schmale Bildschirme, Sendeauslöser
 (PTT, Klick, Slot, Automatik), Frequenz-Rezepte, Textschlüssel und optional Positionen für die Karte.
 
-## 14. Funktionsumfang
+## 15. Funktionsumfang
 
-- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), X6200, Soundkarte, AIOC, ESP32-S3; Scan, Verbinden.
+- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), X6200; Scan, Verbinden.
+  Soundkarte, AIOC und ESP32-S3 bleiben den Qt-Apps und der CLI.
+- Neu: Relais-Ablage, Frequenzspeicher, Aufnahme des Empfangs.
 - Abstimmen: Frequenz, Fine Tune, Audio Tune, ppm, TX = RX.
 - RX: Gain/AGC, HackRF LNA/VGA/Amp, Bandbreite, Direct Sampling, Puffer, Squelch, De-Emphasis, Stereo.
 - Wasserfall: FFT, Zoom, Mittelung, Floor/Ceiling/Auto, Klick-Tune, Filterbreite, TX-Basisband.
@@ -236,31 +274,24 @@ Markierungen im Wasserfall, Ansicht für Desktop und schmale Bildschirme, Sendea
 - Verlauf: TX-Log, Ereignisse, Transkripte.
 - Betrieb: Login, Stationsdaten, Watchdog, Web-TRX aus den Qt-Apps starten, stoppen und öffnen.
 
-Im heutigen Web-TRX fehlen davon: DMR, FreeDV, PSK31, Meshtastic, Datei-Broadcast, Baseband sowie
-Soundkarte, AIOC und ESP32-S3 als Geräte.
+Im heutigen Web-TRX fehlen davon: DMR, FreeDV, PSK31, Meshtastic, Datei-Broadcast und Baseband.
 
-## 15. Vorgehen in Stufen
+## 16. Vorgehen in Stufen
 
 | Stufe | Inhalt | Fertig, wenn |
 |---|---|---|
 | 0 | Schmaler Prototyp: ein Empfänger FM/SSB, PTT, Wasserfall, Datenstufen, Übersetzungsgerüst | Verzögerung und Datenrate auf Desktop, iPad und iPhone, im Heimnetz und per VPN gemessen sind und reichen; sonst Transportweg überdenken |
-| 1 | Sprache vollständig mit DMR; Layouts für iPad und iPhone | der Alltagsbetrieb läuft damit |
+| 1 | Sprache vollständig mit DMR, Relais-Ablage, Speichern und Aufnahme; Layouts für iPad und iPhone | der Alltagsbetrieb läuft damit |
 | 2 | Alles Übrige, was das heutige Web-TRX kann, dazu die FT8-Karte | **2.0 löst Web-TRX ab**, nach deiner Abnahme |
 | 3 | Zweiter Empfänger | zwei Empfänger laufen ohne Sample-Verlust und Aussetzer |
-| 4 | Funktionen, die nur die Qt-Apps haben | Abschnitt 14 vollständig |
+| 4 | Funktionen, die nur die Qt-Apps haben | Abschnitt 15 vollständig |
 
-## 16. Noch offen
+## 17. Noch offen
 
-Vorschläge, noch nicht bestätigt: Relais-Ablage/Split, Frequenzspeicher, Vorschau des eigenen Signals,
-Sende-Check vor dem Tasten, ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips,
-Aufnahme des Empfangs.
+Vorschläge, noch nicht bestätigt: Vorschau des eigenen Signals, Sende-Check vor dem Tasten,
+ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips.
 
-Fragen:
-
-1. Reichen auf dem iPhone Sprechen und Mithören, oder soll dort alles gut bedienbar sein?
-2. Soll 2.0 auch Soundkarte, AIOC und ESP32-S3 bedienen?
-3. Welche zwei Geräte würdest du als RX 1 und RX 2 benutzen?
-4. Welche der Vorschläge oben sollen bleiben?
+Annahme, bitte widersprechen, falls falsch: Der X6200 bleibt in 2.0, weil das heutige Web-TRX ihn bedient.
 
 ## Quellen zu iOS
 
