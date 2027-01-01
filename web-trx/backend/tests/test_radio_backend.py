@@ -1262,9 +1262,13 @@ async def test_jtty_goes_through_web_tx_and_web_rx(tmp_path, monkeypatch):
     await rx._emit_jtty_update(tb)
     update = next(f for n, f in rx_events if n == "jtty_update")
     json.dumps(update)
-    await rx.disconnect("rx")
     rows = rx.jtty_snapshot()["messages"]
     assert [(r["text"], r["state"], r["direction"]) for r in rows] == [(text, "complete", "rx")]
+    # a rebuilt receiver has a new codec process that counts its ids from 1 again: it must not overwrite the row
+    await rx.select_mode("rx", "jtty", modes.normalize_params("rx", "jtty", {}))
+    await asyncio.to_thread(rx.rx.tb.wait)
+    await rx.disconnect("rx")
+    assert [r["text"] for r in rx.jtty_snapshot()["messages"]] == [text, text]
     await rx.jtty_clear()
     assert rx.jtty_snapshot()["messages"] == []
 

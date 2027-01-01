@@ -915,6 +915,8 @@ class GnuRadioBackend(SessionBackend):
         st = self.rx
         gain_mode, manual_gain_db, gain_values = _rx_gain_build_args(
             rx_devices.DEVICE_REGISTRY[st.device_type], st.gains)
+        if mode == "jtty":
+            self._jtty_state.new_generation()  # the new codec process counts its message ids from 1 again
         tb = AdvancedRxFlowgraph(
             device_type=st.device_type, uri=st.connection, frequency=st.freq_hz,
             gain_mode=gain_mode, manual_gain_db=manual_gain_db, gain_values=gain_values,
