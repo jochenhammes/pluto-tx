@@ -295,17 +295,15 @@ class AdvancedRxFlowgraph(gr.top_block):
             # finding: rational_resampler_ccf's auto-designed taps corrupt
             # phase-continuous GFSK badly enough to break the receiver's own
             # symbol clock recovery, even in a lossless software round-trip.
-            # Every RX_BANDWIDTH_PRESETS entry is a clean multiple of
-            # FILEBROADCAST_WORKING_RATE_HZ by construction (confirmed:
-            # {1M,2.5M,5M,8M,10M} all divide evenly by 500kHz), so fb_interp is
-            # 1 (pure decimation) for every currently offered preset -- gain=
-            # fb_interp (not hardcoded 1.0) stays correct even if that ever
-            # changes: an interpolating (fb_interp>1) stage needs its taps
-            # scaled by the interpolation factor, the same reasoning already
-            # documented for pluto_tx's M17 RRC filter and this mode's own
-            # mirror-image TX resampler.
+            # Pluto's and HackRF's rates are multiples of
+            # FILEBROADCAST_WORKING_RATE_HZ (fb_interp is 1), most RTL-SDR rates
+            # are not. An interpolating stage needs its taps scaled by the
+            # interpolation factor (gain) AND designed for the interpolated
+            # rate.
+            # The taps run at the interpolated rate. Designed for sample_rate they were fb_interp times too wide
+            # (2.4 MS/s on an RTL-SDR: interpolation 5): noise from beside the signal folded into it.
             fb_taps = firdes.low_pass(
-                float(fb_interp), self.sample_rate, config.FILEBROADCAST_WORKING_RATE_HZ / 2 * 0.9,
+                float(fb_interp), self.sample_rate * fb_interp, config.FILEBROADCAST_WORKING_RATE_HZ / 2 * 0.9,
                 config.FILEBROADCAST_WORKING_RATE_HZ * 0.3, window.WIN_HAMMING,
             )
             self.filebroadcast_rx_resampler = filter.rational_resampler_ccf(
