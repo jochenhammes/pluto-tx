@@ -113,8 +113,15 @@ Stationsdaten, Ziel „ALL“, DG-ID einstellbar.
 
 ## Beispielaufnahmen
 
-Fremde Signale zum Prüfen des Empfängers (Phasen 2 bis 4). Alle sind **Diskriminator-Audio** (FM-demoduliert),
-S16LE, mono, 48 kHz. IQ-Aufnahmen habe ich nicht gefunden.
+Fremde Signale zum Prüfen des Empfängers (Phasen 2 bis 4).
+
+**C4FM als IQ:** `dsd.zip` von [sdrangel.org/iq-files](https://www.sdrangel.org/iq-files/) (Hinweis des Nutzers).
+Laut Suchtreffer rund 5 MB, WAV 16 Bit mit 75 kS/s, YSF-Sprache; **nicht selbst geprüft**, die Seite liefert
+automatischen Abrufen nichts. Der Nutzer lädt sie von Hand herunter (`~/Downloads/dsd.zip`). In ein eigenes
+Verzeichnis entpacken, nicht einchecken. Das ist der bevorzugte C4FM-Test. Fehlt die Datei, mit den Aufnahmen unten
+weiterarbeiten und am Ende danach fragen.
+
+Die folgenden sind **Diskriminator-Audio** (FM-demoduliert), S16LE, mono, 48 kHz:
 
 | Datei | Länge | Inhalt |
 |---|---|---|
