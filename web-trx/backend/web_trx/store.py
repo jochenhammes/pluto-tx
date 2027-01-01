@@ -56,7 +56,7 @@ class StateStore:
     def __init__(self, path: str | None = None):
         self.path = path
         self.memories: list[dict] = []
-        self.coupling = {"configured": False, "coupled": False, "rx": 1, "offset_hz": 0.0}
+        self.coupling = {"configured": False, "coupled": True, "rx": 1, "offset_hz": 0.0}  # TX follows RX 1
         self.receivers: list[int] = [1]
         self._load()
 

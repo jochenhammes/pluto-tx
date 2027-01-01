@@ -53,6 +53,8 @@ UNRESPONSIVE_CLOSE_CODE = 4000
 ABORT_TIMEOUT_S = 2.0
 # WebRTC microphone audio is still on its way when PTT is released (jitter buffer, network).
 PTT_TAIL_S = float(os.environ.get("WEB_TRX_PTT_TAIL_S", "0.3"))
+# receiver modes whose frequency the transmitter never follows
+NO_COUPLING_RX_MODES = ("adsb", "adsl", "wfm", "meshcore")
 
 Direction = str  # "tx" | "rx"
 
@@ -807,7 +809,10 @@ class SessionManager:
         rig = self.rigs.get(coupling["rx"])
         if not coupling["coupled"] or rig is None:
             return
-        offset = tx_freq_hz - rig.snapshot()["rx"]["freq_hz"]
+        rx = rig.snapshot()["rx"]
+        if rx.get("mode") in NO_COUPLING_RX_MODES:
+            return
+        offset = tx_freq_hz - rx["freq_hz"]
         if abs(offset - coupling["offset_hz"]) >= 1.0:
             coupling["offset_hz"] = offset
             self.store.save()
@@ -819,10 +824,14 @@ class SessionManager:
             rig = self.rigs.get(coupling["rx"])
             if not coupling["coupled"] or rig is None:
                 return
+            rx = rig.snapshot()["rx"]
+            # never follow into a receive-only frequency (ADS-B 1090 MHz, broadcast FM, MeshCore's fixed presets)
+            if rx.get("mode") in NO_COUPLING_RX_MODES:
+                return
             tx = self.backend.snapshot()["tx"]
             if tx.get("keyed") or tx.get("ft8_armed") or tx.get("js8_armed") or tx.get("mode") == "meshcore":
                 return
-            target = rig.snapshot()["rx"]["freq_hz"] + coupling["offset_hz"]
+            target = rx["freq_hz"] + coupling["offset_hz"]
             if target <= 0 or abs(tx.get("freq_hz", 0.0) - target) < 0.5:
                 return
             try:
@@ -920,9 +929,12 @@ class SessionManager:
             self._record_tx_log(name, fields)
         self._broadcast({"event": name, **fields})
         coupling = self.store.coupling
-        if coupling["coupled"] and name in ("tuned", "connected") and int(fields.get("rx") or 1) == coupling["rx"] \
-                and (fields.get("direction") == "rx" or name == "connected"):
-            self._spawn(self._apply_coupling())  # not awaited: this runs inside a rig's own message handling
+        if coupling["coupled"] and name in ("tuned", "connected", "mode"):
+            tx_side = fields.get("direction") == "tx"
+            # the followed receiver moved or changed mode; or the transmitter became able to follow again (it was
+            # connected, or left MeshCore's fixed preset)
+            if (not tx_side and int(fields.get("rx") or 1) == coupling["rx"]) or (tx_side and name != "tuned"):
+                self._spawn(self._apply_coupling())  # not awaited: this runs inside a rig's own message handling
 
     def _record_tx_log(self, event_name: str, fields: dict) -> None:
         """keyed -> open a record (using the backend's own tx snapshot for

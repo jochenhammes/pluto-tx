@@ -115,6 +115,17 @@ def device_summary(backend: SessionBackend) -> dict:
     return out
 
 
+class _Frontend(StaticFiles):
+    """The built frontend. Without Cache-Control a browser may keep index.html for a while and go on loading the
+    assets of the previous build; only the files with a content hash in their name may be kept."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        hashed = os.path.basename(os.path.dirname(os.fspath(full_path))) == "assets"
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        return response
+
+
 def create_app(
     backend: SessionBackend | None = None,
     *,
@@ -222,7 +233,7 @@ def create_app(
     # -- see scripts/start.sh. Mounted last: API routes above take precedence.
     static_dir = os.environ.get("WEB_TRX_STATIC_DIR")
     if static_dir and os.path.isdir(static_dir):
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
+        app.mount("/", _Frontend(directory=static_dir, html=True), name="frontend")
 
     return app
 

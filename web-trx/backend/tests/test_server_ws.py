@@ -689,3 +689,13 @@ def test_hb_ack_is_not_operator_activity(fast_heartbeat, monkeypatch):
             ws.send_json({"request": "tune", "direction": "rx", "freq_hz": 144_178_000})
             _answer_for(ws, 0.3)
             assert calls == [1]
+
+
+def test_only_hashed_assets_may_be_cached(tmp_path, monkeypatch):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "assets" / "index-abc123.js").write_text("1")
+    monkeypatch.setenv("WEB_TRX_STATIC_DIR", str(tmp_path))
+    with make_client() as client:
+        assert client.get("/").headers["cache-control"] == "no-cache"
+        assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]

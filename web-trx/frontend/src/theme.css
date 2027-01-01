@@ -1,23 +1,33 @@
-/* Dark, SDR++-inspired theme: near-black backgrounds, a single cyan-blue
-   accent, light text everywhere text is entered or selected (inputs,
-   selects). Loaded once, globally, from main.ts. */
+/* Dark theme of the cockpit (docs/webtrx2/mockups): near-black surfaces, cyan for receiving and selection, amber
+   for the transmitter, red only for on-air and E-STOP. Loaded once from main.ts. */
 :root {
-  color-scheme: dark; /* native controls (unchecked checkboxes, scrollbars) render dark too */
-  --bg-0: #0a0c11; /* page background, darkest */
-  --bg-1: #131720; /* panels */
-  --bg-2: #1b202c; /* inputs, selects, buttons */
-  --bg-3: #252c3b; /* hover */
-  --border: #2b3242;
-  --border-light: #3a4257;
+  color-scheme: dark;
+  --bg-0: #0b0e14; /* page */
+  --bg-1: #141922; /* panels */
+  --bg-2: #1b212c; /* inputs, buttons */
+  --bg-3: #262e3d; /* hover */
+  --border: #272f3d;
+  --border-light: #384257;
   --text: #e7ecf5;
-  --text-dim: #8993a8;
-  --accent: #3ea6ff;
-  --accent-dim: #1f4d73;
-  --danger: #ff4d4d;
-  --danger-dim: #5c1f1f;
-  --ok: #33d17a;
-  --radius: 6px;
-  --mono: "SF Mono", "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --text-dim: #8c96aa;
+  --accent: #4fc3f7;
+  --accent-dim: #17374c;
+  --amber: #ffb01f;
+  --amber-dim: #3d2d0c;
+  --amber-text: #ffe2a3;
+  --danger: #ff5a50;
+  --danger-dim: #4a1a1c;
+  --ok: #3ddc97;
+  --radius: 8px;
+  --touch: 30px; /* smallest control height */
+  --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, "DejaVu Sans Mono", Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --touch: 44px;
+  }
 }
 
 * {
@@ -29,234 +39,220 @@ body {
   margin: 0;
   background: var(--bg-0);
   color: var(--text);
-  font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sans);
+  font-size: 14px;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 650;
+}
+h2 {
+  font-size: 1.15rem;
+}
+h3 {
+  font-size: 0.95rem;
 }
 
-/* -- form controls: dark background, light text, everywhere -- */
-
+button,
 input,
 select,
-textarea,
-button {
+textarea {
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   color: var(--text);
+}
+
+button {
+  min-height: var(--touch);
+  padding: 4px 12px;
+  background: var(--bg-2);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button:hover:not(:disabled) {
+  background: var(--bg-3);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+button.on {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+button.danger {
+  border-color: var(--danger);
+  background: var(--danger-dim);
+}
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+button.chip {
+  border-radius: 999px;
+  background: var(--bg-1);
+  border-color: var(--border);
+  white-space: nowrap;
+}
+button.chip.on {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+button.small {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+}
+@media (pointer: coarse) {
+  button.small {
+    min-height: var(--touch);
+  }
 }
 
 input[type="text"],
 input[type="number"],
-input[type="password"] {
-  background: var(--bg-2);
+input[type="password"],
+select,
+textarea {
+  min-height: var(--touch);
+  width: 100%;
+  min-width: 0;
+  padding: 4px 9px;
+  background: var(--bg-0);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 6px 9px;
-  color: var(--text);
 }
-
-input[type="text"]:focus,
-input[type="number"]:focus,
-input[type="password"]:focus,
-select:focus {
+input:focus,
+select:focus,
+textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-dim);
 }
-
-select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-color: var(--bg-2);
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0 L5 6 L10 0 Z' fill='%238993a8'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 28px 6px 9px;
-  color: var(--text);
+input[type="text"],
+input[type="number"],
+textarea {
+  font-family: var(--mono);
 }
-
-select option {
-  background: var(--bg-2);
-  color: var(--text);
+@media (pointer: coarse) {
+  /* iOS zooms the page into inputs with smaller text */
+  input[type="text"],
+  input[type="number"],
+  input[type="password"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
-
-button {
-  background: var(--bg-2);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  cursor: pointer;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
-}
-
-button:hover:not(:disabled) {
-  background: var(--bg-3);
-  border-color: var(--accent);
-}
-
-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-button.primary {
-  background: var(--accent-dim);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-button.primary:hover:not(:disabled) {
-  background: var(--accent);
-}
-
-button.danger {
-  background: var(--danger-dim);
-  border-color: var(--danger);
-  color: #fff;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-button.danger:hover:not(:disabled) {
-  background: var(--danger);
-}
-
-/* -- checkboxes -- */
 
 input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   margin: 0;
-  cursor: pointer;
+  accent-color: var(--accent);
 }
-
-label.check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.8rem;
-  color: var(--text);
-  cursor: pointer;
-  user-select: none;
-}
-
-/* -- sliders -- */
 
 input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
   width: 100%;
-  height: 4px;
-  background: var(--bg-3);
-  border-radius: 2px;
-  outline: none;
+  min-height: var(--touch);
+  margin: 0;
+  background: transparent;
+  accent-color: var(--accent);
 }
 
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--bg-0);
-  box-shadow: 0 0 6px rgba(62, 166, 255, 0.7);
-  cursor: pointer;
-  margin-top: -1px;
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.82rem;
 }
-
-input[type="range"]::-moz-range-thumb {
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--bg-0);
-  box-shadow: 0 0 6px rgba(62, 166, 255, 0.7);
-  cursor: pointer;
+th,
+td {
+  text-align: left;
+  padding: 3px 6px;
+  white-space: nowrap;
 }
-
-input[type="range"]::-moz-range-track {
-  height: 4px;
-  background: var(--bg-3);
-  border-radius: 2px;
-}
-
-/* -- shared panel look -- */
-
-.panel {
-  background: var(--bg-1);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 14px 16px;
-}
-
-.panel-title {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+th {
   color: var(--text-dim);
-  margin-bottom: 10px;
+  font-weight: 500;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.dim {
+  color: var(--text-dim);
+}
+.error-text {
+  color: var(--danger);
+  font-size: 0.82rem;
+}
+.warn-text {
+  color: var(--amber);
+  font-size: 0.82rem;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
-
-.field label {
-  font-size: 0.7rem;
+.field > label,
+.label {
   color: var(--text-dim);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 0.78rem;
 }
-
 .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.row > .field {
+  flex: 1 1 96px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.check {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: var(--touch);
+  cursor: pointer;
 }
-
-.freq-readout {
-  font-family: var(--mono);
-  font-size: 1.4rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  background: var(--bg-2);
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.section + .section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.panel {
+  background: var(--bg-1);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 6px 10px;
-  color: var(--accent);
-  width: 100%;
-}
-
-/* -- scrollbars: dark, thin, in both Firefox and Chromium -- */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-light) var(--bg-1);
-}
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bg-1);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border-light);
-  border-radius: 5px;
-  border: 2px solid var(--bg-1);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-dim);
+  padding: 16px;
 }

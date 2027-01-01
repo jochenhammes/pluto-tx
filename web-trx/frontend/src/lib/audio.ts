@@ -1,76 +1,15 @@
 /**
- * Web Audio glue for the RX/TX audio channels (see ws.ts / backend
- * protocol.py's RX_AUDIO / TX_AUDIO binary frames). Both directions run in
- * AudioWorklets (worklets/*.worklet.js) on the audio rendering thread, so
+ * Web Audio glue for the TX audio (see backend protocol.py's TX_AUDIO frames; the receive side is audioOut.ts).
+ * Capture runs in an AudioWorklet (worklets/*.worklet.js) on the audio rendering thread, so
  * main-thread work (waterfall drawing, UI updates) can neither make capture
  * bursty nor make playback stutter.
  */
 import micWorkletUrl from "./worklets/mic-capture.worklet.js?url";
-import rxWorkletUrl from "./worklets/rx-player.worklet.js?url";
 
 export interface PlayerStats {
   bufferedMs: number;
   underruns: number;
   droppedMs: number;
-}
-
-/** RX playback through a jitter-buffering worklet (rx-player.worklet.js).
- * Chunks pushed before the worklet has loaded are queued, not lost. */
-export class AudioPlayer {
-  private ctx: AudioContext | null = null;
-  private node: AudioWorkletNode | null = null;
-  private gain: GainNode | null = null;
-  private volume = 1;
-  private pending: Array<{ pcm16: Int16Array; rate: number; channels: number }> = [];
-
-  onStats: (s: PlayerStats) => void = () => {};
-
-  /** 0 = silent, 1 = as received, up to 2 = +6 dB. Local to this browser. */
-  setVolume(volume: number): void {
-    this.volume = volume;
-    if (this.gain && this.ctx) this.gain.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.02);
-  }
-
-  ensureStarted(): void {
-    if (!this.ctx) {
-      const ctx = new AudioContext();
-      this.ctx = ctx;
-      void ctx.audioWorklet.addModule(rxWorkletUrl).then(() => {
-        if (this.ctx !== ctx) return; // stopped meanwhile
-        const node = new AudioWorkletNode(ctx, "rx-player", { outputChannelCount: [2] });
-        node.port.onmessage = (e) => this.onStats(e.data as PlayerStats);
-        const gain = ctx.createGain();
-        gain.gain.value = this.volume;
-        node.connect(gain).connect(ctx.destination);
-        this.node = node;
-        this.gain = gain;
-        for (const p of this.pending) this.post(p.pcm16, p.rate, p.channels);
-        this.pending = [];
-      });
-    }
-    if (this.ctx.state === "suspended") void this.ctx.resume();
-  }
-
-  /** `channels` 2: `pcm16` is interleaved left/right (WFM); a mono chunk plays on both sides. */
-  push(pcm16: Int16Array, sampleRateHz: number, channels = 1): void {
-    this.ensureStarted();
-    if (this.node) this.post(pcm16, sampleRateHz, channels);
-    else if (this.pending.length < 50) this.pending.push({ pcm16, rate: sampleRateHz, channels });
-  }
-
-  private post(pcm16: Int16Array, rate: number, channels: number): void {
-    this.node!.port.postMessage({ pcm16, rate, channels }, [pcm16.buffer]);
-  }
-
-  stop(): void {
-    this.node?.disconnect();
-    this.gain?.disconnect();
-    void this.ctx?.close();
-    this.ctx = null;
-    this.node = null;
-    this.gain = null;
-    this.pending = [];
-  }
 }
 
 /** Where TX audio comes from (docs/BROWSER_AUDIO.md): an input device of this computer -- microphone, line-in,
@@ -84,7 +23,7 @@ export const FILE_MAX_BYTES = 50 * 1024 * 1024;
 export const FILE_MAX_S = 600;
 
 /** TX audio input: the chosen source -> input gain -> the capture worklet, which delivers 20 ms PCM16 blocks
- * via `onChunk` (mic-capture.worklet.js). The caller decides what to send -- see App.svelte: only while PTT
+ * via `onChunk` (mic-capture.worklet.js). The caller decides what to send -- see state/mic.svelte.ts: only while PTT
  * is held and the TX mode takes audio. A file plays only between playFromStart() and stopPlayback(). */
 export class TxAudioInput {
   private ctx: AudioContext | null = null;
@@ -93,6 +32,7 @@ export class TxAudioInput {
   private gain: GainNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private player: AudioBufferSourceNode | null = null;
+  private trackOut: MediaStreamAudioDestinationNode | null = null;
   private current: TxSource | null = null;
   private gainDb = 0;
 
@@ -127,6 +67,9 @@ export class TxAudioInput {
         this.onChunk(pcm16, ctx.sampleRate, captureTime);
       };
       this.gain.connect(this.node);
+      // the same signal as a track, for WebRTC (net/rtc.ts)
+      this.trackOut = new MediaStreamAudioDestinationNode(ctx, { channelCount: 1 });
+      this.gain.connect(this.trackOut);
       if (src.kind === "device") {
         this.stream = await navigator.mediaDevices.getUserMedia({
           audio: {
@@ -190,6 +133,7 @@ export class TxAudioInput {
     this.source?.disconnect();
     this.gain?.disconnect();
     this.node?.disconnect();
+    this.trackOut = null;
     this.stream?.getTracks().forEach((t) => {
       t.onended = null;
       t.stop();
@@ -201,6 +145,11 @@ export class TxAudioInput {
     this.stream = null;
     this.ctx = null;
     this.current = null;
+  }
+
+  /** The processed source as a track, once started. */
+  get track(): MediaStreamTrack | null {
+    return this.trackOut?.stream.getAudioTracks()[0] ?? null;
   }
 
   get currentTime(): number {
