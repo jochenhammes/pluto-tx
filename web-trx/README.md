@@ -12,25 +12,31 @@ Das Backend importiert den Python-Code direkt aus diesem Checkout. Starten
 und Stoppen geht per `web-trx start|stop`, mit den Skripten unter
 `scripts/` oder mit der Zeile „Web-TRX“ in der TX- und der RX-App.
 
-**Stand:**
-- **Empfang:** FM, SSB (USB/LSB), M17 und WFM-Rundfunk (Stereo) mit Audio im Browser. POCSAG wird dekodiert.
-- **APRS:** Stationen auf der Karte und Nachrichten, nur über Funk.
-- **Wasserfall:** echtes Zoom-FFT, Mittelung, automatischer Pegel.
-- **Senden:** FM, SSB (USB/LSB) und M17 mit Audio aus dem Browser, mit Audio-Aufbereitung und Leistungsregler.
-  - **Quelle wählbar:** jeder Eingang des Browser-Rechners (Mikrofon, Line-in, USB-Soundkarte, virtuelles Kabel;
-    Sprachverarbeitung des Browsers abschaltbar) oder eine Audiodatei, die am Ende von selbst enttastet.
-  - Details: [`docs/BROWSER_AUDIO.md`](docs/BROWSER_AUDIO.md).
-- **POCSAG senden:** eine Nachricht an eine RIC.
-- **JTTY (experimentell):** Tastaturmodus aus WSJT-X, Nachrichten wachsen beim Empfang mit, Senden von Hand.
-- **APRS senden:** Bake oder Nachricht, ein Paket je Klick.
-- **MeshCore:** Nodes auf der Karte, Kanäle und Direktnachrichten, Empfang und Senden von Hand.
-- **Sicherheit:**
-  - NOTAUS;
-  - automatisches Enttasten, wenn das Browser-Audio abreißt;
-  - **Server-Watchdog:** Antwortet der Browser 5 s lang nicht auf den Herzschlag, endet jede Aussendung, auch
-    FT8/JS8/POCSAG und die JS8-Automatik;
-  - PTT wird frei, wenn die Seite den Fokus verliert;
-  - Sende-Zeitbegrenzung, TX-Log.
+## Web-TRX 2.0
+
+Für Desktop, iPad und iPhone, deutsch und englisch.
+
+- **Aufbau:** Frequenzen oben, Wasserfall in der Mitte mit Bandplan (IARU Region 1 / DL), rechts das Panel zur
+  Betriebsart, unten die Sendeleiste. Am Telefon: Sprechen, Mithören, Speicher, Aufnahmen.
+- **Sendeleiste:** zeigt immer einen von vier Zuständen: **SICHER** (kann nicht senden), **BEREIT**, **SCHARF**
+  (eine FT8/JS8-Serie oder die Automatik kann von selbst senden), **SENDET**.
+- **Bedienung:** Leertaste = PTT, Esc = NOTAUS.
+- **Zwei Empfänger** gleichzeitig (etwa Pluto und RTL-SDR), nacheinander oder untereinander angezeigt.
+- **TX folgt RX:** mit der Ablage aus dem Bandplan für Relais; nie in Betriebsarten, die nur empfangen.
+- **Ein HackRF** für beides geht abwechselnd: der Empfang pausiert, solange gesendet wird. FT8 und JS8 brauchen
+  dann einen zweiten Empfänger.
+- **Sprache:** FM (CTCSS), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
+- **Text und Daten:** FT8, JS8, JTTY, RTTY, PSK31, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
+  (nur Empfang). Stationen erscheinen auf der Karte.
+- **Frequenzspeicher** auf dem Server und **Aufnahmen** (von Hand oder je Rauschsperren-Öffnung).
+- **Ton** per WebRTC/Opus, sonst als PCM über den WebSocket. **Datenstufen** Voll, Sparsam, Minimal, von Hand
+  oder automatisch nach Laufzeit und Verlust.
+- **Mehrere Browser:** einer hat den Sender, ein anderer kann ihn übernehmen; NOTAUS geht von überall.
+- **Sicherheit:** NOTAUS; Abtasten, wenn das Mikrofon-Audio abreißt; Antwortet der Browser 5 s lang nicht, endet
+  jede Aussendung; PTT wird frei, wenn die Seite den Fokus verliert; Zeitbegrenzung und TX-Log.
+
+Wie es entstand: [`../docs/webtrx2/PLAN.md`](../docs/webtrx2/PLAN.md), [Entscheidungen](../docs/webtrx2/DECISIONS.md),
+[Messwerte](../docs/webtrx2/STAGE0.md), [Funktionsvergleich mit der alten Oberfläche](../docs/webtrx2/PARITY.md).
 
 Projektplan (Architektur, Betriebsarten, Meilensteine, aktueller Stand):
 [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
@@ -477,18 +483,17 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
 - Modus-Parameter zentral geprüft in `backend/web_trx/modes.py`.
 
 **Offen**
-- Latenzmessung über einen echten VPN-Link, Opus über langsame Links.
-- Mehrgeräte-Betrieb, TLS-Reverse-Proxy.
-- FT8-Senden im Funkbetrieb testen (F3/F4 in
-  [`docs/FT8_PLAN.md`](docs/FT8_PLAN.md)).
-- JS8 mit echten Gegenstationen auf KW (2 m über Luft ist getestet, J7).
-- Weitere Modi (PSK31, FreeDV, Meshtastic, File Broadcast, …).
+- iPad und iPhone am echten Gerät (Mikrofon, Sperrbildschirm, Unterbrechungen), Zugriff über VPN.
+- DMR, FT8 und JS8 aus dem Browser mit echten Gegenstationen.
+- Der Pluto als Empfänger ist rund 0,25 s träger als der HackRF (großer libiio-Puffer, gegen Aussetzer).
+- Das erste Rig braucht drei bis vier Rechnerkerne, auch ohne zu senden (Werte in STAGE0.md).
+- X6200 mit der neuen Oberfläche an echter Hardware.
 
 ## Struktur
 
 ```
-backend/    FastAPI-Server (Python) -- SessionManager, SimBackend, GnuRadioBackend, Auth, TX-Log, Modus-Parameter
-frontend/   Svelte/TypeScript-SPA -- Login, Wasserfall, RX/TX-Panels, TX-Verlauf, Event-Log
+backend/    FastAPI-Server (Python) -- SessionManager, Rig-Prozesse, SimBackend, GnuRadioBackend, WebRTC, Speicher, Aufnahmen, TX-Log
+frontend/   Svelte/TypeScript-SPA -- Cockpit und Telefon-Ansicht, Wasserfall, Sendeleiste, Panels je Betriebsart, i18n de/en
 scripts/    start.sh / stop.sh / status.sh (manueller Betrieb, auch von den Apps aufgerufen)
 docs/       Projektplan, Debugging-Strategie, FT8-Plan, JS8
 run/        Laufzeitdaten (nicht eingecheckt)
