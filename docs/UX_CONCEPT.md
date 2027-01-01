@@ -4,6 +4,13 @@ Stand 2027-01-01. Funktionsgrundlage: Branch `research-dmr` (Commit `92bad11`).
 Dies ist ein Konzept. An der Anwendung ist noch nichts gebaut; die Bildschirme im
 Design-Canvas „pluto-tx: UX-Konzept TX+RX“ (Seite „Runde 2“) sind Zeichnungen.
 
+## Ziel
+
+Eine App ersetzt die drei heutigen Oberflächen `pluto-tx`, `pluto-advanced-rx` und Web-TRX.
+Sie ist der Nachfolger von Web-TRX: Server und Funklogik werden weiterentwickelt, die Oberfläche ist neu.
+Web-TRX und die Qt-Anwendungen bleiben nutzbar, bis die neue App alles kann, auch den Fernbetrieb.
+`pluto-cli` bleibt.
+
 ## 1. Entschieden
 
 - Variante A „Cockpit“: Der Wasserfall ist die Hauptfläche.
@@ -128,7 +135,7 @@ Für die Bedienung:
 - Web-TRX weiterentwickeln (FastAPI, Svelte) statt neu anzufangen.
 - `radio_backend.py` in ein Modul je Betriebsart aufteilen; eine Liste von Empfängern statt eines festen.
 - Ein Startbefehl startet den Server und öffnet das Fenster.
-- `pluto-cli` bleibt. Die Qt-Anwendungen bleiben, bis die neue Oberfläche alles kann.
+- Die neue Oberfläche entsteht neben der heutigen Web-TRX-Oberfläche, nicht durch Umbau an ihr.
 
 ## 9. Modulvertrag
 
@@ -163,7 +170,7 @@ Ein Modul läuft je Empfänger.
 | 2 | Zweiter Empfänger | zwei Empfänger ohne Sample-Verlust und Aussetzer laufen |
 | 3 | FT8/JS8 mit Karte | heutiger Funktionsumfang erreicht |
 | 4 | Übrige Betriebsarten als Module | Liste in Abschnitt 10 vollständig |
-| 5 | Qt-Oberflächen ablösen | nach deiner Abnahme |
+| 5 | Qt-Oberflächen und heutiges Web-TRX ablösen | Fernbetrieb funktioniert und du sie abgenommen hast |
 
 ## 12. Noch nicht entschieden
 
