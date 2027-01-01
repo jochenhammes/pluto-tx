@@ -9,6 +9,8 @@
  */
 #include "dmr.c"
 
+#include <locale.h>
+
 /* Copied from demod.c of the same project, which brings all its other modes with it. */
 static double bessel_i0(double x)
 {
@@ -72,17 +74,32 @@ int pluto_dmr_audio(float *out, int n)
 	return have;
 }
 
+/*
+ * JSON wants a decimal point. Qt sets the process locale from the environment, and printf() then writes "0,5" in
+ * German for one: format numbers in the C locale, for this thread only.
+ */
+static locale_t c_numbers(void)
+{
+	static locale_t c;
+
+	if (!c)
+		c = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+	return c;
+}
+
 /* The next log entry as a JSON object. Return: 0 if there is none. */
 int pluto_dmr_next(char *buf, int size)
 {
 	const struct packet_entry *p;
 	struct text out = { .buf = buf, .size = size };
+	locale_t before;
 
 	if (read_at > packet_log.n || packet_log.n - read_at > PACKETS)
 		read_at = packet_log.n > PACKETS ? packet_log.n - PACKETS : 0;
 	if (read_at == packet_log.n)
 		return 0;
 	p = &packet_log.list[read_at++ % PACKETS];
+	before = uselocale(c_numbers());
 	text_add(&out, "{\"at\":%.3f,\"khz\":%.3f,\"info\":\"", p->at, p->khz);
 	text_add_quoted(&out, p->info);
 	text_add(&out, "\",\"text\":\"");
@@ -91,6 +108,7 @@ int pluto_dmr_next(char *buf, int size)
 	if (p->has_place)
 		text_add(&out, ",\"lat\":%.5f,\"lon\":%.5f", p->lat, p->lon);
 	text_add(&out, "}");
+	uselocale(before);
 	return 1;
 }
 

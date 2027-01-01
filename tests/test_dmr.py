@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import locale
 import subprocess
 import sys
 import time
@@ -43,6 +44,24 @@ class LibraryTests(unittest.TestCase):
         run = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("ok  ", run.stdout)
+
+    def test_entries_are_read_with_a_decimal_comma_locale(self):
+        # Qt sets the locale from the environment, the command line does not: only the GUI ever saw this.
+        before = locale.setlocale(locale.LC_NUMERIC)
+        self.addCleanup(locale.setlocale, locale.LC_NUMERIC, before)
+        for name in ("de_DE.UTF-8", "fr_FR.UTF-8", "nl_NL.UTF-8"):
+            with contextlib.suppress(locale.Error):
+                locale.setlocale(locale.LC_NUMERIC, name)
+                break
+        else:
+            self.skipTest("no locale with a decimal comma installed")
+        dmr_ctypes.reset()
+        iq = np.ascontiguousarray(dmr_ctypes.testsignal(False), np.complex64)
+        events = []
+        for i in range(0, len(iq), 5000):
+            dmr_ctypes.feed(np.ascontiguousarray(iq[i:i + 5000]), 438_500.0)
+            events += dmr_ctypes.read_events()
+        self.assertTrue(any(e["text"] == "Voice call start" for e in events), events)
 
     def test_voice_is_built_in(self):
         self.assertTrue(dmr_ctypes.has_voice())
