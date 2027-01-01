@@ -238,9 +238,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.ppm_spin.setValue(0.0)
         self.ppm_spin.setToolTip(
             "Oscillator error of this device in ppm, scaling with the tuned frequency. "
-            "Positive = the device runs too HIGH (signals appear above their true frequency); "
-            "the app tunes the hardware lower to compensate. Example: a 100.000 MHz broadcast "
-            "carrier appears at 100.003 MHz -> +30 ppm. Default 0."
+            "Positive = the device runs too HIGH (uncorrected, signals appear below their true "
+            "frequency); the app tunes the hardware lower to compensate. Example: a 100.000 MHz "
+            "broadcast carrier appears at 99.997 MHz -> +30 ppm. Default 0."
         )
         self.ppm_spin.valueChanged.connect(self._on_ppm_changed)
         correction_row.addWidget(self.ppm_spin)

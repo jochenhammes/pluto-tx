@@ -83,8 +83,8 @@ def add_common_args(parser):
     parser.add_argument(
         "--freq-correction-ppm", type=float, default=0.0, metavar="PPM",
         help="Oscillator error of the device in ppm (default: 0). Positive = the device runs too HIGH "
-             "(signals appear above their true frequency); the tool tunes the hardware lower to "
-             "compensate. Scales with --freq. Example: a 100.000 MHz carrier appears at 100.003 MHz -> +30.",
+             "(uncorrected, signals appear BELOW their true frequency); the tool tunes the hardware lower to "
+             "compensate. Scales with --freq. Example: a 100.000 MHz carrier appears at 99.997 MHz -> +30.",
     )
     parser.add_argument(
         "--direct-sampling", choices=("off", "i", "q"), default="off",
