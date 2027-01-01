@@ -208,6 +208,7 @@ for the whole process lifetime via `--digimode` at startup.
 | `fm` | `--no-deemphasis` | turn off the 750 µs de-emphasis (on by default, like a real FM receiver) |
 | `rade` | -- | requires `./install.sh rade` |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
+| `dmr` | -- | receive only, experimental; requires `./install.sh dmr`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
 | `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
 Example:
@@ -312,6 +313,7 @@ With `--json`, every line on stdout is exactly one JSON object with an
 | `js8_frame` / `js8_message` / `js8_slot` (RX) | RX `--digimode js8`: every decoded frame; every finished (or timed-out) multi-frame message; one summary per decoded period | `utc`, `speed`, `snr_db`, `dt_s`, `freq_hz`, `text`, `frame`, `flags`; message: `sender`, `to`, `text`, `complete`; summary: `decodes` |
 | `rtty_char` | RX `--digimode rtty`: one decoded character (RX-only; TX `rtty` prints nothing) | `char` (single character string) |
 | `m17_fields` | RX `m17` mode: one decoded M17 frame | the decoded LSF fields dict as reported by `gr-m17` (`dst`, `src`, `type`, `meta`, ...; numpy arrays are converted to plain lists) |
+| `dmr_message` | RX `dmr` mode: a call started or ended, a talker alias, a text message, a position, a control message | `at` (Unix time), `khz` (tuned frequency plus the measured offset), `info` (color code, slot, call IDs), `text`, `crc_ok`, `lat`/`lon` if it carries a position |
 | `filebroadcast_added` | TX `filebroadcast`: a `--file` was registered at startup | `file_id`, `filename`, `bytes` |
 | `filebroadcast_progress` | RX: a watched file's received-byte count changed | `file_id`, `filename`, `bytes_received`, `total_size`, `is_complete` |
 | `filebroadcast_saved` | RX: a complete file was written to `--filebroadcast-save-dir` | `file_id`, `filename`, `path` |
