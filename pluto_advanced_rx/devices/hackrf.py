@@ -38,6 +38,7 @@ DEFAULT_SAMPLE_RATE_HZ = 4_000_000
 # operator is expected to adjust from here.
 DEFAULT_LNA_GAIN_DB = 16.0
 DEFAULT_VGA_GAIN_DB = 16.0
+TRANSFER_SAMPLES = 131072  # one libhackrf USB transfer (262144 bytes of int8 I/Q), SoapyHackRF's stream MTU
 
 
 class HackRFDevice(RxDevice):
@@ -75,6 +76,11 @@ class HackRFDevice(RxDevice):
 
     def build_source(self):
         self._source = soapy.source(self._device_arg(), "fc32", 1, "", "", [""], [""])
+        # Only ever read whole USB transfers. SoapyHackRF (0.3.4) writes the next transfer one slot too far while a
+        # buffer is only partly read; the skipped slot then comes back later with samples from 15 transfers before.
+        # A busy flowgraph reading in small pieces got about 3 % stale blocks, which broke DMR calls apart.
+        self._source.set_output_multiple(TRANSFER_SAMPLES)
+        self._source.set_min_output_buffer(4 * TRANSFER_SAMPLES)
         self._source.set_sample_rate(0, self.sample_rate_hz)
         if self.bandwidth_hz:
             self._source.set_bandwidth(0, self.bandwidth_hz)
