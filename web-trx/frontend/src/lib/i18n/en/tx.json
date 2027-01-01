@@ -131,5 +131,7 @@
   "slot_any": "next slot",
   "js8_hb": "Heartbeat",
   "coupling_paused": "paused (receive only)",
-  "ptt_hold_touch": "PTT — hold to talk"
+  "ptt_hold_touch": "PTT — hold to talk",
+  "tx_only": "Waterfall Writer: transmit only, the receiver stays as it is.",
+  "stage_off_on_connect": "off on every new connect"
 }

@@ -44,11 +44,18 @@
     if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
     return el.tagName === "INPUT" && !["checkbox", "range", "radio", "button"].includes((el as HTMLInputElement).type);
   };
+  // Leaving the fullscreen map with Esc is no E-STOP, unless something is on the air or about to be. Noted in
+  // the capture phase: the map closes on the same key press.
+  let mapFullscreen = false;
+  const noteFullscreen = (e: KeyboardEvent) => {
+    if (e.key === "Escape") mapFullscreen = !!document.querySelector(".traffic.fullscreen");
+  };
+
   // Esc: E-STOP. Space: PTT in the voice modes (hold or toggle), except while typing in a field.
   function keydown(e: KeyboardEvent): void {
     if (!app.authenticated) return;
     if (e.key === "Escape") {
-      app.estop();
+      if (!mapFullscreen || app.txState === "on" || app.txState === "armed") app.estop();
       return;
     }
     if (e.code !== "Space" || isTyping(e) || !app.tx.voice) return;
@@ -72,7 +79,7 @@
 </script>
 
 <!-- PTT must never stay held when the page loses focus, is hidden or left (a held space bar gets no keyup) -->
-<svelte:window onkeydown={keydown} onkeyup={keyup} onblur={() => app.pttUp()} onpagehide={() => app.pttUp()} />
+<svelte:window onkeydowncapture={noteFullscreen} onkeydown={keydown} onkeyup={keyup} onblur={() => app.pttUp()} onpagehide={() => app.pttUp()} />
 <svelte:document onvisibilitychange={hidden} />
 
 {#if !app.authChecked}

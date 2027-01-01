@@ -3,5 +3,7 @@
   "lost": "Connection to the server lost — reconnecting …",
   "unresponsive": "Disconnected: the browser stopped responding — a running transmission was ended",
   "session_expired": "Session expired — please log in again",
-  "tx_aborted": "Transmission ended: no browser answered for {seconds} s"
+  "tx_aborted": "Transmission ended: no browser answered for {seconds} s",
+  "connected": "connected · {backend}",
+  "disconnected": "disconnected"
 }

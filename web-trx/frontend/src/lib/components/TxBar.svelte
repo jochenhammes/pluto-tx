@@ -4,7 +4,6 @@
   import { prefs } from "../state/prefs.svelte";
   import { t, fmt } from "../i18n";
   import { modeName } from "../labels";
-  import { SLOT_MODES } from "../state/transmitter.svelte";
   import TxPower from "./TxPower.svelte";
   import TxMessage from "./TxMessage.svelte";
   import { touch } from "../media.svelte";
@@ -56,7 +55,7 @@
         <button onclick={() => { prefs.view = "devices"; prefs.panelOpen = true; }}>{$t("rx.choose_device")}</button>
       </div>
     {:else if tx.needsRearm}
-      <button class="big rearm" onclick={() => app.sendTxMode()}>{$t("tx.rearm")}</button>
+      <button class="big rearm" onclick={() => app.rearm()}>{$t("tx.rearm")}</button>
     {:else if tx.voice}
       <button class="big ptt" class:keyed={tx.keyed} class:pending={tx.requested && !tx.keyed}
         disabled={!tx.keyed && !tx.requested && !app.canPtt}
@@ -79,11 +78,6 @@
           {#if tx.features.tx_timeout_s}{$t("tx.time_limit", { seconds: tx.features.tx_timeout_s })}{/if}
           {#if tx.latencyMs !== null}<br />{$t("tx.keyed_after", { ms: tx.latencyMs })}{/if}
         </span>
-      {:else if SLOT_MODES.includes(tx.mode)}
-        <label class="check">
-          <input type="checkbox" bind:checked={tx.params[tx.mode].drift_comp} disabled={tx.armed}
-            onchange={() => app.sendTxMode()} /> {$t("tx.drift")}
-        </label>
       {:else}
         <span class="dim small">{modeName(tx.mode)} · {$fmt.mhz(tx.freqHz, 4)} MHz</span>
       {/if}
