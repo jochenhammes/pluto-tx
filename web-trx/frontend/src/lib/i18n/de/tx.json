@@ -82,7 +82,7 @@
   "on_air_release": "AUF SENDUNG {time} — loslassen zum Beenden",
   "other_browser": "Ein anderes Fenster bedient den Sender.",
   "path": "Pfad",
-  "power": "TX-Leistung ({stage})",
+  "power": "TX-Leistung · {stage}",
   "preemphasis": "Pre-Emphasis",
   "ptt_hold": "PTT — halten zum Senden (Leertaste)",
   "ptt_mode": "PTT-Art",

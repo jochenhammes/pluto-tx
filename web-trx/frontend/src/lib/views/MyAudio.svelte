@@ -73,7 +73,7 @@
     {/if}
     <label class="check"><input type="checkbox" checked={settings.compressor_enabled} disabled={!app.txControls}
       onchange={(e) => set("compressor_enabled", e.currentTarget.checked)} /> {$t("audio.compressor")}
-      {#if app.tx.compressorGrDb !== null && app.tx.keyed}<span class="dim">{$t("audio.reduction", { db: app.tx.compressorGrDb })}</span>{/if}</label>
+      {#if app.tx.compressorGrDb !== null && app.tx.keyed}<span class="dim">{$t("audio.reduction", { db: Math.abs(app.tx.compressorGrDb) })}</span>{/if}</label>
     {#if settings.compressor_enabled}
       <Slider label={$t("audio.threshold")} value={settings.compressor_threshold_db} min={-40} max={0}
         text={`${settings.compressor_threshold_db} dB`} disabled={!app.txControls} onchange={(v) => set("compressor_threshold_db", v)} />

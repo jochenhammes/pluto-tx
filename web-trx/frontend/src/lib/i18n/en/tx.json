@@ -82,7 +82,7 @@
   "on_air_release": "ON AIR {time} — release to stop",
   "other_browser": "Another window is controlling the transmitter.",
   "path": "Path",
-  "power": "TX power ({stage})",
+  "power": "TX power · {stage}",
   "preemphasis": "Pre-emphasis",
   "ptt_hold": "PTT — hold to talk (space bar)",
   "ptt_mode": "PTT mode",
