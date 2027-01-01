@@ -29,7 +29,7 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 | | |
 |---|---|
 | **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband; nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
-| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
+| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, DMR mit Sprache (experimentell, nur Empfang), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
@@ -69,6 +69,7 @@ Nur Debian/Ubuntu, nicht mit `sudo` starten (das Skript ruft es selbst auf). Der
 | `m17` | M17 | [gr-m17](https://github.com/M17-Project/gr-m17), Build nach `~/.local` |
 | `lora` | Meshtastic und MeshCore | [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) (GPL-3.0), Build nach `~/.local` |
 | `rade` | RADE V1 | [rade_c](https://github.com/freedv/rade_c), Build in `rade_c/` |
+| `dmr` | DMR-Empfang mit Sprache (experimentell); nicht in `--all` | [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) und [mbelib-neo](https://github.com/arancormonk/mbelib-neo), Build in `dmr_build/` |
 | `ft8` | FT8 | [ft8_lib](https://github.com/kgoba/ft8_lib) (MIT), Build in `ft8_lib/` |
 | `wsjtx` | besserer FT8-Decoder `jt9`, findet rund 1,5-mal so viele Signale wie ft8_lib | apt |
 | `jtty` | JTTY | Release des WSJT-X-Projekts mit Prüfsumme, in `wsjt-codec/` |
@@ -210,6 +211,17 @@ CLI: `pluto-cli tx fm --ctcss 88.5` bzw. `--dcs 023` / `--dcs 754I`, `--deviatio
 Empfänger (auch `pluto-advanced-rx` selbst, oder SDR++ mit dessen
 eigenem M17-Demodulator) kann mitlesen/mithören. Rufzeichen (Quelle/
 Ziel) direkt in der GUI einstellbar.
+
+**DMR mithören (experimentell, nur Empfang).** Nach `./install.sh dmr` gibt es in
+`pluto-advanced-rx` den Modus **DMR** und in der CLI `pluto-cli rx dmr`:
+Direktmodus und Repeater mit beiden Zeitschlitzen, Rufnummern und Talkgroup,
+Color Code, Talker Alias, Textnachrichten, Positionen und die Sprache
+(AMBE+2). Läuft gleichzeitig ein Ruf in beiden Zeitschlitzen, ist nur einer zu
+hören. Verschlüsselte Rufe werden angezeigt, aber nicht dekodiert. Das Signal
+muss auf etwa 3 kHz genau abgestimmt sein; die Anzeige nennt die gemessene
+Ablage, dauerhaft korrigiert sie „Freq. correction (ppm)“. Beispiel:
+`pluto-cli rx dmr --device hackrf --freq 439562500`. Bisher mit synthetischen
+Signalen getestet.
 
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
 Reiter "Digimodes" in beiden Apps. Läuft unabhängig vom gerade
@@ -729,7 +741,14 @@ Repositories steht unter GPLv3. Die Kopie erzeugt `tools/sync-espdr.sh`, der Sta
 Die optionalen Abhängigkeiten `gr-m17` (GPLv2), `rade_c`/RADE
 (BSD-2-Clause) und `ft8_lib` (MIT) werden von `./install.sh m17`/`rade`/
 `ft8` separat aus ihren jeweiligen Quellen gebaut, nicht in diesem Repo
-vendort. WSJT-X (`jt9`, GPLv3) wird als eigenständiges Programm aufgerufen.
+vendort. Das gilt auch für `./install.sh dmr`: Der DMR-Decoder aus
+[esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) steht
+unter **GPL-3.0-only**, ebenso die beiden C-Dateien `scripts/install/dmr_*.c`,
+die darauf aufbauen, und damit die gebaute `libplutodmr.so`.
+[mbelib-neo](https://github.com/arancormonk/mbelib-neo) (GPL-2.0-or-later)
+dekodiert AMBE+2, wofür Patente bestehen können
+([Hinweis des Projekts](https://github.com/arancormonk/mbelib-neo/blob/main/legal/patents.md));
+deshalb ist DMR nicht im `.deb` enthalten. WSJT-X (`jt9`, GPLv3) wird als eigenständiges Programm aufgerufen.
 `pluto_tx/js8_tables.py` ist aus dem JS8Call-Quelltext (GPLv3) abgeleitet;
 `./install.sh js8` klont JS8Call separat und baut `tools/js8ref` gegen die
 unveränderten Quellen.
@@ -738,6 +757,8 @@ unveränderten Quellen.
 
 - [gr-m17](https://github.com/M17-Project/gr-m17) / [M17-Project](https://m17project.org/) — offener Digitalsprache-Standard
 - [freedv/rade_c](https://github.com/freedv/rade_c) — RADE (Radio Autoencoder)
+- [kbeckmann/esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) — DMR-Decoder
+- [mbelib-neo](https://github.com/arancormonk/mbelib-neo) — AMBE+2-Sprachdecoder
 - [FreeDV](https://freedv.org/) / [codec2](https://github.com/drowe67/codec2) — HF-Digitalsprache
 - [kgoba/ft8_lib](https://github.com/kgoba/ft8_lib) und [WSJT-X](https://wsjt.sourceforge.io/) — FT8
 - [JS8Call](http://js8call.com/) (KN4CRD) und [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved) — JS8
