@@ -29,14 +29,14 @@ AUDIO_CHUNK_S = 0.1
 # tell modes apart -- not a claim that SimBackend demodulates anything.
 WFM_AUDIO_SAMPLE_RATE_HZ = 48000
 WFM_TONES_HZ = (440.0, 660.0)  # left, right: a stereo player is audible as two pitches
-AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "rade": 520.0, "pocsag": 300.0,
+AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "dmr": 480.0, "rade": 520.0, "pocsag": 300.0,
                  "rtty": 2125.0}
 
 # Mirrors the MVP mode set from docs/PROJECT_PLAN.md section 4 (lsb kept
 # alongside ssb the same way pluto-tx exposes both as separate
 # sideband-fixed modes rather than one mode with a sideband flag).
-TX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
-RX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "wfm", "pocsag", "rtty", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
+TX_MODES = ("fm", "ssb", "lsb", "m17", "dmr", "rade", "pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
+RX_MODES = ("fm", "ssb", "lsb", "m17", "dmr", "rade", "wfm", "pocsag", "rtty", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
 
 # MeshCore receive: invented nodes and messages built with the real codec from throwaway identities (never the real
 # identity file) and reported by the real state class. The channel key store has the real backend's refusals.

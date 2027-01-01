@@ -14,27 +14,61 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Cookie, FastAPI, HTTPException, Request, Response, WebSocket
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import auth as auth_module
+from .recorder import DEFAULT_MAX_MB, Recorder
 from .session import SessionBackend, SessionManager
 from .sim_backend import SimBackend
+from .store import StateStore
 from .txlog import TxLog
 from .version import pluto_tx_version
 
+BACKEND_CLASSES = {"sim": "SimBackend", "gnuradio": "GnuRadioBackend"}
+
 
 def backend_for_name(name: str) -> SessionBackend:
+    """The first rig (receiver 1 and the transmitter). It runs in its own process (web_trx/rig/), so this process never
+    loads GNU Radio; WEB_TRX_NO_RIG=1 keeps everything in one process (debugging)."""
+    if name not in BACKEND_CLASSES:
+        raise ValueError(f"unknown WEB_TRX_BACKEND '{name}' (expected 'sim' or 'gnuradio')")
+    if os.environ.get("WEB_TRX_NO_RIG") == "1":
+        return _in_process_backend(name)
+    from .rig.proxy import RigBackend
+
+    rig = RigBackend(name, name="rx1")
+    rig.backend_label = BACKEND_CLASSES[name]  # what /health and hello report
+    return rig
+
+
+def _in_process_backend(name: str) -> SessionBackend:
     if name == "sim":
         return SimBackend()
-    if name == "gnuradio":
-        # Deferred import: only touches the pluto-tx packages (and therefore
-        # GNU Radio/libiio) when actually selected -- keeps `sim` usable in
-        # environments without those installed (this dev container, CI).
-        from .radio_backend import GnuRadioBackend
+    # Deferred import: only touches the pluto-tx packages (and therefore GNU Radio/libiio) when actually selected --
+    # keeps `sim` usable in environments without those installed (the cloud dev container, CI).
+    from .radio_backend import GnuRadioBackend
 
-        return GnuRadioBackend()
-    raise ValueError(f"unknown WEB_TRX_BACKEND '{name}' (expected 'sim' or 'gnuradio')")
+    return GnuRadioBackend()
+
+
+def rig_factory_for(backend: SessionBackend):
+    """How further receivers are made, matching how the first one was."""
+    from .rig.proxy import RigBackend
+
+    if isinstance(backend, RigBackend):
+        def factory(number: int) -> SessionBackend:
+            env = {}
+            settings = os.environ.get("WEB_TRX_SETTINGS_PATH")
+            if settings:
+                base, ext = os.path.splitext(settings)
+                env["WEB_TRX_SETTINGS_PATH"] = f"{base}-rx{number}{ext or '.json'}"
+            rig = RigBackend(backend.backend_kind, name=f"rx{number}", env=env)
+            rig.backend_label = backend.backend_label
+            return rig
+        return factory
+    return lambda number: type(backend)()
 
 
 class LoginRequest(BaseModel):
@@ -93,7 +127,13 @@ def create_app(
     # False by default for frictionless local/dev use over plain http; set
     # WEB_TRX_COOKIE_SECURE=true once deployed behind TLS (see README).
     cookie_secure = os.environ.get("WEB_TRX_COOKIE_SECURE", "false").lower() == "true"
-    manager = SessionManager(backend, tx_log=tx_log)
+    run_dir = os.environ.get("WEB_TRX_RUN_DIR")
+    store = StateStore(os.environ.get("WEB_TRX_STATE_PATH") or (os.path.join(run_dir, "state.json") if run_dir else None))
+    recordings = os.environ.get("WEB_TRX_RECORDINGS_DIR") or (os.path.join(run_dir, "recordings") if run_dir else None)
+    recorder = Recorder(recordings, float(os.environ.get("WEB_TRX_RECORDINGS_MAX_MB", DEFAULT_MAX_MB)))
+    manager = SessionManager(backend, tx_log=tx_log, rig_factory=rig_factory_for(backend), store=store,
+                             recorder=recorder)
+    ca_path = os.environ.get("WEB_TRX_CA_CERT")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -103,7 +143,7 @@ def create_app(
         manager.start()
         yield
         await manager.stop()
-        await manager.backend.shutdown()
+        await manager.shutdown_rigs()
         tx_log.close()
 
     _install_health_access_filter()
@@ -148,6 +188,23 @@ def create_app(
         if not auth.validate(web_trx_token):
             raise HTTPException(status_code=401, detail="not authenticated")
         return tx_log.recent(limit=limit)
+
+    @app.get("/clips/{name}")
+    async def clip(name: str, web_trx_token: str | None = Cookie(default=None)) -> FileResponse:
+        if not auth.validate(web_trx_token):
+            raise HTTPException(status_code=401, detail="not authenticated")
+        path = manager.recorder.path(name)
+        if path is None:
+            raise HTTPException(status_code=404, detail="no such recording")
+        return FileResponse(path, media_type="audio/mpeg" if name.endswith(".mp3") else "audio/wav", filename=name)
+
+    @app.get("/ca.crt")
+    async def ca_certificate() -> FileResponse:
+        """The public certificate of the server's own CA, to install on phones and tablets (no login: it is public,
+        and a device needs it before it can trust the login page)."""
+        if not ca_path or not os.path.isfile(ca_path):
+            raise HTTPException(status_code=404, detail="this server has no own CA certificate")
+        return FileResponse(ca_path, media_type="application/x-x509-ca-cert", filename="web-trx-ca.crt")
 
     @app.websocket("/ws")
     async def ws_endpoint(websocket: WebSocket) -> None:

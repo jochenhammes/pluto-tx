@@ -42,8 +42,8 @@ def test_stereo_audio_has_its_own_frame_type():
     stereo = protocol.encode_rx_audio(pcm, 48000, channels=2)
     assert mono[0] == protocol.BinaryFrameType.RX_AUDIO == 0x02
     assert stereo[0] == protocol.BinaryFrameType.RX_AUDIO_STEREO == 0x04
-    assert int.from_bytes(stereo[1:5], "little") == 48000
-    assert stereo[5:] == pcm
+    assert protocol.decode_rx_audio(stereo) == {"rx": 1, "sample_rate_hz": 48000, "channels": 2, "pcm16": pcm}
+    assert protocol.decode_rx_audio(protocol.encode_rx_audio(pcm, 16000, rx=2))["rx"] == 2
 
 
 async def test_the_simulator_plays_two_pitches_in_stereo():
@@ -102,7 +102,7 @@ async def test_wfm_reaches_the_browser_as_stereo_at_48_khz(tmp_path, monkeypatch
     await asyncio.to_thread(tb.wait)
     await asyncio.sleep(0.3)
     assert audio and all(f.channels == 2 and f.sample_rate_hz == 48000 for f in audio)
-    assert all(len(f.pcm16) >= 4800 * 2 * 2 and len(f.pcm16) % 4 == 0 for f in audio)  # at least 100 ms, whole stereo samples
+    assert all(len(f.pcm16) >= 960 * 2 * 2 and len(f.pcm16) % 4 == 0 for f in audio)  # at least 20 ms, whole stereo samples
     pcm = _pcm(audio)[int(0.3 * 48000):]
     assert _tone(pcm[:, 0], 1000) == pytest.approx(0.5, abs=0.03)
     assert _tone(pcm[:, 1], 400) == pytest.approx(0.5, abs=0.03)

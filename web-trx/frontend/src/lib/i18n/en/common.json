@@ -1,0 +1,15 @@
+{
+  "close": "Close",
+  "cancel": "Cancel",
+  "save": "Save",
+  "delete": "Delete",
+  "clear": "Clear",
+  "connect": "Connect",
+  "disconnect": "Disconnect",
+  "scan": "Scan",
+  "off": "off",
+  "on": "on",
+  "auto": "automatic",
+  "none": "none",
+  "loading": "Web-TRX — loading …"
+}
