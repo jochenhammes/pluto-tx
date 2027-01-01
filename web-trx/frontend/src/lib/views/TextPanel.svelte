@@ -2,6 +2,7 @@
 <script lang="ts">
   import { app } from "../state/app.svelte";
   import { t, fmt } from "../i18n";
+  import { modeName } from "../labels";
   import ModeButtons from "./ModeButtons.svelte";
   import RttyText from "./RttyText.svelte";
   import JttyPanel from "../JttyPanel.svelte";
@@ -35,6 +36,29 @@
 <div class="section">
   <h2>{$t("view.text")} · RX {rx.n}</h2>
   <ModeButtons view="text" />
+  {#if isTxRx && tx.modes.includes("digitext")}
+    <div class="row">
+      <button class="chip" class:on={tx.mode === "digitext"} aria-pressed={tx.mode === "digitext"} disabled={locked}
+        onclick={() => app.toggleTxOnly("digitext")}>{modeName("digitext")}</button>
+      <span class="dim small">{$t("tx.tx_only")}</span>
+    </div>
+    {#if tx.mode === "digitext" && options?.digitext}
+      <div class="row">
+        <div class="field"><label for="dlay">{$t("tx.layout")}</label>
+          <select id="dlay" bind:value={tx.params.digitext.layout} disabled={locked} onchange={() => app.sendTxMode()}>
+            <option value="horizontal">{$t("tx.horizontal")}</option>
+            <option value="vertical">{$t("tx.vertical")}</option>
+          </select></div>
+        <div class="field"><label for="dzoom">{$t("tx.font_size")}</label>
+          <input id="dzoom" type="number" min={options.digitext.zoom_range[0]} max={options.digitext.zoom_range[1]}
+            bind:value={tx.params.digitext.zoom} disabled={locked} onchange={() => app.sendTxMode()} /></div>
+        <div class="field"><label for="dmin">{$t("tx.carrier_distance")}</label>
+          <input id="dmin" type="number" step="100" min={options.digitext.min_freq_hz_range[0]} max={options.digitext.min_freq_hz_range[1]}
+            bind:value={tx.params.digitext.min_freq_hz} disabled={locked} onchange={() => app.sendTxMode()} /></div>
+      </div>
+      <span class="dim small">{$t("tx.digitext_hint")}</span>
+    {/if}
+  {/if}
 
   {#if rx.mode === "rtty" && options?.rtty}
     <div class="row">
@@ -114,7 +138,7 @@
       </span>
     {/if}
     <div class="decoded"><AprsMessages messages={rx.aprsMessages} myCall={app.station.call} notice={tx.aprsNotice} autoAck={tx.aprsAutoAck}
-      canAutoAck={!!app.station.call && app.txControls} onAutoAck={(enabled) => app.client.request("aprs_auto_ack", { enabled })} /></div>
+      canAutoAck={!!app.station.call && app.txControls && rx.n === 1} onAutoAck={(enabled) => app.client.request("aprs_auto_ack", { enabled })} /></div>
     <span class="dim small">{$t("rx.packets", { count: rx.aprsFrames })}</span>
   {:else if rx.mode === "meshcore"}
     <div class="row">
@@ -174,23 +198,6 @@
       onSaveChannel={(name, secret) => app.client.request("meshcore_channel_set", { rx: rx.n, name, secret })}
       onDeleteChannel={(name) => app.client.request("meshcore_channel_delete", { rx: rx.n, name })}
       onOptions={(o) => app.client.request("meshcore_options", { rx: rx.n, ...o })} /></div>
-  {:else if rx.mode === "digitext" && options?.digitext}
-    {#if isTxRx}
-      <div class="row">
-        <div class="field"><label for="dlay">{$t("tx.layout")}</label>
-          <select id="dlay" bind:value={tx.params.digitext.layout} disabled={locked} onchange={commit}>
-            <option value="horizontal">{$t("tx.horizontal")}</option>
-            <option value="vertical">{$t("tx.vertical")}</option>
-          </select></div>
-        <div class="field"><label for="dzoom">{$t("tx.font_size")}</label>
-          <input id="dzoom" type="number" min={options.digitext.zoom_range[0]} max={options.digitext.zoom_range[1]}
-            bind:value={tx.params.digitext.zoom} disabled={locked} onchange={commit} /></div>
-        <div class="field"><label for="dmin">{$t("tx.carrier_distance")}</label>
-          <input id="dmin" type="number" step="100" min={options.digitext.min_freq_hz_range[0]} max={options.digitext.min_freq_hz_range[1]}
-            bind:value={tx.params.digitext.min_freq_hz} disabled={locked} onchange={commit} /></div>
-      </div>
-    {/if}
-    <span class="dim small">{$t("tx.digitext_hint")}</span>
   {/if}
 </div>
 

@@ -5,6 +5,7 @@
  * bursty nor make playback stutter.
  */
 import micWorkletUrl from "./worklets/mic-capture.worklet.js?url";
+import { tr } from "./i18n";
 
 export interface PlayerStats {
   bufferedMs: number;
@@ -172,7 +173,7 @@ export async function listAudioInputs(): Promise<{ deviceId: string; label: stri
   const all = await navigator.mediaDevices.enumerateDevices();
   return all
     .filter((d) => d.kind === "audioinput")
-    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Eingang ${i + 1}` }));
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || tr("audio.input_n", { n: i + 1 }) }));
 }
 
 /** Asks for recording permission once (the prompt), so that listAudioInputs() gets the device names. */
@@ -183,9 +184,9 @@ export async function grantAudioInputs(): Promise<void> {
 
 /** Decodes an audio file (WAV/MP3/OGG/... whatever the browser can) for the file source. */
 export async function decodeAudioFile(file: File): Promise<AudioBuffer> {
-  if (file.size > FILE_MAX_BYTES) throw new Error(`Datei zu groß (max. ${FILE_MAX_BYTES / 1024 / 1024} MB)`);
+  if (file.size > FILE_MAX_BYTES) throw new Error(tr("audio.file_too_big", { mb: FILE_MAX_BYTES / 1024 / 1024 }));
   const ctx = new OfflineAudioContext(1, 1, 48000);
   const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
-  if (buffer.duration > FILE_MAX_S) throw new Error(`Datei zu lang (max. ${FILE_MAX_S / 60} min)`);
+  if (buffer.duration > FILE_MAX_S) throw new Error(tr("audio.file_too_long", { min: FILE_MAX_S / 60 }));
   return buffer;
 }

@@ -42,6 +42,10 @@
       out.push({ hz: rx.freqHz + band[0], widthHz: band[1] - band[0], color: "rgba(140, 150, 170, 0.14)",
         edgeColor: "rgba(170, 180, 200, 0.7)", label: "" });
     }
+    // FT8/JS8: the audio band above the dial that the decoder reads
+    if (rx.mode === "ft8" || rx.mode === "js8") {
+      out.push({ hz: rx.freqHz + 200, widthHz: 2800, color: "rgba(62, 166, 255, 0.18)", label: rx.mode.toUpperCase() });
+    }
     // on the same frequency the two lines would print over each other: one line with both names
     const together = tx.connected && Math.abs(tx.freqHz - rx.freqHz) < 1;
     const color = tx.keyed ? "#ff5a50" : "#ffb01f";

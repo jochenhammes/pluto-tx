@@ -26,5 +26,9 @@
   "mute_on_tx": "Mute while transmitting",
   "connecting": "connecting …",
   "over_websocket": "audio over WebSocket",
-  "buffer": "buffer {ms} ms, {underruns} dropouts"
+  "buffer": "buffer {ms} ms, {underruns} dropouts",
+  "peak": "Peak level of the TX audio source (dBFS)",
+  "input_n": "Input {n}",
+  "file_too_big": "File too large (max. {mb} MB)",
+  "file_too_long": "File too long (max. {min} min)"
 }

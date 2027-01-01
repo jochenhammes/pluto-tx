@@ -57,9 +57,10 @@
     <label class="check"><input type="checkbox" checked={source.loop} disabled={locked}
       onchange={(e) => { source.loop = e.currentTarget.checked; changed(); }} /> {$t("audio.loop")}</label>
   {/if}
-  <div class="meter" title={`${$fmt.num(mic.levelDb, 0)} dB`}><span style="width: {pct}%"></span></div>
+  <div class="meter" class:hot={mic.levelDb > -3} title={$t("audio.peak")}><span style="width: {pct}%"></span></div>
+  <span class="dim mono stats">{mic.levelDb > -90 ? `${$fmt.num(mic.levelDb, 1)} dBFS` : "—"}</span>
   {#if mic.error && mic.error !== "no_file"}<span class="error-text">{mic.error}</span>{/if}
-  <Slider label={$t("audio.gain")} value={source.gainDb} min={-20} max={20} text={`${source.gainDb} dB`}
+  <Slider label={$t("audio.gain")} value={source.gainDb} min={-30} max={20} text={`${source.gainDb > 0 ? "+" : ""}${source.gainDb} dB`}
     oninput={(v) => { source.gainDb = v; changed(); }} />
 
   {#if settings && processed}
@@ -105,6 +106,9 @@
     display: block;
     height: 100%;
     background: var(--ok);
+  }
+  .meter.hot span {
+    background: var(--danger);
   }
   .stats {
     font-size: 0.74rem;

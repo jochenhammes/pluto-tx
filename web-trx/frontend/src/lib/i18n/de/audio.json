@@ -26,5 +26,9 @@
   "mute_on_tx": "Beim Senden stumm",
   "connecting": "verbinde …",
   "over_websocket": "Ton über WebSocket",
-  "buffer": "Puffer {ms} ms, {underruns} Aussetzer"
+  "buffer": "Puffer {ms} ms, {underruns} Aussetzer",
+  "peak": "Spitzenpegel der TX-Audioquelle (dBFS)",
+  "input_n": "Eingang {n}",
+  "file_too_big": "Datei zu groß (max. {mb} MB)",
+  "file_too_long": "Datei zu lang (max. {min} min)"
 }

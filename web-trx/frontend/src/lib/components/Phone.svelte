@@ -9,6 +9,7 @@
   import SpectrumView from "./SpectrumView.svelte";
   import MemoryBar from "./MemoryBar.svelte";
   import TxBar from "./TxBar.svelte";
+  import TxPower from "./TxPower.svelte";
   import Coupling from "./Coupling.svelte";
   import SidePanel from "../views/SidePanel.svelte";
   import ModeButtons from "../views/ModeButtons.svelte";
@@ -97,12 +98,16 @@
         <b>{$t("view.options")}</b>
         <button class="ghost" onclick={() => (sheet = false)} aria-label={$t("common.close")}><Icon name="close" /></button>
       </div>
-      <div class="sheet-body"><SidePanel view={prefs.view === "text" || prefs.view === "slots" || prefs.view === "map" ? prefs.view : "voice"} /></div>
+      <div class="sheet-body">{#if app.tx.connected}<div class="power-row"><TxPower /></div>{/if}<SidePanel view={prefs.view === "text" || prefs.view === "slots" || prefs.view === "map" ? prefs.view : "voice"} />
+      </div>
     </div>
   {/if}
 </div>
 
 <style>
+  .power-row {
+    padding: 10px 16px 0;
+  }
   .phone {
     display: flex;
     flex-direction: column;

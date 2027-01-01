@@ -448,6 +448,7 @@ export class App {
         break;
       case "receiver_added": {
         this.rx[n].load(e.state as Dict);
+        this.takeZoom(n);
         const last = this.lastDevice("rx2");
         if (last && n === 2 && this.pendingSelect.has("add")) {
           this.pendingSelect.delete("add");
@@ -527,12 +528,24 @@ export class App {
     this.recordingAvailable = e.recording_available === true;
     this.clips = (e.clips as Clip[]) ?? [];
     this.txOther = e.tx_other === true;
+    tx.aprsAutoAck = (e.aprs as Dict | undefined)?.auto_ack === true;
+    this.takeZoom(1);
+    this.takeZoom(2);
     if (!this.rx[2].exists && prefs.activeRx === 2) prefs.activeRx = 1;
     this.ready = true;
     this.applyLevel();
     this.applyView();
-    if (tx.features.js8?.tx) this.client.request("js8_auto", { action: "inbox" });
+    if (tx.features.js8?.tx) {
+      this.client.request("js8_auto", { action: "status" });
+      this.client.request("js8_auto", { action: "inbox" });
+    }
     if (this.webrtc && RtcAudio.supported) void this.rtc.start();
+  }
+
+  /** The server's zoom wins over what this browser had last. */
+  private takeZoom(n: number): void {
+    const zoom = Number(this.rx[n].gains.fft_zoom);
+    if (this.rx[n].exists && zoom) prefs.display[n].zoomIndex = Math.max(0, ZOOM_STEPS.indexOf(zoom));
   }
 
   // -- station --------------------------------------------------------------------------------------------------
@@ -603,7 +616,7 @@ export class App {
   tuneRx(n: number, hz: number): void {
     const rx = this.rx[n];
     rx.freqHz = hz;
-    if (rx.connected) this.client.request("tune", { direction: "rx", rx: n, freq_hz: hz });
+    this.client.request("tune", { direction: "rx", rx: n, freq_hz: hz }); // without a device: for the next connect
   }
   sendRxMode(n: number): void {
     const rx = this.rx[n];
@@ -652,18 +665,36 @@ export class App {
     if (tx.connected) this.sendTxMode();
   }
   private setupTx(): void {
+    this.tx.needsRearm = false;
     const wanted = this.rx[this.coupling.rx]?.mode ?? this.tx.mode;
     if (this.tx.modes.includes(wanted)) this.tx.mode = wanted;
     else if (!this.tx.modes.includes(this.tx.mode)) this.tx.mode = this.tx.modes[0];
     this.sendTxMode();
   }
+  /** Nothing after an E-STOP: only rearm() (or a new connect) brings the transmitter back. */
   sendTxMode(): void {
     const tx = this.tx;
-    tx.needsRearm = false;
+    if (tx.needsRearm) return;
     tx.error = "";
     const params = tx.paramsFor(tx.mode);
     tx.lastSent = JSON.stringify([tx.mode, params]);
     this.client.request("select_mode", { direction: "tx", mode: tx.mode, params });
+  }
+  rearm(): void {
+    this.tx.needsRearm = false;
+    this.sendTxMode();
+  }
+  /** A mode only the transmitter has (Waterfall Writer): on, or back to the receiver's mode. */
+  toggleTxOnly(mode: string): void {
+    const tx = this.tx;
+    if (this.txOther || tx.busy || tx.requested) return;
+    if (tx.mode !== mode) {
+      tx.mode = mode;
+      if (tx.connected) this.sendTxMode();
+    } else {
+      const rxMode = this.rx[this.coupling.rx]?.mode ?? "";
+      this.followTx(tx.modes.includes(rxMode) ? rxMode : tx.modes[0]);
+    }
   }
   /** Form edits only reach the server when a field loses focus: send them before keying. */
   commitTx(): void {
@@ -672,7 +703,7 @@ export class App {
   }
   tuneTx(hz: number): void {
     this.tx.freqHz = hz;
-    if (this.tx.connected) this.client.request("tune", { direction: "tx", freq_hz: hz });
+    this.client.request("tune", { direction: "tx", freq_hz: hz });
   }
   setTxGain(name: string, value: number | boolean): void {
     this.client.request("set_gain", { direction: "tx", name, value: typeof value === "boolean" ? Number(value) : value });

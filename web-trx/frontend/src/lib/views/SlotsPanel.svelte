@@ -100,11 +100,14 @@
       </div>
     </div>
     <div class="decodes">
-      {#each shown as h (h.key)}
+      {#each shown as h, i (h.key)}
         {@const w = where(h)}
+        {#if i === 0 || shown[i - 1].slot.slot_start !== h.slot.slot_start}
+          <div class="slot-head dim">{$fmt.utc(h.slot.slot_start)} UTC · dB · DT · Hz</div>
+        {/if}
         <button class="decode" class:cq={h.cq} class:me={h.toMe} class:sel={!!h.call && callKey(h.call) === app.selectedStation}
-          onclick={() => pick(h)} title={`${$fmt.utc(h.slot.slot_start)} UTC · DT ${h.decode.dt_s.toFixed(1)} s`}>
-          <span class="dim">{h.decode.snr_db}</span><span class="dim">{h.decode.freq_hz}</span>
+          onclick={() => pick(h)}>
+          <span class="dim">{h.decode.snr_db}</span><span class="dim">{$fmt.num(h.decode.dt_s, 1)}</span><span class="dim">{h.decode.freq_hz}</span>
           <span class="text">{h.decode.text}</span><span class="dim km" title={w.title}>{w.text}</span>
         </button>
       {:else}
@@ -144,6 +147,7 @@
         <div class="field"><label for="cnt">{$t("tx.count")}</label>
           <input id="cnt" type="number" min="1" max={options.ft8.max_repeats} bind:value={tx.params.ft8.repeat_count} disabled={locked} onchange={commit} /></div>
       </div>
+      <label class="check"><input type="checkbox" bind:checked={tx.params.ft8.drift_comp} disabled={locked} onchange={commit} /> {$t("tx.drift")}</label>
     {/if}
 
     <div class="maphead">
@@ -162,7 +166,7 @@
       <div class="field"><label for="jdec">Decoder</label>
         <select id="jdec" bind:value={rx.params.js8.decoder} onchange={rxCommit}>
           <option value="auto">{$t("common.auto")}</option>
-          {#each rx.features.js8?.rx_backends ?? [] as d}<option value={d}>{d === "js8" ? "JS8Call" : d}</option>{/each}
+          {#each rx.features.js8?.rx_backends ?? [] as d}<option value={d}>{d === "js8" ? "JS8Call" : d === "own" ? $t("rx.decoder_own") : d}</option>{/each}
         </select></div>
     </div>
     <span class="dim small">{$t("rx.js8_hint")}</span>
@@ -192,8 +196,9 @@
             {#each options.js8.submodes as s}<option value={s}>{$t(`tx.speed_${s}`)}</option>{/each}
           </select></div>
         <div class="field"><label for="joff">Offset Hz</label>
-          <input id="joff" type="number" min={options.js8.tone_range_hz[0]} max={options.js8.tone_range_hz[1]} step="10" bind:value={tx.params.js8.offset_hz} disabled={locked} onchange={commit} /></div>
+          <input id="joff" type="number" min={options.js8.tone_range_hz[0]} max={options.js8.tone_range_hz[1] - (options.js8.bandwidth_hz[tx.params.js8.submode] ?? 50)} step="10" bind:value={tx.params.js8.offset_hz} disabled={locked} onchange={commit} /></div>
       </div>
+      <label class="check"><input type="checkbox" bind:checked={tx.params.js8.drift_comp} disabled={locked} onchange={commit} /> {$t("tx.drift")}</label>
       {#if !rx.features.js8?.jsc && tx.params.js8.submode !== "normal" && ["allcall", "directed", "free"].includes(tx.params.js8.kind)}
         <span class="warn-text">{$t("tx.jsc_missing")}</span>
       {/if}
@@ -248,7 +253,7 @@
   .decode {
     flex: none;
     display: grid;
-    grid-template-columns: 30px 42px 1fr auto;
+    grid-template-columns: 30px 32px 42px 1fr auto;
     gap: 8px;
     align-items: baseline;
     min-height: 26px;
@@ -258,6 +263,12 @@
     text-align: left;
     font-family: inherit;
     font-size: inherit;
+  }
+  .slot-head {
+    flex: none;
+    padding: 3px 8px 1px;
+    font-size: 0.72rem;
+    border-top: 1px solid var(--border);
   }
   .text {
     overflow: hidden;

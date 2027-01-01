@@ -54,9 +54,9 @@
     {:else}
       <button class="chip device" onclick={() => (prefs.view = "devices")}><span class="dot"></span>{$t("rx.no_device")}</button>
     {/each}
-    <button class="ghost link" title={$t("settings.level")} onclick={() => (prefs.view = "settings")}>
+    <button class="ghost link" title={app.wsConnected ? $t("app.connected", { backend: app.backend }) : $t("app.disconnected")} onclick={() => (prefs.view = "settings")}>
       <span class="dot {linkClass}"></span>
-      <span class="mono">{app.wsConnected && app.rttMs !== null ? `${app.rttMs} ms` : "—"}</span>
+      <span class="mono">{!app.wsConnected ? $t("app.disconnected") : app.rttMs !== null ? `${app.rttMs} ms` : "—"}</span>
       {#if app.level !== "full"}<span class="dim">{$t(`settings.level_${app.level}`)}</span>{/if}
     </button>
     <button class="ghost station mono" title={$t("settings.station")} onclick={() => (prefs.view = "settings")}>

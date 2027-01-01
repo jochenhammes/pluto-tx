@@ -18,6 +18,7 @@
         <label class="check amp" class:hot={!!st.value}>
           <input type="checkbox" checked={!!st.value} {disabled} onchange={(e) => app.setTxGain(`stage:${st.name}`, e.currentTarget.checked)} />
           {st.name === "AMP" ? $t("tx.rf_amp") : st.label}
+          <span class="dim">— {$t("tx.stage_off_on_connect")}</span>
         </label>
       {/if}
     {/each}

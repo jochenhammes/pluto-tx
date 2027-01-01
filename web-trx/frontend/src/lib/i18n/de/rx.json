@@ -38,7 +38,7 @@
   "fft": "FFT-Größe",
   "fixed_tune": "Feste Frequenz in diesem Modus",
   "floor": "Untergrenze",
-  "freq_hint": "Ziffer anklicken: Mausrad oder Pfeiltasten. Doppelklick: Frequenz eingeben.",
+  "freq_hint": "Mausrad über einer Ziffer: ändern · Klick: Frequenz eingeben",
   "frequency": "Frequenz",
   "ft8_quiet": "Noch keine Decodes. Der erste Slot wird nach etwa 15 s ausgewertet.",
   "ft8_status": "Decoder {decoder} · {slots} Slots",
@@ -87,5 +87,6 @@
   "synced": "synchron · SNR {snr} dB · Ablage {offset} Hz",
   "tabs": "Empfänger",
   "zoom": "Zoom",
-  "bandplan": "Bandplan"
+  "bandplan": "Bandplan",
+  "decoder_own": "eigener"
 }

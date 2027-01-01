@@ -38,7 +38,7 @@
   "fft": "FFT size",
   "fixed_tune": "Fixed frequency in this mode",
   "floor": "Floor",
-  "freq_hint": "Click a digit: mouse wheel or arrow keys. Double click: type a frequency.",
+  "freq_hint": "Mouse wheel over a digit: change it · click: enter the frequency",
   "frequency": "Frequency",
   "ft8_quiet": "No decodes yet. The first slot takes about 15 s.",
   "ft8_status": "Decoder {decoder} · {slots} slots",
@@ -87,5 +87,6 @@
   "synced": "synced · SNR {snr} dB · offset {offset} Hz",
   "tabs": "Receivers",
   "zoom": "Zoom",
-  "bandplan": "Band plan"
+  "bandplan": "Band plan",
+  "decoder_own": "own"
 }
