@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURES = ["base", "m17", "lora", "rade", "ft8", "wsjtx", "jtty", "js8", "js8call", "espdr", "web-trx"]
+FEATURES = ["base", "m17", "lora", "rade", "dmr", "ft8", "wsjtx", "jtty", "js8", "js8call", "espdr", "web-trx"]
 
 
 FULL_CHECKOUT = (ROOT / "install.sh").exists() and (ROOT / "scripts" / "install").exists()  # not in the installed package
@@ -33,7 +33,8 @@ class Base(unittest.TestCase):
         shutil.copy(ROOT / "packaging" / "components.lock", self.repo / "packaging")
         self.install = self.repo / "scripts" / "install"
         self.install.mkdir(parents=True)
-        for name in ("lib.sh", "features.sh", "write-launchers.sh", "packages-base.txt"):
+        for name in ("lib.sh", "features.sh", "write-launchers.sh", "packages-base.txt",
+                     "dmr_wrap.c", "dmr_testsignal.c"):
             shutil.copy(ROOT / "scripts" / "install" / name, self.install)
         self.ran = self.tmp / "ran"
         for feature in FEATURES:
@@ -64,7 +65,7 @@ class ChoiceTests(Base):
 
     def test_all_leaves_out_what_is_not_part_of_it(self):
         self.run_install("--all", "--yes", "--force")  # --force: this machine may have jt9 and esptool already
-        self.assertEqual(self.ran_features(), [f for f in FEATURES if f != "js8call"])
+        self.assertEqual(self.ran_features(), [f for f in FEATURES if f not in ("dmr", "js8call")])
 
     def test_without_a_terminal_only_the_base(self):
         self.run_install()

@@ -47,6 +47,8 @@ from .pocsag_deframer import PocsagDeframer
 from .adsl_deframer import AdslDeframer
 from .adsb_deframer import AdsbDeframer
 from .aprs_deframer import AprsDeframer
+from . import dmr_ctypes
+from .dmr_decoder import DmrDecoder
 from . import adsl_demod
 from pluto_tx.lora_airtime import cr_index as _lora_cr_index
 
@@ -90,6 +92,9 @@ except ImportError:
     _m17 = None
     M17_AVAILABLE = False
 
+# DMR receive is optional too: ./install.sh dmr builds libplutodmr.so (see dmr_ctypes.py).
+DMR_AVAILABLE = dmr_ctypes.DMR_AVAILABLE
+
 
 class AdvancedRxFlowgraph(gr.top_block):
     MODE_FM = 0
@@ -99,6 +104,7 @@ class AdvancedRxFlowgraph(gr.top_block):
     MODE_BASEBAND = 4
     MODE_LSB = 5  # shares the SSB branch/selector port; only the filter's side differs
     MODE_WFM = 6  # broadcast FM, stereo: its own decoder (wfm.py) and two audio channels, fixed at construction like a digimode
+    MODE_DMR = 7  # digital voice, receive only (dmr_decoder.py), a producer of its own like RADE and M17
 
     def __init__(self, uri=None, frequency=config.DEFAULT_FREQUENCY,
                  sample_rate=None, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -109,7 +115,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  ssb_demod_width_hz=config.SSB_DEMOD_WIDTH_DEFAULT_HZ, device_type="pluto",
                  gain_values=None, on_filebroadcast_frame=None, on_psk31_char=None,
                  psk31_tone_hz=config.PSK31_DEFAULT_TONE_HZ, audio_device="",
-                 on_m17_fields=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
+                 on_m17_fields=None, on_dmr_event=None, baseband_width_hz=config.BASEBAND_WIDTH_DEFAULT_HZ,
                  on_rtty_char=None, rtty_mark_hz=config.RTTY_MARK_HZ_DEFAULT,
                  rtty_shift_hz=config.RTTY_SHIFT_HZ_DEFAULT, rtty_baud_rate=config.RTTY_BAUD_RATE_DEFAULT,
                  rtty_reverse=False, active_digimode=None, buffer_size=None,
@@ -165,6 +171,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             demod_mode = self.MODE_FM
         if demod_mode == self.MODE_M17 and not M17_AVAILABLE:
             demod_mode = self.MODE_FM  # same reasoning as MODE_RADE's fallback above
+        if demod_mode == self.MODE_DMR and not DMR_AVAILABLE:
+            demod_mode = self.MODE_FM
         self.wfm = None  # the WfmDecoder of MODE_WFM, else None
         # The device is tuned this far below the wanted frequency in MODE_WFM (wfm.LO_OFFSET_HZ): its LO leakage then falls
         # outside the 240 kHz channel. nominal_freq_hz stays the station; the waterfall's centre is the device's.
@@ -557,6 +565,16 @@ class AdvancedRxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
             self.connect(self.m17_short_to_float, self.m17_audio_resampler_up)
+
+        # --- DMR branch (optional, see DMR_AVAILABLE above). Taps if_filter like RADE and M17, brought to the
+        # decoder's 100 kS/s; the decoder has its own channel filter and FM discriminator and puts out 48 kHz
+        # speech (== config.AUDIO_RATE). It only works while MODE_DMR is selected (set_demod_mode()).
+        self.dmr_decoder = None
+        if DMR_AVAILABLE:
+            self.dmr_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dmr_ctypes.SAMPLE_RATE)
+            self.dmr_decoder = DmrDecoder(on_dmr_event, khz=self.nominal_freq_hz / 1e3,
+                                          active=demod_mode == self.MODE_DMR)
+            self.connect(self.if_filter, self.dmr_rx_resampler, self.dmr_decoder)
 
         # --- Digimodes (PSK31, RTTY -- more may be added later). `self.
         # active_digimode` (None/"psk31"/"rtty") selects which ONE
@@ -984,6 +1002,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             self._null_sink_rade = blocks.null_sink(gr.sizeof_float)
         if M17_AVAILABLE:
             self._null_sink_m17 = blocks.null_sink(gr.sizeof_float)
+        if DMR_AVAILABLE:
+            self._null_sink_dmr = blocks.null_sink(gr.sizeof_float)
         producers = self._audio_producer_map()
         active_producer = producers[self.demod_mode]
         self.connect(active_producer, self.nf_gain)
@@ -1033,6 +1053,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.audio_rotator.set_phase_inc(-2 * math.pi * self._audio_tuning_hz() / self.sample_rate)
         if self.audio_rotator is None or self.device.has_frequency_control():
             self.device.set_frequency(actual - self.lo_offset_hz)
+        if self.dmr_decoder is not None:
+            self.dmr_decoder.set_frequency_khz(actual / 1e3)
         for channel_hz, xlate, _demod, _deframer in self.adsl_channels:
             xlate.set_center_freq(channel_hz - actual)
         if self.adsl_channels:
@@ -1138,6 +1160,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             producers[self.MODE_RADE] = self.rade_audio_resampler_up
         if M17_AVAILABLE:
             producers[self.MODE_M17] = self.m17_audio_resampler_up
+        if DMR_AVAILABLE:
+            producers[self.MODE_DMR] = self.dmr_decoder
         if self.wfm is not None:
             producers[self.MODE_WFM] = self.wfm.left  # the right channel follows on its own path, see rx_mute_right
         return producers
@@ -1149,6 +1173,8 @@ class AdvancedRxFlowgraph(gr.top_block):
             return self._null_sink_rade
         if M17_AVAILABLE and producer is self.m17_audio_resampler_up:
             return self._null_sink_m17
+        if DMR_AVAILABLE and producer is self.dmr_decoder:
+            return self._null_sink_dmr
         raise ValueError(f"no null_sink registered for producer {producer!r}")
 
     def set_demod_mode(self, mode: int):
@@ -1176,8 +1202,11 @@ class AdvancedRxFlowgraph(gr.top_block):
             finally:
                 self.unlock()
 
-        if mode in (self.MODE_RADE, self.MODE_M17):
-            return  # both bypass demod_selector entirely, nothing to retap there
+        if self.dmr_decoder is not None:
+            self.dmr_decoder.set_active(mode == self.MODE_DMR)
+
+        if mode in (self.MODE_RADE, self.MODE_M17, self.MODE_DMR):
+            return  # they bypass demod_selector entirely, nothing to retap there
 
         if mode in (self.MODE_SSB, self.MODE_LSB):
             self.ssb_filter.set_taps(self._ssb_taps(self.ssb_demod_width_hz, mode == self.MODE_LSB))

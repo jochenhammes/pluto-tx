@@ -67,6 +67,9 @@ DEFAULT_RX_BANDWIDTH = 2_500_000
 DEMOD_IF_RATE = 50_000
 
 AUDIO_RATE = 48_000
+
+# DMR occupies a 12.5 kHz channel; for the waterfall overlay only, the decoder has its own fixed filter.
+DMR_CHANNEL_HZ = 12_500
 FM_DEVIATION_HZ = 2500.0  # matches pluto_tx's narrowband voice FM default
 SSB_AUDIO_BAND_HZ = (300.0, 2700.0, 300.0)  # (f_lo, f_hi, trans_width), USB
 

@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2034
 # What ./install.sh knows about each feature. Sourced after lib.sh.
 # Installation order; base always comes first.
-FEATURES=(base m17 lora rade ft8 wsjtx jtty js8 js8call espdr web-trx)
-# Not part of --all: a separate application nobody needs for pluto-tx itself.
-NOT_IN_ALL=(js8call)
+FEATURES=(base m17 lora rade dmr ft8 wsjtx jtty js8 js8call espdr web-trx)
+# Not part of --all: a separate application nobody needs for pluto-tx itself, and DMR with its possibly patented codec.
+NOT_IN_ALL=(dmr js8call)
 
 feature_label() {
     case "$1" in
@@ -11,6 +11,7 @@ feature_label() {
         m17)     echo "M17 Digitalsprache (gr-m17)" ;;
         lora)    echo "LoRa: Meshtastic und MeshCore (gr-lora_sdr)" ;;
         rade)    echo "RADE Digitalsprache (rade_c)" ;;
+        dmr)     echo "DMR Empfang mit Sprache (esp32-multiband-sdr, mbelib-neo)" ;;
         ft8)     echo "FT8 (ft8_lib)" ;;
         wsjtx)   echo "WSJT-X als besserer FT8-Decoder (jt9)" ;;
         jtty)    echo "JTTY (wsjt-codec)" ;;
@@ -27,7 +28,7 @@ feature_cost() {
     case "$1" in
         base)    echo "1-2 Min" ;;
         lora|rade) echo "1 Min" ;;
-        m17|js8|espdr|web-trx) echo "unter 1 Min" ;;
+        m17|dmr|js8|espdr|web-trx) echo "unter 1 Min" ;;
         *)       echo "Sekunden" ;;
     esac
 }
@@ -38,6 +39,7 @@ feature_installed() {
         m17)     [ -n "$(local_lib_dir 'libgnuradio-m17.so*')" ] ;;
         lora)    [ -n "$(local_lib_dir 'libgnuradio-lora_sdr.so*')" ] ;;
         rade)    [ -f "$REPO_DIR/rade_c/build/src/librade.so" ] ;;
+        dmr)     [ -f "$REPO_DIR/dmr_build/libplutodmr.so" ] ;;
         ft8)     [ -f "$REPO_DIR/ft8_lib/libft8wrap.so" ] ;;
         wsjtx)   command -v jt9 >/dev/null 2>&1 ;;
         jtty)    [ -x "$REPO_DIR/wsjt-codec/bin/wsjt-codec" ] ;;
@@ -55,6 +57,7 @@ feature_checkout() {
         m17)  echo "gr-m17 GR_M17_COMMIT" ;;
         lora) echo "gr-lora_sdr GR_LORA_SDR_COMMIT" ;;
         rade) echo "rade_c RADE_C_COMMIT" ;;
+        dmr)  echo "dmr_build/esp32-multiband-sdr DMR_DECODER_COMMIT" ;;
         ft8)  echo "ft8_lib FT8_LIB_COMMIT" ;;
         js8)  echo "js8call JS8_COMMIT" ;;
     esac
@@ -70,6 +73,8 @@ feature_fingerprint() {
             m17)     lock_get GR_M17_COMMIT ;;
             lora)    lock_get GR_LORA_SDR_COMMIT ;;
             rade)    lock_get RADE_C_COMMIT ;;
+            dmr)     cat "$INSTALL_DIR/dmr_wrap.c" "$INSTALL_DIR/dmr_testsignal.c"
+                     lock_get DMR_DECODER_COMMIT; lock_get MBELIB_NEO_COMMIT ;;
             ft8)     lock_get FT8_LIB_COMMIT ;;
             jtty)    lock_get WSJT_CODEC_TAG; lock_get WSJT_CODEC_SHA256_X86_64 ;;
             js8)     lock_get JS8_COMMIT ;;
