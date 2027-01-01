@@ -260,7 +260,7 @@ def run_m17(args):
 
 def add_dmr_subparser(subparsers):
     p = subparsers.add_parser(
-        "dmr", help="DMR voice, direct mode/simplex (see ./install.sh dmr)", description=__doc__,
+        "dmr", help="DMR voice, direct mode/simplex (see ./install.sh digital)", description=__doc__,
     )
     add_common_args(p)
     p.add_argument("--src-id", type=int, required=True, help="Your own DMR ID (radioid.net)")
@@ -277,7 +277,7 @@ def add_dmr_subparser(subparsers):
 def run_dmr(args):
     emitter = runtime.Emitter(args.json)
     if not DMR_AVAILABLE:
-        emitter.error("DMR is not available -- see ./install.sh dmr")
+        emitter.error("DMR is not available -- see ./install.sh digital")
         return 1
     try:  # before any device is opened
         dmr_codec.call_lc(args.src_id, args.dst_id, not args.private)

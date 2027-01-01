@@ -1083,7 +1083,7 @@ class MainWindow(QtWidgets.QMainWindow):
             item = self.demod_combo.model().item(dmr_item_idx)
             item.setEnabled(False)
             self.demod_combo.setItemData(
-                dmr_item_idx, "libplutodmr.so not found -- see ./install.sh dmr / README",
+                dmr_item_idx, "libplutodv.so not found -- see ./install.sh digital / README",
                 QtCore.Qt.ToolTipRole,
             )
         self.demod_combo.addItem("Baseband", AdvancedRxFlowgraph.MODE_BASEBAND)

@@ -1,5 +1,5 @@
 """DMR transmit in direct mode: the link control, the signal, a loop through our own receiver, and the ways to key it.
-No radio: a fake device collects what would have been sent. The library comes from ./install.sh dmr."""
+No radio: a fake device collects what would have been sent. The library comes from ./install.sh digital."""
 import os
 import sys
 import tempfile
@@ -19,7 +19,7 @@ from tests import fakes
 FG = txf.PlutoTxFlowgraph
 SOURCE, CALLSIGN = 1234567, "N0CALL Test"
 built = dmr_codec.DMR_TX_AVAILABLE and dmr_ctypes.DMR_AVAILABLE
-NOT_BUILT = "libplutodmr.so not built -- ./install.sh dmr"
+NOT_BUILT = "libplutodv.so not built -- ./install.sh digital"
 
 
 class LinkControlTests(unittest.TestCase):

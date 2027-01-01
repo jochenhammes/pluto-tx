@@ -92,7 +92,7 @@ except ImportError:
     _m17 = None
     M17_AVAILABLE = False
 
-# DMR receive is optional too: ./install.sh dmr builds libplutodmr.so (see dmr_ctypes.py).
+# DMR receive is optional too: ./install.sh digital builds libplutodv.so (see dmr_ctypes.py).
 DMR_AVAILABLE = dmr_ctypes.DMR_AVAILABLE
 
 

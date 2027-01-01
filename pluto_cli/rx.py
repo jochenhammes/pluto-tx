@@ -618,7 +618,7 @@ def run_m17(args):
 
 def add_dmr_subparser(subparsers):
     p = subparsers.add_parser(
-        "dmr", help="DMR digital voice, receive only (requires ./install.sh dmr)", description=__doc__,
+        "dmr", help="DMR digital voice, receive only (requires ./install.sh digital)", description=__doc__,
     )
     add_common_args(p)
     p.set_defaults(func=run_dmr)
@@ -627,7 +627,7 @@ def add_dmr_subparser(subparsers):
 def run_dmr(args):
     emitter = runtime.Emitter(args.json)
     if not DMR_AVAILABLE:
-        emitter.error("DMR is not available -- libplutodmr.so is not built, see ./install.sh dmr")
+        emitter.error("DMR is not available -- libplutodv.so is not built, see ./install.sh digital")
         return 1
     return _build_and_run(args, AdvancedRxFlowgraph.MODE_DMR, emitter)
 

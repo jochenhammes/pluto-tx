@@ -39,11 +39,12 @@ while [ $# -gt 0 ]; do
         --) shift; extra=("$@"); break ;;
         -*) echo "Unbekannte Option: $1 (siehe ./install.sh --help)" >&2; exit 64 ;;
         *)
-            if ! in_list "$1" "${FEATURES[@]}"; then
+            name="$(feature_alias "$1")"
+            if ! in_list "$name" "${FEATURES[@]}"; then
                 echo "Unbekanntes Feature: $1. Vorhanden: ${FEATURES[*]}" >&2
                 exit 64
             fi
-            requested+=("$1") ;;
+            in_list "$name" ${requested[@]+"${requested[@]}"} || requested+=("$name") ;;
     esac
     shift
 done

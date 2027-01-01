@@ -1,4 +1,4 @@
-"""DMR receive: the decoder library (./install.sh dmr) and its branch of the RX flowgraph, with synthetic signals."""
+"""DMR receive: the decoder library (./install.sh digital) and its branch of the RX flowgraph, with synthetic signals."""
 import contextlib
 import io
 import json
@@ -39,7 +39,7 @@ def received(repeater, offset_hz=0.0, noise=0.0):
     return (iq * np.exp(2j * np.pi * (LO_OFFSET_HZ + offset_hz) * t) + hiss).astype(np.complex64)
 
 
-@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
+@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodv.so not built -- ./install.sh digital")
 class LibraryTests(unittest.TestCase):
     def test_upstream_self_test(self):
         code = "from pluto_advanced_rx import dmr_ctypes as d; raise SystemExit(d._lib.pluto_dmr_selftest())"
@@ -69,7 +69,7 @@ class LibraryTests(unittest.TestCase):
         self.assertTrue(dmr_ctypes.has_voice())
 
 
-@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
+@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodv.so not built -- ./install.sh digital")
 class FlowgraphTests(unittest.TestCase):
     def run_rx(self, iq, mode=None, switch_to=None, done=None):
         from pluto_advanced_rx import flowgraph as rxf
@@ -149,7 +149,7 @@ class FlowgraphTests(unittest.TestCase):
         self.assertTrue(self.call_ended(events), events)
 
 
-@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
+@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodv.so not built -- ./install.sh digital")
 class CliTests(unittest.TestCase):
     def test_rx_dmr_prints_the_messages(self):
         from pluto_cli import app
@@ -179,7 +179,7 @@ class LineTests(unittest.TestCase):
                          "Direct  offset +40 Hz")
 
 
-@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
+@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodv.so not built -- ./install.sh digital")
 class GuiTests(unittest.TestCase):
     def test_dmr_mode_shows_the_call(self):
         from PyQt5 import QtWidgets

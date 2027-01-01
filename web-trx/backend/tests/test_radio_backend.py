@@ -1507,7 +1507,7 @@ async def test_dmr_receive_reports_the_call_and_opens_the_audio_only_for_voice(t
     from pluto_advanced_rx import dmr_ctypes
 
     if not dmr_ctypes.DMR_AVAILABLE:
-        pytest.skip("libplutodmr.so not built (./install.sh dmr)")
+        pytest.skip("libplutodv.so not built (./install.sh digital)")
     dmr_tests = _repo_module("test_dmr")  # the repository's DMR signal, as a device tuned for DMR delivers it
     iq = np.concatenate([dmr_tests.received(False), np.zeros(dmr_tests.RATE // 2, np.complex64)])
     b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, dmr_tests.RATE, iq)

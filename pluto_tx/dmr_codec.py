@@ -4,8 +4,8 @@ A transmission is the voice LC header (who calls whom), voice superframes of six
 Voice bursts B to E carry the "embedded" link control, which lets a receiver that joins late see the call; every other
 superframe it is replaced by the talker alias, normally the callsign.
 
-Bits, speech coding (AMBE+2, mbelib-neo) and modulation are in scripts/install/dmr_tx.c, part of libplutodmr.so
-(./install.sh dmr, GPL-3.0-only). The block for the flowgraph is pluto_tx/dmr.py.
+Bits, speech coding (AMBE+2, mbelib-neo) and modulation are in scripts/install/dmr_tx.c, part of libplutodv.so
+(./install.sh digital, GPL-3.0-only). The block for the flowgraph is pluto_tx/dmr.py.
 """
 import ctypes
 import threading
@@ -48,7 +48,7 @@ _IQ = np.ctypeslib.ndpointer(np.complex64, flags="C_CONTIGUOUS")
 
 def _load():
     global _lib, DMR_TX_AVAILABLE
-    for name in paths.library_candidates("libplutodmr.so"):
+    for name in paths.digital_voice_candidates():
         try:
             lib = ctypes.CDLL(name)
             lib.pluto_dmr_tx_reset.argtypes = []
@@ -103,7 +103,7 @@ class DmrTransmitter:
     def __init__(self, source_id: int = 0, destination_id: int = DEFAULT_TALKGROUP,
                  color_code: int = DEFAULT_COLOR_CODE, group: bool = True, alias: str = ""):
         if not DMR_TX_AVAILABLE:
-            raise RuntimeError("DMR is not available -- see ./install.sh dmr")
+            raise RuntimeError("DMR is not available -- see ./install.sh digital")
         self._lock = threading.Lock()
         self._state = "idle"
         self._lead = 0

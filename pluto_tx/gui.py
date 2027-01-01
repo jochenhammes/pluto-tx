@@ -347,7 +347,7 @@ class MainWindow(QtWidgets.QMainWindow):
             dmr_item_idx = self.mode_combo.findData(PlutoTxFlowgraph.MODE_DMR)
             self.mode_combo.model().item(dmr_item_idx).setEnabled(False)
             self.mode_combo.setItemData(
-                dmr_item_idx, "DMR is not built -- see ./install.sh dmr / README", QtCore.Qt.ToolTipRole
+                dmr_item_idx, "DMR is not built -- see ./install.sh digital / README", QtCore.Qt.ToolTipRole
             )
         self.mode_combo.addItem("FreeDV", PlutoTxFlowgraph.MODE_FREEDV)
         if not FREEDV_AVAILABLE:

@@ -143,7 +143,7 @@ def _opposite_chirp(audio, drift_hz_s, rate):
     return (analytic * np.exp(-1j * np.pi * drift_hz_s * t * t)).real.astype(np.float32)
 
 
-# DMR (direct mode) is optional: from-source build (./install.sh dmr) of the channel coder and mbelib-neo's AMBE+2.
+# DMR (direct mode) is optional: from-source build (./install.sh digital) of the channel coder and mbelib-neo's AMBE+2.
 DMR_AVAILABLE = dmr_codec.DMR_TX_AVAILABLE
 if DMR_AVAILABLE:
     from .dmr import DmrEncoder
@@ -500,7 +500,7 @@ class PlutoTxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
 
-        # --- DMR branch (optional, ./install.sh dmr): speech straight from ptt_mute like M17 (a vocoder wants no
+        # --- DMR branch (optional, ./install.sh digital): speech straight from ptt_mute like M17 (a vocoder wants no
         # compressor ahead of it), only the audio gain, direct mode 4FSK bursts out, the gaps without a carrier.
         self.dmr_encoder = None
         if DMR_AVAILABLE:
