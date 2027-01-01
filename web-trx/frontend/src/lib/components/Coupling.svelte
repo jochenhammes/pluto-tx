@@ -3,6 +3,7 @@
   import { app } from "../state/app.svelte";
   import { t, fmt, lang } from "../i18n";
   import { parseFrequency } from "../format";
+  import { defaultRepeaterOffsetHz } from "../bandplan";
   import Popover from "./Popover.svelte";
 
   let rx = $derived(app.rx[app.coupling.rx] ?? app.rx[1]);
@@ -19,9 +20,8 @@
     return `${mhz < 0 ? "−" : "+"}${text}`;
   }
 
-  /** The repeater offsets of the band (IARU region 1 / DL). */
-  let suggestion = $derived(rx.freqHz >= 144e6 && rx.freqHz < 146e6 ? -600_000
-    : rx.freqHz >= 430e6 && rx.freqHz < 440e6 ? -7_600_000 : null);
+  /** The usual repeater offset of this part of the band (IARU region 1 / DL), if it has one. */
+  let suggestion = $derived(defaultRepeaterOffsetHz(rx.freqHz) || null);
 
   function setOffset(text: string): void {
     const t2 = text.trim().replace("−", "-");

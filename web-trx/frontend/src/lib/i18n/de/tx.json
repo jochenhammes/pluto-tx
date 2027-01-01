@@ -65,7 +65,7 @@
   "limit": "Grenze {value} {unit}",
   "link_lost": "Keine Verbindung — PTT gesperrt",
   "listen_input": "Eingabe hören (gedrückt halten)",
-  "mc_advert_hint": "Advert: Name und Rolle rechts einstellen.",
+  "mc_advert_hint": "Advert: Name und Rolle in der Ansicht „Text“ einstellen.",
   "mc_direct": "Direktnachricht",
   "mc_group": "Kanalnachricht",
   "mc_rules": "868 MHz ist kein Amateurfunk: Sendezeit begrenzt (Duty Cycle), ohne Rufzeichenpflicht.",

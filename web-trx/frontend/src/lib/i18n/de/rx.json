@@ -85,5 +85,6 @@
   "stereo_pilot": "Stereo · Pilotton {khz} kHz",
   "synced": "synchron · SNR {snr} dB · Ablage {offset} Hz",
   "tabs": "Empfänger",
-  "zoom": "Zoom"
+  "zoom": "Zoom",
+  "bandplan": "Bandplan"
 }

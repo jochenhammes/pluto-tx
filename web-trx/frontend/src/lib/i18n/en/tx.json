@@ -65,7 +65,7 @@
   "limit": "limit {value} {unit}",
   "link_lost": "No connection — PTT locked",
   "listen_input": "Listen on input (hold)",
-  "mc_advert_hint": "Advert: set name and role on the right.",
+  "mc_advert_hint": "Advert: set name and role in the “Text” view.",
   "mc_direct": "Direct message",
   "mc_group": "Channel message",
   "mc_rules": "868 MHz is not amateur radio: transmit time is limited (duty cycle).",

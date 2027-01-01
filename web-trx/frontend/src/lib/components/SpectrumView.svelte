@@ -6,6 +6,7 @@
   import { t, lang } from "../i18n";
   import { ZOOM_STEPS } from "../state/receiver.svelte";
   import Waterfall from "../Waterfall.svelte";
+  import BandPlanBar from "./BandPlanBar.svelte";
 
   let { n }: { n: number } = $props();
   let rx = $derived(app.rx[n]);
@@ -13,9 +14,19 @@
   let height = $state(300);
   let waterfall = $state<Waterfall>();
 
+  // what the last row covered, for the band plan bar
+  let shownCenterHz = $state(0);
+  let shownSpanHz = $state(0);
+  // the server zooms where it can; otherwise the waterfall does it here
+  let localZoom = $derived(rx.features.fft_zoom_max ? 1 : (ZOOM_STEPS[display.zoomIndex] ?? 1));
+
   $effect(() => {
     const id = n;
-    app.spectrumSinks[id] = (row, center, span) => waterfall?.enqueueRow(row, center, span);
+    app.spectrumSinks[id] = (row, center, span) => {
+      if (center !== shownCenterHz) shownCenterHz = center;
+      if (span !== shownSpanHz) shownSpanHz = span;
+      waterfall?.enqueueRow(row, center, span);
+    };
     return () => {
       app.spectrumSinks[id] = undefined;
     };
@@ -76,12 +87,17 @@
   }
 </script>
 
-<div class="view" bind:clientHeight={height}>
+<div class="view">
+  {#if rx.connected && shownSpanHz}
+    <BandPlanBar loHz={shownCenterHz - shownSpanHz / localZoom / 2} hiHz={shownCenterHz + shownSpanHz / localZoom / 2} />
+  {/if}
+  <div class="fall" bind:clientHeight={height}>
   <Waterfall bind:this={waterfall} {height} floorDb={display.floorDb} ceilingDb={display.ceilingDb}
-    zoom={rx.features.fft_zoom_max ? 1 : (ZOOM_STEPS[display.zoomIndex] ?? 1)}
+    zoom={localZoom}
     autoLevel={display.auto && !app.tx.keyed} {markers} {tags} decimal={$lang === "de" ? "," : "."}
     onClickFreq={click}
     onAutoLevel={(floor, ceiling) => { display.floorDb = floor; display.ceilingDb = ceiling; }} />
+  </div>
   {#if !rx.connected}
     <div class="empty">
       <span class="dim">{$t("rx.not_connected_hint")}</span>
@@ -95,7 +111,15 @@
 </div>
 
 <style>
+  .fall {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
   .view {
+    display: flex;
+    flex-direction: column;
     position: relative;
     flex: 1;
     min-height: 0;
