@@ -327,6 +327,7 @@ export class App {
           rx.rade = null;
           rx.wfm = null;
           rx.dmrSlots = [];
+          rx.dvCalls = [];
         }
         break;
       case "scanned": {
@@ -819,6 +820,7 @@ export class App {
       Object.assign(params, { dst_id: d.dst_id, private: d.private, color_code: d.color_code });
     }
     if (rx.mode === "m17") params.dst_callsign = this.tx.params.m17.dst_callsign;
+    if (rx.mode === "dstar" || rx.mode === "c4fm") Object.assign(params, this.tx.paramsFor(rx.mode));
     const offset = !mine ? 0 : this.coupling.coupled ? this.coupling.offset_hz : this.tx.freqHz - rx.freqHz;
     return { name, freq_hz: rx.freqHz, mode: rx.mode, offset_hz: offset, params,
       rx_device: rx.deviceType || undefined, tx_device: mine ? this.tx.deviceType || undefined : undefined };

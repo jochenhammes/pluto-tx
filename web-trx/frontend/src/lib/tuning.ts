@@ -4,7 +4,7 @@
 export function tuneStepHz(mode: string): number {
   if (mode === "wfm") return 100_000;
   if (mode === "ft8" || mode === "js8") return 500;
-  if (["fm", "m17", "dmr", "aprs", "pocsag", "meshcore"].includes(mode)) return 12_500;
+  if (["fm", "m17", "dmr", "dstar", "c4fm", "aprs", "pocsag", "meshcore"].includes(mode)) return 12_500;
   return 100; // SSB and what is received in it
 }
 

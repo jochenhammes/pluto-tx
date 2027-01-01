@@ -10,7 +10,7 @@ export type SpectrumRow = { db: Float32Array; loHz: number; binHz: number };
 export function snapWidthHz(mode: string): number | null {
   if (mode === "wfm") return 250_000;
   if (mode === "fm" || mode === "aprs") return 20_000;
-  if (mode === "dmr" || mode === "m17" || mode === "pocsag") return 15_000;
+  if (mode === "dmr" || mode === "dstar" || mode === "c4fm" || mode === "m17" || mode === "pocsag") return 15_000;
   return null;
 }
 

@@ -6,7 +6,7 @@ import type { TrafficAircraft } from "../trafficViews";
 import type { MeshcoreChannel, MeshcoreMessage } from "../MeshcoreMessages.svelte";
 import type { AprsMessage } from "../AprsMessages.svelte";
 import { AdsbTraffic, AdslTraffic, AprsTraffic, MeshcoreTraffic } from "./traffic";
-import type { DirSnapshot, DmrEntry, DmrSlot, Features } from "./types";
+import type { DirSnapshot, DmrEntry, DmrSlot, DvCall, Features } from "./types";
 import { appendPsk31 } from "./psk31";
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -70,6 +70,10 @@ export class Receiver {
   private jttyRows = new Map<string, JttyRow>();
   dmrSlots = $state.raw<DmrSlot[]>([]);
   dmrMessages = $state.raw<DmrEntry[]>([]);
+  dvCalls = $state.raw<DvCall[]>([]);
+  dvMessages = $state.raw<(DmrEntry & { mode: string })[]>([]);
+  /** The digital voice mode the server sees on the channel, whatever mode is selected. */
+  dvDetected = $state<string | null>(null);
   adsl = $state.raw<TrafficAircraft[]>([]);
   adslStatus = $state.raw<{ channels: { channel_hz: number; packets: number; crc_failures: number }[] } | null>(null);
   adsb = $state.raw<TrafficAircraft[]>([]);
@@ -125,6 +129,9 @@ export class Receiver {
     this.jttyRowsTake((state.jtty?.messages as JttyRow[] | undefined) ?? []);
     this.dmrMessages = (state.dmr?.messages as DmrEntry[] | undefined) ?? [];
     this.dmrSlots = [];
+    this.dvMessages = (state.dv?.messages as Receiver["dvMessages"] | undefined) ?? [];
+    this.dvDetected = (state.dv?.detected as string | null | undefined) ?? null;
+    this.dvCalls = [];
     this.error = "";
   }
 
@@ -205,6 +212,18 @@ export class Receiver {
         return true;
       case "dmr_cleared":
         this.dmrMessages = [];
+        return true;
+      case "dv_status":
+        this.dvCalls = e.calls as DvCall[];
+        return true;
+      case "dv_message":
+        this.dvMessages = [...this.dvMessages, e as unknown as Receiver["dvMessages"][number]].slice(-200);
+        return true;
+      case "dv_cleared":
+        this.dvMessages = [];
+        return true;
+      case "dv_detected":
+        this.dvDetected = (e.mode as string | null) ?? null;
         return true;
       case "adsl_packet":
         if (e.address_label) this.adslStore.packet(e);

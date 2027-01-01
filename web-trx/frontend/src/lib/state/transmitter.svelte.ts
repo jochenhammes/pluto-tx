@@ -7,7 +7,7 @@ import { prefs } from "./prefs.svelte";
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** Modes where the operator holds PTT and audio goes out. */
-export const VOICE_MODES = ["fm", "ssb", "lsb", "m17", "rade", "dmr"];
+export const VOICE_MODES = ["fm", "ssb", "lsb", "m17", "rade", "dmr", "dstar", "c4fm"];
 /** Modes that send on slot boundaries. */
 export const SLOT_MODES = ["ft8", "js8"];
 
@@ -34,6 +34,8 @@ export class Transmitter {
     fm: { deviation_hz: 2500, preemphasis: true, ctcss_hz: null, dcs: null },
     m17: { src_callsign: "", dst_callsign: "@ALL" },
     rade: { eoo: false },
+    dstar: { ur: "CQCQCQ", rpt1: "", rpt2: "", suffix: "", text: "" },
+    c4fm: { destination: "ALL", downlink: "", uplink: "", dgid: 0, narrow: false },
     pocsag: { ric: 1234567, text: "" },
     rtty: { mark_hz: 2125, shift_hz: 170, baud: 45.45, reverse: false, text: "" },
     psk31: { tone_hz: 2500, text: "" },
@@ -104,6 +106,8 @@ export class Transmitter {
         return { src_id: Math.round(Number(d.src_id) || 0), dst_id: Math.round(Number(d.dst_id) || 9), private: d.private,
           color_code: Math.round(Number(d.color_code)), alias: d.alias.trim() };
       }
+      case "c4fm":
+        return { ...p, dgid: Math.round(Number(p.dgid) || 0) };
       case "psk31":
         return { text: p.text, tone_hz: Number(p.tone_hz) };
       case "jtty":

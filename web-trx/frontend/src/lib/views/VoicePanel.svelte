@@ -7,6 +7,8 @@
   import MyAudio from "./MyAudio.svelte";
   import Speakers from "./Speakers.svelte";
   import DmrInfo from "./DmrInfo.svelte";
+  import DvInfo from "./DvInfo.svelte";
+  import DvHint from "./DvHint.svelte";
 
   let rx = $derived(app.active);
   let tx = $derived(app.tx);
@@ -33,6 +35,7 @@
 <div class="section">
   <h2>{$t("view.voice")} · RX {rx.n}</h2>
   <ModeButtons view="voice" />
+  <DvHint />
   {#if rx.mode === "wfm" && isTxRx}<span class="dim">{$t("tx.rx_only_mode")}</span>{/if}
 
   {#if rx.mode === "fm"}
@@ -102,6 +105,43 @@
       {#if !prefs.dmr.src_id}<span class="warn-text">{$t("tx.dmr_id_needed")}</span>{/if}
     {/if}
     <DmrInfo />
+  {:else if rx.mode === "dstar"}
+    {#if isTxRx}
+      <div class="row">
+        <div class="field"><label for="dsur">{$t("tx.destination")}</label>
+          <input id="dsur" type="text" maxlength="8" autocapitalize="characters" bind:value={tx.params.dstar.ur} disabled={locked} onchange={commit} /></div>
+        <div class="field"><label for="dssuf">{$t("tx.dstar_suffix")}</label>
+          <input id="dssuf" type="text" maxlength="4" autocapitalize="characters" bind:value={tx.params.dstar.suffix} disabled={locked} onchange={commit} /></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="dsr1">RPT1</label>
+          <input id="dsr1" type="text" maxlength="8" placeholder="DIRECT" autocapitalize="characters" bind:value={tx.params.dstar.rpt1} disabled={locked} onchange={commit} /></div>
+        <div class="field"><label for="dsr2">RPT2</label>
+          <input id="dsr2" type="text" maxlength="8" placeholder="DIRECT" autocapitalize="characters" bind:value={tx.params.dstar.rpt2} disabled={locked} onchange={commit} /></div>
+      </div>
+      <div class="field"><label for="dstext">{$t("tx.dstar_text")}</label>
+        <input id="dstext" type="text" maxlength="20" bind:value={tx.params.dstar.text} disabled={locked} onchange={commit} /></div>
+      {#if !app.station.call}<span class="warn-text">{$t("tx.dv_call_needed")}</span>{/if}
+    {/if}
+    <DvInfo />
+  {:else if rx.mode === "c4fm"}
+    {#if isTxRx}
+      <div class="row">
+        <div class="field"><label for="ysfdst">{$t("tx.destination")}</label>
+          <input id="ysfdst" type="text" maxlength="10" autocapitalize="characters" bind:value={tx.params.c4fm.destination} disabled={locked} onchange={commit} /></div>
+        <div class="field"><label for="ysfdg">DG-ID</label>
+          <input id="ysfdg" type="number" min="0" max="99" bind:value={tx.params.c4fm.dgid} disabled={locked} onchange={commit} /></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="ysfdl">Downlink</label>
+          <input id="ysfdl" type="text" maxlength="10" autocapitalize="characters" bind:value={tx.params.c4fm.downlink} disabled={locked} onchange={commit} /></div>
+        <div class="field"><label for="ysful">Uplink</label>
+          <input id="ysful" type="text" maxlength="10" autocapitalize="characters" bind:value={tx.params.c4fm.uplink} disabled={locked} onchange={commit} /></div>
+      </div>
+      <label class="check"><input type="checkbox" bind:checked={tx.params.c4fm.narrow} disabled={locked} onchange={commit} /> {$t("tx.c4fm_narrow")}</label>
+      {#if !app.station.call}<span class="warn-text">{$t("tx.dv_call_needed")}</span>{/if}
+    {/if}
+    <DvInfo />
   {:else if rx.mode === "rade"}
     {#if isTxRx}
       <label class="check"><input type="checkbox" bind:checked={tx.params.rade.eoo} disabled={locked} onchange={commit} /> {$t("tx.rade_eoo")}</label>

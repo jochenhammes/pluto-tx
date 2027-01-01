@@ -13,6 +13,7 @@
   import Coupling from "./Coupling.svelte";
   import SidePanel from "../views/SidePanel.svelte";
   import ModeButtons from "../views/ModeButtons.svelte";
+  import DvHint from "../views/DvHint.svelte";
   import Icon from "./Icon.svelte";
 
   type Tab = "talk" | "listen" | "memories" | "rec" | "more";
@@ -50,6 +51,7 @@
         <span class="meter"><span class:open={rx.squelchOpen} style="width: {levelPct}%"></span></span>
         <span class="mono dim">{rx.levelDb === null ? "—" : `${$fmt.num(rx.levelDb, 0)} dB`}</span>
       </div>
+      {#if tab === "talk"}<DvHint />{/if}
       {#if tab === "listen"}<Toolbar n={rx.n} />{/if}
       <div class="fall" class:tall={tab === "listen"}><SpectrumView n={rx.n} /></div>
       <MemoryBar />
@@ -105,6 +107,9 @@
 </div>
 
 <style>
+  .content > :global(.hint) {
+    margin: 0 10px;
+  }
   .power-row {
     padding: 10px 16px 0;
   }
