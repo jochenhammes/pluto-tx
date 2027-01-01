@@ -24,7 +24,8 @@ Dieses Dokument ist der Auftrag. Es ist so geschrieben, dass die lokale Session 
 | Sprachcodec | `mbelib-neo` (schon für DMR gepinnt) kodiert und dekodiert AMBE 3600x2400 (D-STAR, auch das 9-Byte-DV-Format), AMBE+2 2450 (C4FM DN) und IMBE 7200x4400 (C4FM VW) |
 | Rahmen, Vorlage | [MMDVMHost](https://github.com/g4klx/MMDVMHost) (`DStarHeader`, `DStarSlowData`, `YSFFICH`, `YSFPayload` …), GPL-2.0-or-later |
 | Modem, Vorlage | [MMDVM](https://github.com/g4klx/MMDVM) (`DStarRX/TX`, `YSFRX/TX`: Syncworte, Filter, Hübe), GPL-2.0-or-later |
-| Unabhängige Gegenprobe | [dsd-neo](https://github.com/arancormonk/dsd-neo) dekodiert beide (nur Empfang), GPL-3.0-or-later. **Nur Testwerkzeug**, nichts daraus übernehmen |
+| Referenz D-STAR | [DSD 1.7](https://github.com/szechyjs/dsd) (Wunsch des Nutzers): dekodiert Header und Sprache, Slow Data zeigt es nicht an; kein C4FM, kein Senden. Letzter Commit März 2022. ISC, Header-Dekoder GPL v2. **Nur Testwerkzeug** |
+| Referenz C4FM (und D-STAR) | [dsd-neo](https://github.com/arancormonk/dsd-neo), nur Empfang, GPL-3.0-or-later. **Nur Testwerkzeug**, nichts daraus übernehmen |
 | Nicht verwenden als Grundlage | `gr-qradiolink` (laut Projekt KI-erzeugt und ungeprüft); höchstens als fremder Testsender |
 
 Alles aus MMDVM/MMDVMHost ist mit GPL-3.0 verträglich: Kopfzeilen behalten, Herkunft und Commit nennen.
@@ -61,8 +62,8 @@ Der D-STAR-Codec gilt nach Amateurfunk-Quellen als patentfrei; im amtlichen Regi
 
 ### 0. Werkzeuge
 
-- MMDVM und MMDVMHost holen, Commits festhalten. `dsd-neo` außerhalb des Repositorys bauen.
-- **Fertig, wenn** `dsd-neo` eine eigene DMR-Aussendung (FM-demoduliertes Basisband als WAV) dekodiert. Damit ist die
+- MMDVM und MMDVMHost holen, Commits festhalten. `DSD 1.7` (mit `mbelib`) und `dsd-neo` außerhalb des Repositorys bauen.
+- **Fertig, wenn** beide eine eigene DMR-Aussendung (FM-demoduliertes Basisband als WAV) dekodieren. Damit ist die
   Prüfkette geprüft, bevor sie über D-STAR und C4FM urteilt.
 
 ### 1. Gemeinsamer Installer (ohne neue Funktion)
@@ -75,7 +76,7 @@ Der D-STAR-Codec gilt nach Amateurfunk-Quellen als patentfrei; im amtlichen Regi
 
 1. Bibliothek: Header (Faltungscode, Interleaver, Scrambler, CRC), Sprachrahmen, Slow Data (Header-Wiederholung und
    20-Zeichen-Text), Endekennung; GMSK 4800 bit/s, Sender und Empfänger; spätes Einsteigen über die Slow Data.
-2. Tests ohne Funk: Rundlauf Sender → Empfänger (auch mit Rauschen und ±500 Hz Ablage), `dsd-neo` dekodiert unsere
+2. Tests ohne Funk: Rundlauf Sender → Empfänger (auch mit Rauschen und ±500 Hz Ablage), DSD 1.7 und `dsd-neo` dekodieren unsere
    Aussendung (Rufzeichen und verständliche Sprache), der eigene Empfänger dekodiert ein **fremdes** Signal
    (öffentliche Beispielaufnahme, echte Aussendung in der Luft oder fremder Testsender).
 3. Flowgraphs, CLI (`tx dstar`, `rx dstar`), beide Qt-Apps, Web-TRX (Moduswahl, Rufliste, Felder MYCALL aus den
@@ -129,7 +130,8 @@ S16LE, mono, 48 kHz. IQ-Aufnahmen habe ich nicht gefunden.
   ignoriertes Verzeichnis und wird ohne sie übersprungen.
 - Für den normalen Empfangsweg das Audio wieder FM-modulieren (IQ). Der Maßstab ist unbekannt: den Hub so
   einstellen, dass die äußeren Symbole zum Sollwert passen, und beide Polaritäten zulassen.
-- Geladen sind die Dateien schon (Größen geprüft), dekodiert hat sie noch niemand. Zuerst mit `dsd-neo` prüfen.
+- Geladen sind die Dateien schon (Größen geprüft), dekodiert hat sie noch niemand. Zuerst mit den Referenzen
+  prüfen: D-STAR mit DSD 1.7 und `dsd-neo`, C4FM mit `dsd-neo`.
 
 ## Senden
 
@@ -146,7 +148,7 @@ S16LE, mono, 48 kHz. IQ-Aufnahmen habe ich nicht gefunden.
 Die Geräte sind Pluto, HackRF und RTL-SDR. Das vorhandene DMR-Funkgerät kann weder D-STAR noch C4FM.
 
 1. Pluto sendet, HackRF oder RTL-SDR empfängt, und umgekehrt: Rufzeichen, Text, verständliche Sprache, Ende sauber.
-2. Dieselbe Aussendung, vom zweiten SDR aufgezeichnet, durch `dsd-neo`.
+2. Dieselbe Aussendung, vom zweiten SDR aufgezeichnet, durch die Referenzen (D-STAR: beide, C4FM: `dsd-neo`).
 3. Bandbreite und Nachbarkanal messen wie bei DMR.
 4. Erkennung: nacheinander alle Arten senden, der Empfänger steht jeweils auf einer falschen.
 5. Echte Signale aus der Luft, falls eines zu hören ist (nur Empfang).
