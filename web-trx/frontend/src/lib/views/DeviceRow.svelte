@@ -1,14 +1,13 @@
 <!-- One device: type, connection, connect/disconnect, ppm, direct sampling. -->
 <script lang="ts">
   import { app, type Direction } from "../state/app.svelte";
-  import { prefs } from "../state/prefs.svelte";
   import { t } from "../i18n";
 
   let { direction, n }: { direction: Direction; n: number } = $props();
 
   let isTx = $derived(direction === "tx");
   let side = $derived(isTx ? app.tx : app.rx[n]);
-  let saved = $derived(prefs.devices[isTx ? "tx" : n === 1 ? "rx1" : "rx2"]);
+  let saved = $derived(app.lastDevice(isTx ? "tx" : n === 1 ? "rx1" : "rx2"));
   let type = $state("");
   let connection = $state("");
 

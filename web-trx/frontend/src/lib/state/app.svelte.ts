@@ -443,13 +443,15 @@ export class App {
       case "coupling":
         this.coupling = e as unknown as Coupling;
         break;
-      case "receiver_added":
+      case "receiver_added": {
         this.rx[n].load(e.state as Dict);
-        if (prefs.devices.rx2 && n === 2 && this.pendingSelect.has("add")) {
+        const last = this.lastDevice("rx2");
+        if (last && n === 2 && this.pendingSelect.has("add")) {
           this.pendingSelect.delete("add");
-          this.connectDevice("rx", 2, prefs.devices.rx2.type, prefs.devices.rx2.connection);
+          this.connectDevice("rx", 2, last.type, last.connection);
         }
         break;
+      }
       case "receiver_removed":
         this.rx[n].exists = false;
         this.rx[n].connection = null;
@@ -559,18 +561,24 @@ export class App {
   disconnect(direction: Direction, n: number): void {
     this.client.request("disconnect", { direction, rx: n });
   }
+  /** The device this browser used last, unless the server no longer offers that type. */
+  lastDevice(slot: "rx1" | "rx2" | "tx"): LastDevice | undefined {
+    const last = prefs.devices[slot];
+    const types = slot === "tx" ? this.tx.deviceTypes : this.rx[1].deviceTypes;
+    return last && types.some(([type]) => type === last.type) ? last : undefined;
+  }
   /** The devices used last time in this browser, if they are not connected. */
   reconnectable(): boolean {
-    const d = prefs.devices;
-    return (!!d.rx1 && !this.rx[1].connected) || (!!d.tx && !this.tx.connected && !this.txOther)
-      || (!!d.rx2 && !this.rx[2].connected);
+    return (!!this.lastDevice("rx1") && !this.rx[1].connected)
+      || (!!this.lastDevice("tx") && !this.tx.connected && !this.txOther)
+      || (!!this.lastDevice("rx2") && !this.rx[2].connected);
   }
   reconnect(): void {
-    const d = prefs.devices;
-    if (d.rx1 && !this.rx[1].connected) this.connectDevice("rx", 1, d.rx1.type, d.rx1.connection);
-    if (d.tx && !this.tx.connected && !this.txOther) this.connectDevice("tx", 1, d.tx.type, d.tx.connection);
-    if (d.rx2 && !this.rx[2].connected) {
-      if (this.rx[2].exists) this.connectDevice("rx", 2, d.rx2.type, d.rx2.connection);
+    const rx1 = this.lastDevice("rx1"), tx = this.lastDevice("tx"), rx2 = this.lastDevice("rx2");
+    if (rx1 && !this.rx[1].connected) this.connectDevice("rx", 1, rx1.type, rx1.connection);
+    if (tx && !this.tx.connected && !this.txOther) this.connectDevice("tx", 1, tx.type, tx.connection);
+    if (rx2 && !this.rx[2].connected) {
+      if (this.rx[2].exists) this.connectDevice("rx", 2, rx2.type, rx2.connection);
       else {
         this.pendingSelect.add("add");
         this.addReceiver();
