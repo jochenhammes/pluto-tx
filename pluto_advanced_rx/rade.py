@@ -98,6 +98,7 @@ class RadeDecoder(gr.basic_block):
         self._pcm_queue = np.empty(0, dtype=np.int16)  # decoded audio not yet emitted downstream
 
         self._sweep = AcquisitionSweep() if auto_tune else None
+        self._restart = False
         self.synced = False
         self.locked = False  # synced, and not one of the false syncs
         self.offset_hz = 0.0  # where the locked signal is, relative to the tuned frequency
@@ -113,6 +114,9 @@ class RadeDecoder(gr.basic_block):
         out0 = output_items[0]
 
         with self._lock:
+            if self._restart:
+                self._restart = False
+                self._new_session()
             needed = self._session.nin()
             if len(in0) < needed:
                 self.consume_each(0)
@@ -131,9 +135,7 @@ class RadeDecoder(gr.basic_block):
             if self.locked:
                 self.offset_hz = self.freq_offset_hz - shift
             if self._sweep and self._sweep.update(needed, self.locked):
-                self._session.close()
-                self._session = rade.RadeSession()  # a receiver stuck in a false sync would not search again
-                self.synced = False
+                self._new_session()  # a receiver stuck in a false sync would not search again
             if has_eoo:
                 self.last_eoo_bits = eoo_bits
 
@@ -149,6 +151,15 @@ class RadeDecoder(gr.basic_block):
                 out0[:n_out] = self._pcm_queue[:n_out]
                 self._pcm_queue = self._pcm_queue[n_out:]
             return n_out
+
+    def _new_session(self):
+        self._session.close()
+        self._session = rade.RadeSession()
+        self.synced = self.locked = False
+
+    def restart(self):
+        """Search afresh, after the receiver was retuned: one that holds a false sync would keep it."""
+        self._restart = True
 
     def close(self):
         with self._lock:

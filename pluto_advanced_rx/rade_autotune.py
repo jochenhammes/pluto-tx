@@ -85,6 +85,24 @@ def estimate_signal_center(row_db, center_hz, span_hz, freq_hz, radius_hz, thres
     return center_hz + (centroid_bin - fft_size // 2) * bin_hz
 
 
+DC_BLANK_HZ = 100.0  # half width of what is cut out around the device's own frequency, where its DC spike sits
+
+
+def estimate_dial_hz(row_db, center_hz, span_hz, tuned_hz, device_hz, band_center_hz, radius_hz,
+                     exclude_radius_hz=None):
+    """Where to tune so that the signal sits as a RADE signal should: `band_center_hz` ABOVE the tuned frequency
+    (upper sideband), not on it. Searches around tuned_hz + band_center_hz, ignoring the DC spike at `device_hz`,
+    the frequency the device itself is on. None if there is no signal to go by."""
+    bin_hz = span_hz / len(row_db)
+    first_hz = center_hz - (len(row_db) // 2) * bin_hz
+    at_dc = np.abs(first_hz + bin_hz * np.arange(len(row_db)) - device_hz) <= DC_BLANK_HZ
+    if at_dc.any():
+        row_db = np.where(at_dc, np.median(row_db), row_db)
+    est = estimate_signal_center(row_db, center_hz, span_hz, tuned_hz + band_center_hz, radius_hz,
+                                 exclude_radius_hz=exclude_radius_hz)
+    return None if est is None else est - band_center_hz
+
+
 def measure_peak_db(row_db, center_hz, span_hz, freq_hz, radius_hz):
     """Peak (max) dB value within [freq_hz-radius_hz, freq_hz+radius_hz]."""
     lo, hi = _window_slice(row_db, center_hz, span_hz, freq_hz, radius_hz)

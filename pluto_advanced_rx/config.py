@@ -127,6 +127,7 @@ BASEBAND_WIDTH_RANGE_HZ = (2_500.0, 24_000.0)
 # convention already documented for pluto_tx's RADE-over-soundcard feature.
 RADE_OFDM_LOW_HZ = 750.0
 RADE_OFDM_HIGH_HZ = 2200.0
+RADE_OFDM_CENTER_HZ = (RADE_OFDM_LOW_HZ + RADE_OFDM_HIGH_HZ) / 2  # above the tuned frequency (USB)
 
 DEFAULT_FREQUENCY = 432_150_000  # Hz, matches the TX app's default test frequency
 FINE_TUNE_RANGE_HZ = 2_000  # +/- range of the fine-tune slider, same as the TX app
@@ -210,7 +211,8 @@ RADE_AUTOTUNE_DWELL_S = 4.0
 # frequency-sweep time from 32s to 48s (12*DWELL_S), total worst case (Stage
 # 1 + freq sweep + gain sweep) from ~54s to ~70s. A deliberately bounded
 # increase, not an open-ended/continuous search -- see rade_autotune plan.
-RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (100, -100, 200, -200, 300, -300, 500, -500, 800, -800, 1200, -1200)
+# 100 Hz apart, no gaps: RADE itself only finds a signal within about +-50 Hz (RADE_ACQ_FRANGE in rade_c).
+RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (100, -100, 200, -200, 300, -300, 400, -400, 500, -500, 600, -600)
 RADE_AUTOTUNE_GAIN_SWEEP_STEPS_DB = (-6.0, 6.0, -12.0, 12.0)
 RADE_AUTOTUNE_MIN_ZOOM = 16
 RADE_AUTOTUNE_SETTLE_S = 0.4  # after a zoom/frequency/gain change, before trusting a fresh FFT row

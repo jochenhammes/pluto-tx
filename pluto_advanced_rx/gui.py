@@ -3350,6 +3350,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self.gain_slider.setValue(int(round(value)))
         return value
 
+    def _autotune_set_fine(self, fine_hz):
+        """Retunes through the slider and has the decoder search afresh."""
+        if int(round(fine_hz)) != self.fine_slider.value():
+            self.fine_slider.setValue(int(round(fine_hz)))
+            self.tb.rade_decoder.restart()
+
     def _autotune_set_controls_enabled(self, enabled):
         for w in (self.fine_slider, self.agc_gain_widget, self.manual_gain_widget, self.zoom_slider):
             w.setEnabled(enabled)
@@ -3407,9 +3413,9 @@ class MainWindow(QtWidgets.QMainWindow):
                                   lambda: self._autotune_step_center_freq(token))
 
     def _autotune_step_center_freq(self, token):
-        """Stage 1a: power-weighted centroid within +/-FINE_TUNE_RANGE_HZ of
-        the current tuning (reusing the fine-tune slider's own existing
-        bound, not a new arbitrary search radius)."""
+        """Stage 1a: find the signal's centre of power within +/-FINE_TUNE_RANGE_HZ
+        of where a well-tuned RADE signal has it, RADE_OFDM_CENTER_HZ above the
+        tuned frequency, and tune by the difference."""
         if not self._autotune_valid(token):
             return
         self.rade_status_label.setText("Auto fine-tune: centering frequency...")
@@ -3417,14 +3423,15 @@ class MainWindow(QtWidgets.QMainWindow):
         if row is not None:
             tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
-            est = rade_autotune.estimate_signal_center(
-                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
+            est = rade_autotune.estimate_dial_hz(
+                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz, tuned_hz,
+                self.tb.spectrum_center_hz(), config.RADE_OFDM_CENTER_HZ, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             if est is not None:
                 new_fine = self.tb.fine_offset_hz + (est - tuned_hz)
                 new_fine = max(-config.FINE_TUNE_RANGE_HZ, min(config.FINE_TUNE_RANGE_HZ, new_fine))
-                self.fine_slider.setValue(int(round(new_fine)))
+                self._autotune_set_fine(new_fine)
             else:
                 # Previously a silent no-op -- the operator couldn't tell
                 # Stage 1a had found nothing to center on vs. simply having
@@ -3466,7 +3473,8 @@ class MainWindow(QtWidgets.QMainWindow):
             tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
             snr_db = rade_autotune.measure_peak_snr_db(
-                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
+                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz,
+                tuned_hz + config.RADE_OFDM_CENTER_HZ, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             delta = config.RADE_AUTOTUNE_TARGET_SNR_DB - snr_db
@@ -3488,7 +3496,7 @@ class MainWindow(QtWidgets.QMainWindow):
         -- so this is a plain sequential search, not gradient-following)."""
         if not self._autotune_valid(token):
             return
-        if self.tb.rade_decoder.synced:
+        if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
             self._autotune_finish(success=True)
             return
         self.rade_status_label.setText("Auto fine-tune: not locked yet, trying nearby frequencies...")
@@ -3507,7 +3515,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         candidate = max(-config.FINE_TUNE_RANGE_HZ,
                          min(config.FINE_TUNE_RANGE_HZ, self._autotune_base_fine + steps[index]))
-        self.fine_slider.setValue(int(round(candidate)))
+        self._autotune_set_fine(candidate)
         self.rade_status_label.setText(
             f"Auto fine-tune: trying {candidate:+.0f} Hz ({index + 1}/{len(steps)})..."
         )
@@ -3517,7 +3525,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _autotune_step_freq_sweep_check(self, token, index):
         if not self._autotune_valid(token):
             return
-        if self.tb.rade_decoder.synced:
+        if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
             self._autotune_finish(success=True)
             return
         QtCore.QTimer.singleShot(0, lambda: self._autotune_step_freq_sweep(token, index + 1))
@@ -3525,9 +3533,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _autotune_step_gain_sweep(self, token, index):
         if not self._autotune_valid(token):
             return
-        self.fine_slider.setValue(int(round(self._autotune_base_fine)))  # back to Stage 1's best frequency
+        self._autotune_set_fine(self._autotune_base_fine)  # back to Stage 1's best frequency
         steps = config.RADE_AUTOTUNE_GAIN_SWEEP_STEPS_DB
         if index >= len(steps) or self._autotune_base_gain is None:
+            if self._autotune_base_gain is not None:  # not the last gain that was tried
+                device_cls = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()]
+                self._autotune_apply_gain_db(self._autotune_gain_stage(device_cls), self._autotune_base_gain)
             self._autotune_finish(success=False)
             return
         device_cls = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()]
@@ -3542,7 +3553,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _autotune_step_gain_sweep_check(self, token, index):
         if not self._autotune_valid(token):
             return
-        if self.tb.rade_decoder.synced:
+        if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
             self._autotune_finish(success=True)
             return
         QtCore.QTimer.singleShot(0, lambda: self._autotune_step_gain_sweep(token, index + 1))
