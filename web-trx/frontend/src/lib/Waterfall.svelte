@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import type { SpectrumRow } from "./snap";
 
   // Follows the container's width (bind:clientWidth below); resizing the
   // canvas clears it, the waterfall just refills from the next rows.
@@ -14,8 +15,10 @@
   // runs a real zoom-FFT (features.fft_zoom_max), then this stays 1.
   export let zoom = 1;
   // Called with the frequency (Hz) the user clicked, computed from the
-  // most recently rendered row's center/span and the current zoom crop.
-  export let onClickFreq: ((freqHz: number) => void) | undefined = undefined;
+  // most recently rendered row's center/span and the current zoom crop. A tap with a finger also brings what was
+  // received around it, and how far a finger may be off.
+  export let onClickFreq: ((freqHz: number, tap?: { rows: SpectrumRow[]; radiusHz: number }) => void) | undefined
+    = undefined;
   // Dragging with a finger or pen: onPanStart says whether the frequency may be dragged; onPan gets the wanted
   // shift of the centre since then and returns the shift it applies.
   export let onPanStart: (() => boolean) | undefined = undefined;
@@ -274,6 +277,9 @@
     historyCenterHz -= (dx * shown) / width; // what rounding left over counts towards the next move
   }
 
+  // One entry per waterfall line, newest first, by frequency: what a tap near a signal is matched against.
+  const history: SpectrumRow[] = [];
+
   // Where the newest row's first pixel belongs in the view: 0 unless the view has moved ahead of the rows.
   function rowOffset(): number {
     const shown = lastSpanHz / zoom;
@@ -297,7 +303,11 @@
     moveHistory(lastCenterHz);
 
     if (autoLevel) trackNoise(row);
-    const px = binsToPixels(zoomedSlice(row));
+    const slice = zoomedSlice(row);
+    const shown = lastSpanHz / zoom;
+    history.unshift({ db: slice.slice(), loHz: rowCenterHz - shown / 2, binHz: shown / slice.length });
+    if (history.length > waterfallHeight) history.length = waterfallHeight;
+    const px = binsToPixels(slice);
     rowPixels = px;
     const offset = rowOffset();
 
@@ -382,6 +392,10 @@
   type Drag = { id: number; x: number; y: number; hzPerPx: number; fromHz: number; dx: number; moved: boolean };
   let drag: Drag | null = null;
   let noClick = false;
+  let fingerDown = false; // what the last press was: a click event does not say
+  const FINGER_PX = 20; // how far beside a signal a tap still means it
+  const TAP_ROWS = 20; // lines above and below the tapped one: a burst may just be over
+  const NOW_ROWS = 50; // a tap on the spectrum: the last two seconds
 
   function applyDrag(d: Drag, done: boolean): void {
     if (!onPan) return;
@@ -400,7 +414,8 @@
   function pointerDown(ev: PointerEvent): void {
     if (!ev.isPrimary) return endDrag(); // a second finger: a pinch, not a drag
     noClick = false;
-    if (ev.pointerType === "mouse") return;
+    fingerDown = ev.pointerType !== "mouse";
+    if (!fingerDown) return;
     const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     drag = lastSpanHz && onPan ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY,
       hzPerPx: lastSpanHz / zoom / rect.width, fromHz: lastCenterHz, dx: 0, moved: false } : null;
@@ -435,7 +450,13 @@
     const xFrac = (ev.clientX - rect.left) / rect.width; // 0..1 across the CURRENT (zoomed) view
     const displayedSpanHz = lastSpanHz / zoom;
     const loHz = lastCenterHz - displayedSpanHz / 2;
-    onClickFreq(loHz + xFrac * displayedSpanHz);
+    const hz = loHz + xFrac * displayedSpanHz;
+    if (!fingerDown) return onClickFreq(hz);
+    const line = canvas === waterfallCanvas
+      ? Math.floor(((ev.clientY - rect.top) / rect.height) * waterfallHeight) : null;
+    const rows = line === null ? history.slice(0, NOW_ROWS)
+      : history.slice(Math.max(0, line - TAP_ROWS), line + TAP_ROWS + 1);
+    onClickFreq(hz, { rows, radiusHz: (FINGER_PX / rect.width) * displayedSpanHz });
   }
 </script>
 

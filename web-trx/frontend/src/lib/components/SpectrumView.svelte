@@ -7,6 +7,7 @@
   import { ZOOM_STEPS } from "../state/receiver.svelte";
   import Waterfall from "../Waterfall.svelte";
   import BandPlanBar from "./BandPlanBar.svelte";
+  import { signalCentre, snapWidthHz, type SpectrumRow } from "../snap";
 
   let { n }: { n: number } = $props();
   let rx = $derived(app.rx[n]);
@@ -112,7 +113,7 @@
     return panToHz - panFromHz;
   }
 
-  function click(hz: number): void {
+  function click(hz: number, tap?: { rows: SpectrumRow[]; radiusHz: number }): void {
     if (rx.fixedTune) return; // the mode tunes itself
     if (rx.mode === "ft8" || rx.mode === "js8") {
       // in the audio band above the dial a click places our signal, not the dial
@@ -138,7 +139,9 @@
         return;
       }
     }
-    app.tuneRx(n, Math.round(hz / 100) * 100);
+    const width = tap ? snapWidthHz(rx.mode) : null;
+    const signal = tap && width ? signalCentre(tap.rows, hz, tap.radiusHz, width) : null;
+    app.tuneRx(n, Math.round((signal ?? hz) / 100) * 100);
   }
 </script>
 
