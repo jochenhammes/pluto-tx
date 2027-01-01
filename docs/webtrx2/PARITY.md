@@ -20,6 +20,9 @@ Hardware geprüft.**
 - ≠ abweichend (Satz in der Zeile): 13
 - ✗ fehlt: 0
 
+Die Häkchen gelten für Desktop und iPad. Die iPhone-Ansicht ist nach Konzept auf Sprechen und Mithören beschränkt:
+Text- und FT8/JS8-Betriebsarten sowie Karte und Tabelle sind dort nicht wählbar.
+
 Bei RX-07 ist die Schwellenmarke nachgebaut; die Zeile zählt wegen der Offen/Zu-Anzeige als abweichend.
 
 ## Anmeldung, Verbindung, Grundgerüst
