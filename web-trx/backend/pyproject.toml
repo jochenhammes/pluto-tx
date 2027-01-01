@@ -5,9 +5,6 @@ description = "Web frontend/backend for pluto-tx / pluto-advanced-rx"
 requires-python = ">=3.11"
 license = { text = "GPL-3.0-or-later" }
 dependencies = [
-  # WebRTC audio (Opus). Without it (e.g. the .deb on a distribution that has no package) audio goes over the
-  # WebSocket as PCM -- web_trx/rtc.py imports it optionally.
-  "aiortc>=1.18,<1.19",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "numpy>=1.26",
@@ -15,6 +12,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# WebRTC audio (Opus). Optional: without it audio goes over the WebSocket as PCM (web_trx/rtc.py imports it only if
+# it is there). The installer takes it along where pip can (not every 32-bit ARM has wheels for what it needs); the
+# .deb does without, Debian and Ubuntu have no package for it.
+rtc = [
+    "aiortc>=1.18,<1.19",
+]
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
