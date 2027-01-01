@@ -3418,7 +3418,7 @@ class MainWindow(QtWidgets.QMainWindow):
             tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
             est = rade_autotune.estimate_signal_center(
-                row, self.tb.spectrum_center_hz(), span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
+                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             if est is not None:
@@ -3466,7 +3466,7 @@ class MainWindow(QtWidgets.QMainWindow):
             tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom
             snr_db = rade_autotune.measure_peak_snr_db(
-                row, self.tb.spectrum_center_hz(), span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
+                row, self.tb.spectrum_center_hz() + self.tb.fft_probe.view_offset_hz, span_hz, tuned_hz, config.FINE_TUNE_RANGE_HZ,
                 exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ,
             )
             delta = config.RADE_AUTOTUNE_TARGET_SNR_DB - snr_db

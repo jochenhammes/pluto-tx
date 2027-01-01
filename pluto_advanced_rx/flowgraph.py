@@ -233,6 +233,8 @@ class AdvancedRxFlowgraph(gr.top_block):
         # enable/disable toggle is needed.
         self.fft_probe = FftProbe(fft_size, self.sample_rate, config.WATERFALL_WINDOW, config.FFT_COMPUTE_RATE_HZ)
         self.connect(self.pluto_source, self.fft_probe)
+        # Zooming in magnifies around the channel, not around an LO offset beside it.
+        self.fft_probe.set_view_offset(self.lo_offset_hz)
 
         # Everything that expects the channel in the middle of the I/Q taps this, not pluto_source: it mixes the LO offset
         # back (_lo_offset_for()) and passes through when there is none. The waterfall keeps the raw spectrum, see
@@ -1256,6 +1258,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                 with self._freq_lock:
                     self.lo_offset_hz = offset
                     self.lo_rotator.set_phase_inc(-2 * math.pi * offset / self.sample_rate)
+                    self.fft_probe.set_view_offset(offset)
                     self._retune()
 
         if mode in (self.MODE_RADE, self.MODE_M17, self.MODE_DMR):
