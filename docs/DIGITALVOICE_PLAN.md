@@ -110,6 +110,27 @@ Stationsdaten, Ziel „ALL“, DG-ID einstellbar.
   passt dessen `install-dmr.sh` nicht mehr zu pluto-tx.
 - Web-TRX auf dem Funkrechner mit dem neuen Stand neu starten.
 
+## Beispielaufnahmen
+
+Fremde Signale zum Prüfen des Empfängers (Phasen 2 bis 4). Alle sind **Diskriminator-Audio** (FM-demoduliert),
+S16LE, mono, 48 kHz. IQ-Aufnahmen habe ich nicht gefunden.
+
+| Datei | Länge | Inhalt |
+|---|---|---|
+| [dstar_f1zil_1.dis](https://github.com/f4exb/dsdcc/raw/master/samples/dstar_f1zil_1.dis) | 22 s | D-STAR mit Header, laut Quelle viele Fehler |
+| [dstar_f1zil_2.dis](https://github.com/f4exb/dsdcc/raw/master/samples/dstar_f1zil_2.dis) | 18 s | D-STAR ohne Header (spätes Einsteigen) |
+| [ysf_f5zoo.dis](https://github.com/f4exb/dsdcc/raw/master/samples/ysf_f5zoo.dis) | 44 s | C4FM |
+| [dstar_f1zil_48k.s16](https://github.com/Newspicel/sdrmm/raw/main/fixtures/dstar_f1zil_48k.s16) | 2,5 s | D-STAR, erwartete Header-Felder bekannt |
+| [ysf_f5zoo_48k.s16](https://github.com/Newspicel/sdrmm/raw/main/fixtures/ysf_f5zoo_48k.s16) | 2,5 s | C4FM, erwartete Header-Felder bekannt |
+
+- Die erwarteten Felder stehen in der [sdrmm-README](https://github.com/Newspicel/sdrmm/blob/main/fixtures/README.md).
+- [dsdcc](https://github.com/f4exb/dsdcc/blob/master/samples/Readme.md) nennt keine Lizenz, sdrmm gibt GPL-3.0 an.
+  Die Dateien enthalten echte Rufzeichen Dritter: **nicht einchecken**. Ein Test lädt sie bei Bedarf in ein
+  ignoriertes Verzeichnis und wird ohne sie übersprungen.
+- Für den normalen Empfangsweg das Audio wieder FM-modulieren (IQ). Der Maßstab ist unbekannt: den Hub so
+  einstellen, dass die äußeren Symbole zum Sollwert passen, und beide Polaritäten zulassen.
+- Geladen sind die Dateien schon (Größen geprüft), dekodiert hat sie noch niemand. Zuerst mit `dsd-neo` prüfen.
+
 ## Senden
 
 - Frequenz **433,450 MHz** simplex (wie bei den DMR-Tests) oder eine andere Simplexfrequenz für digitale Sprache laut
