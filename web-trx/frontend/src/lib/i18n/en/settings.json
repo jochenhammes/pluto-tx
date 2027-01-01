@@ -1,0 +1,21 @@
+{
+  "ca_cert": "Download this server's certificate (for iPhone/iPad)",
+  "call": "Callsign",
+  "language": "Language",
+  "language_hint": "Radio terms and transmitted texts are not translated.",
+  "level": "Data level",
+  "level_auto": "automatic",
+  "level_full": "full",
+  "level_eco": "economy",
+  "level_min": "minimal",
+  "level_hint_auto": "Follows ping and packet loss.",
+  "level_hint_full": "Full waterfall and best audio.",
+  "level_hint_eco": "Less waterfall, lower audio rate.",
+  "level_hint_min": "Only the essentials for bad links.",
+  "link": "Ping {ping} · level {level} · {rate} kbit/s",
+  "locator": "Locator",
+  "logout": "Log out",
+  "server": "Server: {backend}",
+  "station": "Station",
+  "station_hint": "Shared by all browsers: used for FT8, JS8, APRS and MeshCore."
+}

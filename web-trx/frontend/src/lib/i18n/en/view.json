@@ -1,0 +1,16 @@
+{
+  "voice": "Voice",
+  "text": "Text",
+  "slots": "FT8 / JS8",
+  "map": "Map",
+  "rec": "Recordings",
+  "log": "Log",
+  "devices": "Devices",
+  "settings": "Settings",
+  "tab_talk": "Talk",
+  "tab_listen": "Listen",
+  "tab_memories": "Memories",
+  "tab_rec": "Recordings",
+  "tab_more": "More",
+  "options": "Options"
+}

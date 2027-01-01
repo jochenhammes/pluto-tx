@@ -1,0 +1,7 @@
+{
+  "hint": "Single operator access — shared password.",
+  "password": "Password",
+  "submit": "Log in",
+  "wrong": "Wrong password",
+  "failed": "Login failed ({detail})"
+}

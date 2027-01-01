@@ -1,0 +1,21 @@
+{
+  "connect_failed": "Verbinden mit {device} fehlgeschlagen: {detail}",
+  "device_busy": "Dieses Gerät benutzt schon Empfänger {rx}",
+  "dmr_repeater": "DMR: Auf dem Kanal läuft ein Relais. Gesendet wird nur im Direktmodus.",
+  "internal": "Interner Fehler: {message}",
+  "invalid_memory": "Speicherplatz ungültig: {message}",
+  "invalid_params": "Ungültige Einstellung: {message}",
+  "invalid_request": "Ungültige Anfrage: {message}",
+  "invalid_station": "Ungültige Stationsdaten: {message}",
+  "keyed": "Nicht während des Sendens möglich",
+  "no_receiver": "Empfänger {rx} gibt es nicht",
+  "no_recording": "Aufnahme ist auf diesem Server nicht möglich",
+  "no_webrtc": "Der Server kann kein WebRTC; Ton läuft über den WebSocket",
+  "not_available": "{mode} ist auf diesem Server nicht installiert",
+  "not_connected": "Nicht verbunden oder keine Betriebsart gewählt",
+  "rig_crashed": "Der Funkprozess ist abgestürzt und wird neu gestartet",
+  "rig_down": "Der Funkprozess läuft nicht",
+  "scan_failed": "Gerätesuche fehlgeschlagen: {message}",
+  "tx_busy": "Der Sender sendet gerade — erst die Aussendung beenden",
+  "tx_owned_elsewhere": "Ein anderer Browser hat den Sender"
+}

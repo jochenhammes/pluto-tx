@@ -1,0 +1,7 @@
+{
+  "reconnected": "Verbindung zum Server wiederhergestellt",
+  "lost": "Verbindung zum Server verloren — verbinde neu …",
+  "unresponsive": "Verbindung getrennt: der Browser hat nicht mehr reagiert — eine laufende Aussendung wurde beendet",
+  "session_expired": "Sitzung abgelaufen — bitte neu anmelden",
+  "tx_aborted": "Aussendung beendet: kein Browser hat {seconds} s lang reagiert"
+}

@@ -1,0 +1,11 @@
+{
+  "delete": "Delete",
+  "download": "Download",
+  "play": "Play",
+  "none": "No recordings yet.",
+  "unavailable": "Recording is not available on this server.",
+  "mode_off": "Off",
+  "mode_manual": "Record",
+  "mode_squelch": "On signal",
+  "hint": "Recordings are stored on the server. “On signal” records only while the squelch is open."
+}

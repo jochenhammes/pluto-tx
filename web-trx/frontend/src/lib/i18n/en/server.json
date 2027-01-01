@@ -1,0 +1,21 @@
+{
+  "connect_failed": "Could not connect to {device}: {detail}",
+  "device_busy": "Receiver {rx} already uses this device",
+  "dmr_repeater": "DMR: a repeater is on the channel. Only direct mode can be sent.",
+  "internal": "Internal error: {message}",
+  "invalid_memory": "Invalid memory: {message}",
+  "invalid_params": "Invalid setting: {message}",
+  "invalid_request": "Invalid request: {message}",
+  "invalid_station": "Invalid station data: {message}",
+  "keyed": "Not possible while transmitting",
+  "no_receiver": "There is no receiver {rx}",
+  "no_recording": "This server cannot record",
+  "no_webrtc": "The server has no WebRTC; audio uses the WebSocket",
+  "not_available": "{mode} is not installed on this server",
+  "not_connected": "Not connected or no mode selected",
+  "rig_crashed": "The radio process crashed and is being restarted",
+  "rig_down": "The radio process is not running",
+  "scan_failed": "Device scan failed: {message}",
+  "tx_busy": "The transmitter is sending — stop the transmission first",
+  "tx_owned_elsewhere": "Another browser has the transmitter"
+}

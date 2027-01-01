@@ -1,0 +1,11 @@
+{
+  "delete": "Löschen",
+  "download": "Herunterladen",
+  "play": "Abspielen",
+  "none": "Noch keine Aufnahmen.",
+  "unavailable": "Aufnahmen sind auf diesem Server nicht verfügbar.",
+  "mode_off": "Aus",
+  "mode_manual": "Aufnehmen",
+  "mode_squelch": "Bei Signal",
+  "hint": "Aufnahmen liegen auf dem Server. „Bei Signal“ nimmt nur auf, wenn die Rauschsperre öffnet."
+}

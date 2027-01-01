@@ -30,7 +30,7 @@ export async function login(password: string): Promise<void> {
     body: JSON.stringify({ password }),
   });
   if (!res.ok) {
-    throw new Error(res.status === 401 ? "Falsches Passwort" : `Login fehlgeschlagen (${res.status})`);
+    throw new Error(res.status === 401 ? "wrong_password" : `HTTP ${res.status}`);
   }
 }
 

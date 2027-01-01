@@ -35,10 +35,15 @@
   let noiseDb: number | null = null;
   let rowsSinceAuto = 0;
 
-  const spectrumHeight = 110;
+  // The spectrum takes a good quarter of the height, within limits.
+  $: spectrumHeight = Math.round(Math.max(72, Math.min(220, height * 0.3)));
   // Bottom strip of the spectrum canvas holds the frequency scale; the trace uses the rest.
   const AXIS_H = 16;
-  const plotHeight = spectrumHeight - AXIS_H;
+  $: plotHeight = spectrumHeight - AXIS_H;
+  // Names at their frequency over the spectrum (frequency memories, decoded messages).
+  export let tags: Array<{ hz: number; text: string; color: string }> = [];
+  // "," or "." in the scale.
+  export let decimal = ",";
   $: waterfallHeight = Math.max(60, Math.floor(height) - spectrumHeight - 6);
 
   let waterfallCanvas: HTMLCanvasElement;
@@ -55,6 +60,23 @@
   }
 
   // Band edges over the waterfall (HTML overlay, so they don't scroll with the image).
+  $: tagPlaces = placeTags(tags, lastCenterHz, lastSpanHz, width, zoom);
+  function placeTags(ts: typeof tags, centerHz: number, spanHz: number, w: number, _z: number) {
+    if (!spanHz) return [];
+    // up to three lines, so that neighbours don't cover each other
+    const ends = [-1e9, -1e9, -1e9];
+    return ts
+      .map((tag) => ({ ...tag, x: hzToX(tag.hz, centerHz, spanHz) }))
+      .filter((tag) => tag.x >= 0 && tag.x <= w)
+      .sort((a, b) => a.x - b.x)
+      .slice(0, 40)
+      .map((tag) => {
+        let line = ends.findIndex((end) => end < tag.x);
+        if (line < 0) line = ends.indexOf(Math.min(...ends));
+        ends[line] = tag.x + tag.text.length * 7 + 14;
+        return { ...tag, x: Math.min(tag.x, w - 40), line };
+      });
+  }
   // (width and zoom passed explicitly so Svelte re-runs this when they change, too)
   $: bandOverlays = bandEdges(markers, lastCenterHz, lastSpanHz, width, zoom);
   function bandEdges(ms: typeof markers, centerHz: number, spanHz: number, w: number, _z: number) {
@@ -85,7 +107,7 @@
 
   function tickLabel(hz: number, step: number): string {
     const decimals = Math.max(0, Math.ceil(-Math.log10(step / 1e6) - 1e-9));
-    return (hz / 1e6).toFixed(decimals).replace(".", ",");
+    return (hz / 1e6).toFixed(decimals).replace(".", decimal);
   }
 
   function drawTicks(): void {
@@ -306,6 +328,10 @@
 </script>
 
 <div class="waterfall-wrap" bind:clientWidth={width}>
+  {#each tagPlaces as tag}
+    <button class="tag" style="left: {tag.x}px; top: {6 + tag.line * 22}px; --tag: {tag.color};"
+      on:click={() => onClickFreq?.(tag.hz)}>{tag.text}</button>
+  {/each}
   <canvas
     bind:this={spectrumCanvas}
     width={width}
@@ -329,14 +355,26 @@
 
 <style>
   .waterfall-wrap {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    background: #000;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    gap: 1px;
+    background: #04070c;
     overflow: hidden;
     width: 100%;
+  }
+  .tag {
+    position: absolute;
+    z-index: 2;
+    min-height: 0;
+    padding: 1px 6px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    white-space: nowrap;
+    background: rgb(20 25 34 / 0.85);
+    border: none;
+    border-left: 2px solid var(--tag);
+    border-radius: 0;
   }
   canvas {
     display: block;

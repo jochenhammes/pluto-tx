@@ -53,6 +53,8 @@ UNRESPONSIVE_CLOSE_CODE = 4000
 ABORT_TIMEOUT_S = 2.0
 # WebRTC microphone audio is still on its way when PTT is released (jitter buffer, network).
 PTT_TAIL_S = float(os.environ.get("WEB_TRX_PTT_TAIL_S", "0.3"))
+# receiver modes whose frequency the transmitter never follows
+NO_COUPLING_RX_MODES = ("adsb", "adsl", "wfm", "meshcore")
 
 Direction = str  # "tx" | "rx"
 
@@ -807,7 +809,10 @@ class SessionManager:
         rig = self.rigs.get(coupling["rx"])
         if not coupling["coupled"] or rig is None:
             return
-        offset = tx_freq_hz - rig.snapshot()["rx"]["freq_hz"]
+        rx = rig.snapshot()["rx"]
+        if rx.get("mode") in NO_COUPLING_RX_MODES:
+            return
+        offset = tx_freq_hz - rx["freq_hz"]
         if abs(offset - coupling["offset_hz"]) >= 1.0:
             coupling["offset_hz"] = offset
             self.store.save()
@@ -819,10 +824,14 @@ class SessionManager:
             rig = self.rigs.get(coupling["rx"])
             if not coupling["coupled"] or rig is None:
                 return
+            rx = rig.snapshot()["rx"]
+            # never follow into a receive-only frequency (ADS-B 1090 MHz, broadcast FM, MeshCore's fixed presets)
+            if rx.get("mode") in NO_COUPLING_RX_MODES:
+                return
             tx = self.backend.snapshot()["tx"]
             if tx.get("keyed") or tx.get("ft8_armed") or tx.get("js8_armed") or tx.get("mode") == "meshcore":
                 return
-            target = rig.snapshot()["rx"]["freq_hz"] + coupling["offset_hz"]
+            target = rx["freq_hz"] + coupling["offset_hz"]
             if target <= 0 or abs(tx.get("freq_hz", 0.0) - target) < 0.5:
                 return
             try:

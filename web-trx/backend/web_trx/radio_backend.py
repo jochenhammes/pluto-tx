@@ -425,6 +425,7 @@ class GnuRadioBackend(SessionBackend):
                         "clock_synced": clock.ntp_synchronized()},
                 "jtty": {"available": jtty_codec.available()},
                 "tx_modes": [m for m in TX_MODES if _tx_mode_available(m)],
+                "tx_timeout_s": self._tx_timeout_s,
                 "rx_device_modes": {t: [m for m in RX_DEMOD_MODES if _rx_mode_available(m) and _device_receives(t, m)] for t in RX_DEVICE_TYPES},
                 "tx_device_modes": {t: [m for m in TX_MODES if _tx_mode_available(m) and _device_sends(t, m)] for t in TX_DEVICE_TYPES}}
 
