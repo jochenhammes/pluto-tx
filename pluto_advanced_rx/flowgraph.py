@@ -1474,40 +1474,25 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.rtty_deframer.set_reverse(self.rtty_reverse)
 
     def rtty_afc_step(self):
-        """Structural mirror of psk31_afc_step() -- see its own docstring
-        for the shared parts of this design (fixed-nominal search anchor,
-        large deadband, safe/cheap to call often). Two real differences
-        (see config.py's RTTY_AFC section comment for the why): searches
-        for the mark and space peaks SEPARATELY and averages the results
-        into a fresh (mark, shift) pair, instead of one wide centroid
-        search across both tones; search radius scales with the
-        configured (nominal) shift instead of a static constant."""
+        """Moves the band filter onto a signal beside the nominal tones. The
+        shift is the configured one (a station's shift is one of a few fixed
+        values), so only the offset common to both tones is searched for,
+        anchored at the nominal mark frequency like psk31_afc_step(). Safe
+        and cheap to call often; returns the signal's centre, or None if the
+        spectrum does not show both tones."""
         row, self._rtty_afc_gen = self.rtty_afc_probe.get_latest_row(self._rtty_afc_gen)
         if row is None:
             return None
-        radius = self.rtty_shift_hz / 2.0 + config.RTTY_AFC_SEARCH_MARGIN_HZ
-        space_nominal_hz = self.rtty_mark_hz + self.rtty_shift_hz
-        mark_est = rade_autotune.estimate_signal_center(
-            row, center_hz=0.0, span_hz=self.if_rate, freq_hz=self.rtty_mark_hz,
-            radius_hz=radius, threshold_db=config.RTTY_AFC_THRESHOLD_DB,
+        offset = rade_autotune.estimate_tone_pair_offset(
+            row, 0.0, self.if_rate, self.rtty_mark_hz, self.rtty_mark_hz + self.rtty_shift_hz,
+            config.RTTY_AFC_SEARCH_MARGIN_HZ, config.RTTY_AFC_THRESHOLD_DB,
         )
-        space_est = rade_autotune.estimate_signal_center(
-            row, center_hz=0.0, span_hz=self.if_rate, freq_hz=space_nominal_hz,
-            radius_hz=radius, threshold_db=config.RTTY_AFC_THRESHOLD_DB,
-        )
-        if mark_est is None or space_est is None:
+        if offset is None:
             return None
-        est_shift = space_est - mark_est
-        if est_shift <= 0:
-            return None  # nonsensical (space below mark) -- a bad estimate, ignore
-        center_est = (mark_est + space_est) / 2.0
-        current_center = self.rtty_mark_center_hz + self.rtty_shift_center_hz / 2.0
-        if abs(center_est - current_center) > config.RTTY_AFC_DEADBAND_HZ:
-            self.rtty_mark_center_hz = mark_est
-            self.rtty_shift_center_hz = est_shift
+        center_est = self.rtty_mark_hz + offset + self.rtty_shift_hz / 2.0
+        if abs(center_est - self._rtty_center_hz()) > config.RTTY_AFC_DEADBAND_HZ:
+            self.rtty_mark_center_hz = self.rtty_mark_hz + offset
             self.rtty_band_filter.set_center_freq(self._rtty_center_hz())
-            self.rtty_band_filter.set_taps(self._rtty_filter_taps())
-            self.rtty_demod.set_gain(self._rtty_demod_gain())
         return center_est
 
     def shutdown(self):

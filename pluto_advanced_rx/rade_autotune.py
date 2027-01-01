@@ -103,6 +103,26 @@ def estimate_dial_hz(row_db, center_hz, span_hz, tuned_hz, device_hz, band_cente
     return None if est is None else est - band_center_hz
 
 
+def estimate_tone_pair_offset(row_db, center_hz, span_hz, low_hz, high_hz, range_hz, threshold_db,
+                              max_imbalance_db=15.0):
+    """How far two tones nominally at low_hz and high_hz (FSK) lie from there, within +-range_hz: the one offset at
+    which BOTH stand threshold_db above the noise and are about equally strong. None if there is none -- an idle
+    FSK signal is a single tone, and from that alone one cannot tell which of the two it is."""
+    bin_hz = span_hz / len(row_db)
+    freqs = center_hz + (np.arange(len(row_db)) - len(row_db) // 2) * bin_hz
+    offsets = np.arange(-range_hz, range_hz + bin_hz / 2, bin_hz / 4)
+    low = np.interp(low_hz + offsets, freqs, row_db)
+    high = np.interp(high_hz + offsets, freqs, row_db)
+    lo, hi = _window_slice(row_db, center_hz, span_hz, (low_hz + high_hz) / 2, (high_hz - low_hz) / 2 + range_hz)
+    if hi <= lo:
+        return None
+    floor_db = np.percentile(row_db[lo:hi], 20)
+    ok = (np.minimum(low, high) >= floor_db + threshold_db) & (np.abs(low - high) <= max_imbalance_db)
+    if not ok.any():
+        return None
+    return float(offsets[ok][np.argmax((low + high)[ok])])
+
+
 def measure_peak_db(row_db, center_hz, span_hz, freq_hz, radius_hz):
     """Peak (max) dB value within [freq_hz-radius_hz, freq_hz+radius_hz]."""
     lo, hi = _window_slice(row_db, center_hz, span_hz, freq_hz, radius_hz)

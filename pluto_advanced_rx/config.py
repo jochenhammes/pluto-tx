@@ -457,21 +457,11 @@ RTTY_FILTER_GUARD_HZ = 300.0
 RTTY_LOWPASS_CUTOFF_HZ = 150.0
 RTTY_LOWPASS_TRANS_HZ = 100.0
 
-# --- RTTY AFC (frequency-drift compensation) -- structurally mirrors
-# PSK31_AFC's own design (a dedicated FftProbe + rade_autotune.
-# estimate_signal_center(), see that section's comment above for the
-# full mechanism), with two real differences the Plan-review for this
-# feature specifically called out:
-# 1. RTTY has TWO tones with data-dependent relative energy (idle/LTRS-
-#    heavy vs. FIGS/digit-heavy traffic shifts which tone dominates) --
-#    a single wide centroid search across both tones (PSK31's approach)
-#    would drift toward whichever tone is momentarily more common, not
-#    the true mark/space midpoint. rtty_afc_step() therefore runs TWO
-#    separate narrow-radius searches (one near mark_hz, one near the
-#    current space frequency) and averages the two found peaks.
-# 2. RTTY's occupied span varies 3x across the shift presets (170 vs
-#    850Hz), so the search radius is a function of the CONFIGURED shift
-#    (shift_hz/2 + this margin), not a static constant like PSK31's.
+# --- RTTY AFC (frequency-drift compensation) -- a dedicated FftProbe and
+# rade_autotune.estimate_tone_pair_offset(). Only the offset common to both
+# tones is estimated, with the configured shift: two separate searches around
+# mark and space each saw both tones (radius > shift), the measured shift
+# collapsed to about 0 Hz and the slicer's threshold landed on a tone.
 RTTY_AFC_FFT_SIZE = 4096
 RTTY_AFC_COMPUTE_RATE_HZ = 20
 # More frequent than PSK31_AFC_POLL_INTERVAL_S (2.0s) and a smaller
@@ -484,9 +474,9 @@ RTTY_AFC_COMPUTE_RATE_HZ = 20
 # hardware-verified (unlike PSK31_AFC_THRESHOLD_DB/DEADBAND_HZ's own
 # documented real over-the-air calibration history above).
 RTTY_AFC_POLL_INTERVAL_S = 1.0
-RTTY_AFC_SEARCH_MARGIN_HZ = 300.0  # search radius = shift_hz/2 + this
+RTTY_AFC_SEARCH_MARGIN_HZ = 300.0  # how far off, either way, a signal is searched for
 RTTY_AFC_THRESHOLD_DB = 25.0  # starting point, mirrors PSK31_AFC_THRESHOLD_DB's real-hardware-verified value
-RTTY_AFC_DEADBAND_HZ = 60.0
+RTTY_AFC_DEADBAND_HZ = 30.0  # the decoder alone copes with about +-60 Hz
 
 # --- FT8 (pluto_advanced_rx/ft8_rx.py, ft8_decoder.py) ------------------------------------------------
 # USB audio band handed to the decoder (the decoders search it all; WSJT-X's default is 200-3000 Hz).

@@ -211,8 +211,8 @@ DIRECT_SAMPLING_MODES = {"off": 0, "i": 1, "q": 2}
 TX_GAIN_NAMES = ("power", "freq_correction_ppm")  # "power" is stored per device, see _Direction.power_by_device
 # Oscillator error correction (pluto-tx: positive = the device runs too high).
 # Two different devices easily differ by ~0.5 ppm (~70 Hz at 145 MHz) --
-# enough to break RTTY (170 Hz shift), whose AFC deliberately ignores
-# offsets below RTTY_AFC_DEADBAND_HZ.
+# enough to break RTTY (170 Hz shift) where its AFC does not get to correct
+# it (it needs a strong signal).
 PPM_RANGE = (-200.0, 200.0)
 # Waterfall: FftProbe's zoom-FFT (FFT of fft_size*zoom samples, centre bins
 # kept) stays sharp where cropping rows in the browser got pixelated. The
