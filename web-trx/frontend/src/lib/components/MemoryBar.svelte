@@ -9,6 +9,7 @@
   let name = $state("");
   let editing = $state<Memory | null>(null);
   let rx = $derived(app.active);
+  let open = $state(false);
 
   const isCurrent = (m: Memory) => Math.abs(m.freq_hz - rx.freqHz) < 1 && m.mode === rx.mode;
 
@@ -16,6 +17,7 @@
     const n = name.trim() || `${modeName(rx.mode)} ${$fmt.mhz(rx.freqHz, 3)}`;
     app.saveMemory(app.currentAsMemory(n.slice(0, 40)));
     name = "";
+    open = false;
   }
 </script>
 
@@ -26,7 +28,7 @@
       oncontextmenu={(e) => { e.preventDefault(); editing = { ...m }; }}
       title={`${$fmt.mhz(m.freq_hz)} MHz ${modeName(m.mode)}`}>{m.name}</button>
   {/each}
-  <Popover title={$t("rx.memory_add")}>
+  <Popover title={$t("rx.memory_add")} bind:open>
     {#snippet label()}+{/snippet}
     <div class="field">
       <label for="memname">{$t("rx.memory_name")}</label>

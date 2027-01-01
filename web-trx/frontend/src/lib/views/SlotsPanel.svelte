@@ -198,11 +198,11 @@
         <span class="warn-text">{$t("tx.jsc_missing")}</span>
       {/if}
     {/if}
-    <Js8Panel messages={rx.js8Messages} periods={rx.js8Periods} status={rx.js8Status} myCall={app.station.call}
+    <div class="decoded"><Js8Panel messages={rx.js8Messages} periods={rx.js8Periods} status={rx.js8Status} myCall={app.station.call}
       onPick={isTxRx && rx.features.js8?.tx ? js8Pick : null}
       auto={isTxRx && rx.features.js8?.tx ? tx.js8Auto : null} autoEvents={tx.js8AutoEvents} inbox={tx.js8Inbox}
       txReady={tx.connected && tx.mode === "js8" && app.txControls}
-      onAuto={(action, params = {}) => app.client.request("js8_auto", { action, ...params })} onUseText={js8Text} />
+      onAuto={(action, params = {}) => app.client.request("js8_auto", { action, ...params })} onUseText={js8Text} /></div>
   {/if}
 </div>
 
@@ -283,6 +283,12 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+  }
+  .decoded {
+    display: flex;
+    flex-direction: column;
+    height: 420px;
+    flex: none;
   }
   .map {
     height: 300px;

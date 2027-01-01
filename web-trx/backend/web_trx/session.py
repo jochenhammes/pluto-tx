@@ -929,9 +929,12 @@ class SessionManager:
             self._record_tx_log(name, fields)
         self._broadcast({"event": name, **fields})
         coupling = self.store.coupling
-        if coupling["coupled"] and name in ("tuned", "connected") and int(fields.get("rx") or 1) == coupling["rx"] \
-                and (fields.get("direction") == "rx" or name == "connected"):
-            self._spawn(self._apply_coupling())  # not awaited: this runs inside a rig's own message handling
+        if coupling["coupled"] and name in ("tuned", "connected", "mode"):
+            tx_side = fields.get("direction") == "tx"
+            # the followed receiver moved or changed mode; or the transmitter became able to follow again (it was
+            # connected, or left MeshCore's fixed preset)
+            if (not tx_side and int(fields.get("rx") or 1) == coupling["rx"]) or (tx_side and name != "tuned"):
+                self._spawn(self._apply_coupling())  # not awaited: this runs inside a rig's own message handling
 
     def _record_tx_log(self, event_name: str, fields: dict) -> None:
         """keyed -> open a record (using the backend's own tx snapshot for

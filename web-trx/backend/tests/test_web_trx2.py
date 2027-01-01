@@ -231,6 +231,28 @@ def test_the_transmitter_never_follows_into_a_receive_only_mode(mode):
             assert hello["tx"]["freq_hz"] == 432_600_000
 
 
+def test_the_coupling_catches_up_after_a_detour_to_meshcore():
+    app = app_for()
+    with TestClient(app) as client:
+        login(client)
+        with client.websocket_connect("/ws") as ws:
+            next_event(ws, "hello")
+            connect(ws, "rx", "a")
+            connect(ws, "tx")
+            ws.send_json({"request": "tune", "direction": "rx", "freq_hz": 432_600_000})
+            next_event(ws, "tuned", direction="tx", freq_hz=432_600_000)
+            for direction in ("rx", "tx"):  # the order the browser uses
+                ws.send_json({"request": "select_mode", "direction": direction, "mode": "meshcore"})
+                next_event(ws, "mode", mode="meshcore", direction=direction)
+            for direction in ("rx", "tx"):
+                ws.send_json({"request": "select_mode", "direction": direction, "mode": "fm"})
+                next_event(ws, "mode", mode="fm", direction=direction)
+            time.sleep(0.3)
+            with client.websocket_connect("/ws") as other:
+                hello = next_event(other, "hello")
+            assert hello["tx"]["freq_hz"] == hello["rx"]["freq_hz"] != 869_618_000
+
+
 # -- memories, recording, levels ------------------------------------------------------------------------------------
 
 def test_memories_are_kept_on_the_server_and_survive_a_restart(tmp_path):

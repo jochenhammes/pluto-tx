@@ -85,8 +85,8 @@
         <label class="check"><input type="checkbox" bind:checked={tx.params.jtty.drift_comp} disabled={locked} onchange={commit} /> {$t("tx.drift")}</label>
       </div>
     {/if}
-    <JttyPanel messages={rx.jtty} connected={rx.connected} droppedS={rx.jttyDroppedS} error={rx.jttyError}
-      onClear={() => app.client.request("jtty_clear", { rx: rx.n })} />
+    <div class="decoded"><JttyPanel messages={rx.jtty} connected={rx.connected} droppedS={rx.jttyDroppedS} error={rx.jttyError}
+      onClear={() => app.client.request("jtty_clear", { rx: rx.n })} /></div>
   {:else if rx.mode === "aprs"}
     {#if isTxRx}
       <div class="row">
@@ -113,8 +113,8 @@
         · {$t("tx.aprs_share")}
       </span>
     {/if}
-    <AprsMessages messages={rx.aprsMessages} myCall={app.station.call} notice={tx.aprsNotice} autoAck={tx.aprsAutoAck}
-      canAutoAck={!!app.station.call && app.txControls} onAutoAck={(enabled) => app.client.request("aprs_auto_ack", { enabled })} />
+    <div class="decoded"><AprsMessages messages={rx.aprsMessages} myCall={app.station.call} notice={tx.aprsNotice} autoAck={tx.aprsAutoAck}
+      canAutoAck={!!app.station.call && app.txControls} onAutoAck={(enabled) => app.client.request("aprs_auto_ack", { enabled })} /></div>
     <span class="dim small">{$t("rx.packets", { count: rx.aprsFrames })}</span>
   {:else if rx.mode === "meshcore"}
     <div class="row">
@@ -169,11 +169,11 @@
       </span>
     {/if}
     <span class="dim small">{$t("rx.mc_status", { packets: rx.meshcoreStatus?.frames ?? 0, hidden: rx.meshcoreStatus?.hidden ?? 0 })}</span>
-    <MeshcoreMessages messages={rx.meshcoreMessages} channels={rx.meshcoreChannels} decryptDm={rx.meshcoreDecryptDm}
+    <div class="decoded"><MeshcoreMessages messages={rx.meshcoreMessages} channels={rx.meshcoreChannels} decryptDm={rx.meshcoreDecryptDm}
       showUnverified={rx.meshcoreShowUnverified} publicKey={rx.meshcorePublicKey}
       onSaveChannel={(name, secret) => app.client.request("meshcore_channel_set", { rx: rx.n, name, secret })}
       onDeleteChannel={(name) => app.client.request("meshcore_channel_delete", { rx: rx.n, name })}
-      onOptions={(o) => app.client.request("meshcore_options", { rx: rx.n, ...o })} />
+      onOptions={(o) => app.client.request("meshcore_options", { rx: rx.n, ...o })} /></div>
   {:else if rx.mode === "digitext" && options?.digitext}
     {#if isTxRx}
       <div class="row">
@@ -202,6 +202,12 @@
     max-height: 50vh;
     overflow: auto;
     font-size: 0.85rem;
+  }
+  .decoded {
+    display: flex;
+    flex-direction: column;
+    height: 320px;
+    flex: none;
   }
   .entry {
     padding: 3px 0;

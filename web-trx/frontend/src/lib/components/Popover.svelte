@@ -2,10 +2,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  let { label, title = "", on = false, align = "left", up = false, cls = "chip", children }: {
-    label: Snippet; title?: string; on?: boolean; align?: "left" | "right"; up?: boolean; cls?: string; children: Snippet;
+  let { label, title = "", on = false, align = "left", up = false, cls = "chip", open = $bindable(false), children }: {
+    label: Snippet; title?: string; on?: boolean; align?: "left" | "right"; up?: boolean; cls?: string; open?: boolean;
+    children: Snippet;
   } = $props();
-  let open = $state(false);
   let root = $state<HTMLDivElement>();
 
   function outside(e: PointerEvent): void {
