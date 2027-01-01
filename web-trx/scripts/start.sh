@@ -232,12 +232,12 @@ setup_tls() (
     names+=$'\n'"DNS:$host"
   fi
   for ip in $(hostname -I 2>/dev/null || true); do names+=$'\n'"IP:${ip%%\%*}"; done
-  names="$(sort -u <<<"$names")"
+  names="$(LC_ALL=C sort -u <<<"$names")"
 
   if [[ ! -f "$dir/cert.pem" || ! -f "$dir/generated" ]] \
      || ! openssl verify -CAfile "$dir/ca.pem" -purpose sslserver "$dir/cert.pem" >/dev/null 2>&1 \
      || ! openssl x509 -in "$dir/cert.pem" -noout -checkend 2592000 >/dev/null \
-     || [[ -n "$(comm -23 <(printf '%s\n' "$names") <(tail -n +2 "$dir/generated" | sort -u))" ]]; then
+     || [[ -n "$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(tail -n +2 "$dir/generated" | LC_ALL=C sort -u))" ]]; then
     make_server_cert "$dir" "$names" "$host"
     echo "Serverzertifikat erzeugt: $dir/cert.pem"
   fi
