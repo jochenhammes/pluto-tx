@@ -2,6 +2,7 @@
 import os
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -33,7 +34,7 @@ class EstimateTests(unittest.TestCase):
 
     def test_the_sweep_leaves_no_gaps(self):
         tried = sorted((0,) + config.RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ)
-        self.assertLessEqual(max(np.diff(tried)), 100)
+        self.assertLessEqual(max(np.diff(tried)), 80)  # RADE's +-50 Hz, with some margin
 
 
 @unittest.skipUnless(rade_ctypes.RADE_AVAILABLE, "librade.so not built -- ./install.sh rade")
@@ -42,6 +43,14 @@ class GuiTests(unittest.TestCase):
     DIAL = 432_150_000.0
 
     def test_auto_fine_tune_finds_a_transmission_151_hz_off(self):
+        self.auto_fine_tune()
+
+    def test_a_lock_off_centre_is_centred(self):
+        # The estimate lands 45 Hz low: close enough to lock, too close to the edge to stay there.
+        with mock.patch.object(rade_autotune, "estimate_dial_hz", return_value=self.DIAL + 106.0):
+            self.auto_fine_tune()
+
+    def auto_fine_tune(self):
         from PyQt5 import QtWidgets
         from pluto_advanced_rx import gui, flowgraph as rxf
         from tests import fakes
@@ -83,7 +92,7 @@ class GuiTests(unittest.TestCase):
             app.processEvents()
             time.sleep(0.01)
         self.assertTrue(window.tb.rade_decoder.locked, window.rade_status_label.text())
-        self.assertAlmostEqual(window.tb.fine_offset_hz, 151.0, delta=60.0)
+        self.assertAlmostEqual(window.tb.fine_offset_hz, 151.0, delta=20.0)
         self.assertIn("locked", window.rade_status_label.text())
 
     def transmission(self):

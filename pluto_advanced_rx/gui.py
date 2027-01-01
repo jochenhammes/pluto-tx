@@ -3497,7 +3497,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._autotune_valid(token):
             return
         if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
-            self._autotune_finish(success=True)
+            self._autotune_step_recentre(token)
             return
         self.rade_status_label.setText("Auto fine-tune: not locked yet, trying nearby frequencies...")
         self._autotune_base_fine = self.tb.fine_offset_hz
@@ -3526,9 +3526,33 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._autotune_valid(token):
             return
         if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
-            self._autotune_finish(success=True)
+            self._autotune_step_recentre(token)
             return
         QtCore.QTimer.singleShot(0, lambda: self._autotune_step_freq_sweep(token, index + 1))
+
+    def _autotune_step_recentre(self, token, attempt=0):
+        """Locked, maybe only at the edge of what RADE can follow: move by the
+        offset the decoder reports, so that it has margin both ways."""
+        offset = self.tb.rade_decoder.offset_hz
+        if abs(offset) <= config.RADE_AUTOTUNE_CENTRED_HZ or attempt >= 2:
+            self._autotune_finish(success=True)
+            return
+        locked_at = self.tb.fine_offset_hz
+        self._autotune_set_fine(max(-config.FINE_TUNE_RANGE_HZ, min(config.FINE_TUNE_RANGE_HZ, locked_at + offset)))
+        self.rade_status_label.setText(f"Auto fine-tune: locked, centring by {offset:+.0f} Hz...")
+        QtCore.QTimer.singleShot(int(config.RADE_AUTOTUNE_DWELL_S * 1000),
+                                  lambda: self._autotune_step_recentre_check(token, attempt, locked_at))
+
+    def _autotune_step_recentre_check(self, token, attempt, locked_at):
+        if not self._autotune_valid(token):
+            return
+        if self.tb.rade_decoder.locked:
+            self._autotune_step_recentre(token, attempt + 1)
+            return
+        self._autotune_set_fine(locked_at)  # back to where it did lock
+        QtCore.QTimer.singleShot(int(config.RADE_AUTOTUNE_DWELL_S * 1000),
+                                  lambda: self._autotune_valid(token)
+                                  and self._autotune_finish(success=self.tb.rade_decoder.locked))
 
     def _autotune_step_gain_sweep(self, token, index):
         if not self._autotune_valid(token):
@@ -3554,7 +3578,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._autotune_valid(token):
             return
         if self.tb.rade_decoder.locked:  # not just synced: that can be false, see rade.py
-            self._autotune_finish(success=True)
+            self._autotune_step_recentre(token)
             return
         QtCore.QTimer.singleShot(0, lambda: self._autotune_step_gain_sweep(token, index + 1))
 

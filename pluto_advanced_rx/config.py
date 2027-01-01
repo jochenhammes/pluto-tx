@@ -205,14 +205,16 @@ RADE_AUTOTUNE_TARGET_SNR_DB = 30.0
 RADE_AUTOTUNE_SNR_TOLERANCE_DB = 5.0
 RADE_AUTOTUNE_MAX_GAIN_STEP_DB = 20.0  # per-iteration clamp, safety against wild single-step jumps
 RADE_AUTOTUNE_DWELL_S = 4.0
+RADE_AUTOTUNE_CENTRED_HZ = 15.0  # after a lock, a remaining offset below this is left alone
 # Widened/densified this session (was (100,-100,200,-200,400,-400,800,-800),
 # 8 points, big gaps between 400 and 800): 12 points, denser at the low end,
 # reaches further out (+-1200Hz vs +-800Hz) -- raises the worst-case Stage-2
 # frequency-sweep time from 32s to 48s (12*DWELL_S), total worst case (Stage
 # 1 + freq sweep + gain sweep) from ~54s to ~70s. A deliberately bounded
 # increase, not an open-ended/continuous search -- see rade_autotune plan.
-# 100 Hz apart, no gaps: RADE itself only finds a signal within about +-50 Hz (RADE_ACQ_FRANGE in rade_c).
-RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (100, -100, 200, -200, 300, -300, 400, -400, 500, -500, 600, -600)
+# RADE itself only finds a signal within about +-50 Hz (RADE_ACQ_FRANGE in rade_c); 80 Hz apart, every offset
+# comes within 40 Hz of one step.
+RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (80, -80, 160, -160, 240, -240, 320, -320, 400, -400, 480, -480, 560, -560)
 RADE_AUTOTUNE_GAIN_SWEEP_STEPS_DB = (-6.0, 6.0, -12.0, 12.0)
 RADE_AUTOTUNE_MIN_ZOOM = 16
 RADE_AUTOTUNE_SETTLE_S = 0.4  # after a zoom/frequency/gain change, before trusting a fresh FFT row
