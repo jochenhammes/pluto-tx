@@ -327,3 +327,20 @@ def test_jtty_tables_match_pluto_tx():
     assert modes.JTTY_TONE_RANGE_HZ == tuple(cfg.JTTY_TONE_RANGE_HZ)
     assert modes.JTTY_TONE_DEFAULT_HZ == cfg.JTTY_DEFAULT_TONE_HZ
     assert modes.JTTY_DIAL_FREQS_HZ == tuple(cfg.JTTY_DIAL_FREQS_HZ)
+
+
+def test_dstar_and_c4fm_transmit_parameters():
+    from pluto_tx import dstar_codec, ysf_codec
+
+    assert (modes.DSTAR_CALL_LENGTH, modes.DSTAR_SUFFIX_LENGTH, modes.DSTAR_TEXT_LENGTH) == (
+        dstar_codec.CALL_LENGTH, dstar_codec.SUFFIX_LENGTH, dstar_codec.TEXT_LENGTH)
+    assert modes.C4FM_CALL_LENGTH == ysf_codec.CALL_LENGTH
+    assert modes.normalize_params("tx", "dstar", {}) == {"ur": "CQCQCQ", "rpt1": "", "rpt2": "", "suffix": "", "text": ""}
+    assert modes.normalize_params("tx", "dstar", {"ur": "n0call", "text": "Hi"})["ur"] == "N0CALL"
+    assert modes.normalize_params("tx", "c4fm", {"dgid": 7}) == {
+        "destination": "ALL", "downlink": "", "uplink": "", "dgid": 7, "narrow": False}
+    assert modes.normalize_params("rx", "dstar", {}) == modes.normalize_params("rx", "c4fm", {}) == {}
+    for mode, params in (("dstar", {"ur": "TOOLONGCALL"}), ("dstar", {"text": "ä"}), ("dstar", {"my": "N0CALL"}),
+                         ("c4fm", {"dgid": 100}), ("c4fm", {"narrow": 1})):
+        with pytest.raises(ValueError):
+            modes.normalize_params("tx", mode, params)

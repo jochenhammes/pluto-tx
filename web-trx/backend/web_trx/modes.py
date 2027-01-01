@@ -225,6 +225,10 @@ def normalize_params(direction: str, mode: str, params: dict) -> dict:
         return _aprs_tx(params)
     if mode == "dmr":
         return _dmr_tx(params) if direction == "tx" else {}
+    if mode == "dstar":
+        return _dstar_tx(params) if direction == "tx" else {}
+    if mode == "c4fm":
+        return _c4fm_tx(params) if direction == "tx" else {}
     if mode == "rade" and direction == "tx":
         _reject_unknown(params, {"eoo"}, "rade")
         return {"eoo": _bool(params, "eoo", False)}
@@ -249,6 +253,39 @@ def _dmr_tx(params: dict) -> dict:
     if not (alias.isascii() and alias.isprintable()):
         raise ValueError("dmr: alias must be printable ASCII")
     return {**out, "private": _bool(params, "private", False), "alias": alias}
+
+
+# pluto_tx.dstar_codec and ysf_codec, checked by tests/test_modes.py
+DSTAR_CALL_LENGTH = 8
+DSTAR_SUFFIX_LENGTH = 4
+DSTAR_TEXT_LENGTH = 20
+C4FM_CALL_LENGTH = 10
+
+
+def _field(params: dict, key: str, length: int, mode: str, default: str = "") -> str:
+    value = params.get(key, default)
+    if not (isinstance(value, str) and value.isascii() and value.isprintable() and len(value.strip()) <= length):
+        raise ValueError(f"{mode}: {key} must be at most {length} printable ASCII characters")
+    return value.strip()
+
+
+def _dstar_tx(params: dict) -> dict:
+    """The own callsign comes from the station data, not from here."""
+    _reject_unknown(params, {"ur", "rpt1", "rpt2", "suffix", "text"}, "dstar")
+    out = {key: _field(params, key, DSTAR_CALL_LENGTH, "dstar").upper() for key in ("ur", "rpt1", "rpt2")}
+    out["ur"] = out["ur"] or "CQCQCQ"
+    out["suffix"] = _field(params, "suffix", DSTAR_SUFFIX_LENGTH, "dstar").upper()
+    return {**out, "text": _field(params, "text", DSTAR_TEXT_LENGTH, "dstar")}
+
+
+def _c4fm_tx(params: dict) -> dict:
+    _reject_unknown(params, {"destination", "downlink", "uplink", "dgid", "narrow"}, "c4fm")
+    out = {key: _field(params, key, C4FM_CALL_LENGTH, "c4fm").upper() for key in ("destination", "downlink", "uplink")}
+    out["destination"] = out["destination"] or "ALL"
+    dgid = params.get("dgid", 0)
+    if not isinstance(dgid, int) or isinstance(dgid, bool) or not 0 <= dgid <= 99:
+        raise ValueError("c4fm: dgid must be an integer 0..99")
+    return {**out, "dgid": dgid, "narrow": _bool(params, "narrow", False)}
 
 
 def _jtty_rx(params: dict) -> dict:
