@@ -220,8 +220,10 @@ Color Code, Talker Alias, Textnachrichten, Positionen und die Sprache
 hören. Verschlüsselte Rufe werden angezeigt, aber nicht dekodiert. Das Signal
 muss auf etwa 3 kHz genau abgestimmt sein; die Anzeige nennt die gemessene
 Ablage, dauerhaft korrigiert sie „Freq. correction (ppm)“. Beispiel:
-`pluto-cli rx dmr --device hackrf --freq 439562500`. Über Funk bisher mit einer
-Aussendung eines OpenGD77 im Direktmodus geprüft, ein Relais noch nicht.
+`pluto-cli rx dmr --device hackrf --freq 439562500`. Über Funk im Direktmodus
+mit einem Funkgerät mit OpenGD77 an Pluto und HackRF geprüft (RTL-SDR mit den
+Aussendungen von Pluto und HackRF), ein Relais noch nicht. Web-TRX kennt DMR
+noch nicht.
 
 **DMR senden (experimentell, nur Direktmodus/Simplex).** In `pluto-tx` der Modus
 **DMR (Direct Mode)**, in der CLI `pluto-cli tx dmr`. Nötig ist die eigene
@@ -231,8 +233,13 @@ Rufzeichen geht als Talker Alias mit. Beispiel:
 (Talkgroup 9, Color Code 1). Nach dem Loslassen der PTT läuft der Sender noch
 etwa eine Sekunde: Der Superframe wird zu Ende gesendet, dann der Terminator.
 Relaisbetrieb geht nicht. Über Funk mit Pluto und HackRF gesendet und mit einem
-RTL-SDR empfangen, mit einem DMR-Funkgerät noch nicht geprüft; Anleitung zum
-Test in [docs/DMR_TX_PLAN.md](docs/DMR_TX_PLAN.md).
+Funkgerät mit OpenGD77 gehört; Anleitung zum Abgleich und Stand der Prüfung in
+[docs/DMR_TX_PLAN.md](docs/DMR_TX_PLAN.md).
+
+**RADE empfangen.** RADE selbst findet ein Signal nur innerhalb von ±50 Hz um die
+eingestellte Frequenz. In `pluto-advanced-rx` sucht und zentriert es der Knopf
+**Auto Fine-Tune**, in der CLI `pluto-cli rx rade --auto-fine-tune` (bis 350 Hz
+Ablage; für sehr schwache Signale von Hand abstimmen).
 
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
 Reiter "Digimodes" in beiden Apps. Läuft unabhängig vom gerade
@@ -285,7 +292,10 @@ gespeichert, DX-Rufzeichen und Rapport einstellbar, Audio-Offset 200–2900 Hz
 (Signal 50 Hz breit), Slot „Next“, „1st (:00/:30)“ oder „2nd (:15/:45)“. PTT
 schaltet die Aussendung für den nächsten passenden UTC-Slot scharf (Countdown
 auf dem PTT-Knopf, ein erneuter Klick bricht ab). Gesendet wird 0,5 s nach
-Slotbeginn, Repeat wiederholt alle 30 s im selben Slot. Das GFSK-Signal wird
+Slotbeginn, Repeat wiederholt alle 30 s im selben Slot. Ist der Sender erst
+mehr als 2,5 s nach Slotbeginn bereit (langsame Verbindung zum Pluto), wird
+nicht mehr gesendet; Apps und Web-TRX melden das, `pluto-cli` versucht es einmal
+im nächsten Slot gleicher Parität. Das GFSK-Signal wird
 direkt als komplexes Basisband erzeugt (USB, kein Hilbert-Umweg), Soundkarte
 und AIOC bekommen dasselbe Signal als Audio. **RX:** USB-Demodulation auf der
 eingestellten Dial-Frequenz (z. B. 14,074 / 144,174 MHz), Dekodierung jedes
@@ -448,7 +458,7 @@ dekodiert. Solange ADS-L aktiv ist, ist der File-Broadcast-Empfang abgeschaltet.
 
 **Empfangstipps:** Das Signal braucht rund 10 dB über dem Rauschen im 200-kHz-Kanal. Beim RTL-SDR stellt
 der Modus eine unveränderte Verstärkung selbst auf 40 dB und beim Verlassen zurück; die allgemeine Vorgabe
-von 20 dB ist hierfür zu wenig. Am Pluto über das Netzwerk für Dauerbetrieb den RX-Puffer 262144 wählen. In `pluto-cli` bleibt der Ton bei ADS-L stumm, in der App
+von 20 dB ist hierfür zu wenig. In `pluto-cli` bleibt der Ton bei ADS-L stumm, in der App
 ist er wie immer aus, bis du den Empfang einschaltest. Ob gerade jemand in der Nähe sendet, zeigt das
 [OGN-Netz](https://www.glidernet.org) (Protokollkennung `OGADSL`); im Test war ADS-L deutlich seltener
 als FLARM.
@@ -648,6 +658,8 @@ pluto_tx/                 # Sende-App
 ├── lora.py / lora_airtime.py    # LoRa-PHY (gr-lora_sdr), Airtime-Formel + Duty-Cycle-Begrenzer
 ├── meshtastic_codec.py         # Meshtastic-Paketformat (Header, AES-CTR, Protobuf)
 ├── meshcore_codec.py / meshcore_identity.py  # MeshCore: Paketformat, Adverts (Ed25519), Gruppentext (AES-ECB+HMAC), Knotenidentität
+├── dmr.py / dmr_codec.py        # DMR senden: Ablauf eines Rufs, GNU-Radio-Block (Bits und Modulation: scripts/install/dmr_tx.c)
+├── lead_throttle.py             # Takt für Datei-Quellen mit Reserve vor dem Gerät
 ├── pocsag.py / pocsag_codec.py  # POCSAG: NRZ-Audio, Codewörter/BCH/Batches/Decoder (auch von der RX-App genutzt)
 ├── aprs_codec.py / aprs.py          # APRS: AX.25 und Infofeld, AFSK-Audio
 ├── jtty_codec.py                # JTTY: wsjt-codec aus WSJT-X als Unterprozess (Senden und Empfang)
@@ -662,6 +674,7 @@ pluto_tx/                 # Sende-App
 pluto_advanced_rx/         # Empfänger-App mit interaktivem Wasserfall
 ├── devices/                  # RX-Geräte-Abstraktionsschicht (Pluto/HackRF/RTL-SDR/Audio)
 ├── waterfall_widget.py         # eigenes pyqtgraph-Wasserfall-Widget
+├── dmr_decoder.py / dmr_ctypes.py  # DMR-Empfang: GNU-Radio-Hülle, ctypes-Anbindung an libplutodmr
 ├── jtty_rx.py / jtty_state.py   # JTTY: Audio an wsjt-codec, wachsende Nachrichten
 ├── aprs_demod.py / aprs_deframer.py / aprs_state.py  # APRS: AFSK-Demodulator (numpy), GNU-Radio-Hülle, Stationen und Nachrichten
 ├── adsl_demod.py / adsl_deframer.py / adsl_state.py  # ADS-L: Burst-Demodulator (numpy), GNU-Radio-Hülle je Kanal, Luftfahrzeugliste
@@ -696,9 +709,7 @@ Averaging standardmäßig 3. RX-Bandbreiten-Presets bis 10 MHz
 ## Bekannte Einschränkungen
 
 - **ADS-L ist noch nicht an echtem Flugverkehr bestätigt**, sondern an synthetischen Signalen und an
-  eigenen Testpaketen über Funk. Empfangen wird nur das M-Band. Am Pluto über das Netzwerk ist für
-  Dauerbetrieb ein großer RX-Puffer (262144) sinnvoll, mit dem Standardpuffer traten vereinzelt
-  Überläufe auf.
+  eigenen Testpaketen über Funk. Empfangen wird nur das M-Band.
 - **Meshtastic ist ein Basis-Digimode, kein vollwertiger Mesh-Knoten**:
   gesendet wird eine Textnachricht als Broadcast (kein NodeInfo/Position,
   keine Empfangsbestätigungen, kein Weiterleiten fremder Pakete), nur der
@@ -722,9 +733,11 @@ Averaging standardmäßig 3. RX-Bandbreiten-Presets bis 10 MHz
   RX-Bandbreite, verschiebt das messbar den tatsächlich gesendeten Takt.
   RX allein ist nicht betroffen. Workaround bis zu einer echten Lösung:
   RX-Bandbreite nicht während aktiver Sendung ändern.
-- **5/10 MHz RX-Bandbreite nur eingeschränkt nutzbar**: die
-  `ip:plutoplus.local`-Netzwerkverbindung (IIOD-Protokoll) schafft nur
-  ~4,7-4,9 MSa/s, darüber gibt es Overruns/abgehacktes Audio.
+- **Große RX-Bandbreiten am Pluto über das Netzwerk sind unvollständig**: bei
+  10 MS/s kamen nur rund 6 MSa/s an, der Rest fehlt ohne Meldung. Für schmale
+  Betriebsarten die Standardbandbreite lassen. Der RX-Puffer steht in den
+  Empfängern auf 262144; mit 32768 gingen schon bei 2,5 MS/s Daten verloren,
+  524288 war bei 10 MS/s schlechter.
 - **FreeDV-Rufzeichen/Stationskennung ist dauerhaft deaktiviert** — ein
   bestätigter Bug in der gepackten `libcodec2` (1.2.0-4) führt beim
   Verknüpfen des Textkanals zu einem reproduzierbaren Absturz.

@@ -511,7 +511,7 @@ navigation or collision avoidance.
 
 ```bash
 pluto-cli rx fm --device rtlsdr --digimode adsl --json
-pluto-cli rx fm --device pluto --uri ip:plutoplus.local --digimode adsl --buffer-size 262144 --json
+pluto-cli rx fm --device pluto --uri ip:plutoplus.local --digimode adsl --json
 ```
 
 Receives 868.2 and 868.4 MHz at the same time and emits one `adsl_packet` per packet that passes its

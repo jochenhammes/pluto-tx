@@ -1,7 +1,7 @@
 # DMR senden (Direktmodus): Stand, Test und Plan
 
-Stand 2027-01-01. Der Sender ist gebaut und in Software geprüft. **Über Funk wurde noch nichts gesendet, und kein
-DMR-Funkgerät hat ihn bisher gehört.**
+Stand 2027-01-01. **Senden und Empfang sind im Direktmodus über Funk mit einem Funkgerät (OpenGD77) geprüft**, mit
+Pluto und HackRF in beiden Richtungen. Ein Relais ist nicht gebaut.
 
 ## Was es gibt
 
@@ -22,7 +22,7 @@ DMR-Funkgerät hat ihn bisher gehört.**
 Ruf, ID, Color Code und 20 s Sprache dekodiert, gut verständlich. Gemessene Ablage −108 Hz, also rund 0,25 ppm:
 Dieser HackRF braucht zum Senden keine Korrektur.
 
-**Senden nur in Software:** Flowgraph mit Ersatzgerät → eigener DMR-Empfänger. ID, Talkgroup, Einzelruf, Color Code, Talker Alias
+**Senden in Software:** Flowgraph mit Ersatzgerät → eigener DMR-Empfänger. ID, Talkgroup, Einzelruf, Color Code, Talker Alias
 und Terminator kommen an, die Sprachhüllkurve passt zum Original. 99-%-Bandbreite 7,6 kHz (DMR: 7K60),
 Nachbarkanal rund −62 dB, zwischen den Bursts ist das Basisband null.
 
@@ -30,15 +30,16 @@ Nachbarkanal rund −62 dB, zwischen den Bursts ist das Basisband null.
 254 von 254 Bursts im Abstand von 60 ms. Vorher kamen am Pluto einzelne Bursts bis 17 ms zu spät; die Pufferreserve
 dagegen prüft `tests/test_dmr_tx.py` (`TimingTests`).
 
-Nicht geprüft: ob ein Funkgerät Signal und Sprache annimmt. Encoder und Decoder stammen aus derselben Bibliothek,
-ein gemeinsamer Fehler fiele so nicht auf. Auch nicht geprüft: das HF-Signal selbst (LO-Rest in den Pausen,
-Flanken, Frequenz).
+**Mit Funkgerät** (2027-01-01, Simplex 433,450 MHz): Aussendungen von Pluto und HackRF wurden am Funkgerät ohne Probleme
+gehört, und Pluto und HackRF haben das Funkgerät empfangen. Damit fällt auch das Bedenken weg, Encoder und Decoder aus
+derselben Bibliothek könnten einen gemeinsamen Fehler verdecken. Nicht festgehalten ist, ob das Funkgerät ID und
+Rufzeichen anzeigt. Nicht geprüft ist das HF-Signal selbst (LO-Rest in den Pausen, Flanken).
 
 ## Test mit einem Funkgerät (OpenGD77)
 
 1. `git pull`, dann `./install.sh dmr` (baut die Bibliothek mit der Sendeseite neu).
 2. Funkgerät: DMR-Simplexkanal, z. B. 433,450 MHz, Color Code 1. Talkgroup-Filter aus oder TG 9.
-3. **Erst das Gerät kalibrieren** (beim oben gemessenen HackRF nicht nötig, beim Pluto noch nicht gemessen). DMR erlaubt nur wenige ppm Ablage, ein unkorrigiertes SDR kann weit darüber
+3. **Bei Bedarf erst das Gerät abgleichen** (der oben gemessene HackRF und ein Pluto+ wurden ohne Korrektur gehört). DMR erlaubt nur wenige ppm Ablage, ein unkorrigiertes SDR kann weit darüber
    liegen. Am Funkgerät kurz senden (kleine Leistung), mit demselben SDR empfangen:
    `pluto-cli rx dmr --device pluto --freq 433450000 --json`. Das Feld `khz` einer Meldung ist die gemessene
    Frequenz. Korrektur in ppm = −(gemessen − 433450 kHz) × 1000 / 433,45.
