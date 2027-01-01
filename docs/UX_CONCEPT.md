@@ -1,8 +1,9 @@
 # UX-Konzept „Web-TRX 2.0“
 
 Stand 2027-01-01. Funktionsgrundlage: `main` (Commit `88d41ff`, mit DMR).
-Dies ist ein Konzept. Gebaut ist davon noch nichts. Die Bildschirme im Design-Canvas
-„pluto-tx: UX-Konzept TX+RX“ (Seite „Runde 2“) sind Zeichnungen und zeigen nur das Desktop-Layout.
+Stand des Konzepts: Grundlage für die Umsetzung. Gebaut ist davon noch nichts.
+Umsetzungsplan: [`webtrx2/PLAN.md`](webtrx2/PLAN.md). Entwürfe: [`webtrx2/mockups/`](webtrx2/mockups/);
+sie zeigen nur das Desktop-Layout, und wo sie abweichen, gilt dieses Dokument.
 
 ## 1. Ziel und Abgrenzung
 
@@ -125,6 +126,8 @@ Empfangsrate an die des Senders gebunden.
 ## 8. Relais, Speicher, Aufnahme
 
 ### Relais-Betrieb
+
+Gemeint ist das Funken über ein Relais. Die App ist selbst kein Relais.
 
 - Ablage mit Vorschlag je Band (2 m −0,6 MHz, 70 cm −7,6 MHz), änderbar; dazu CTCSS/DCS.
 - „Eingabe hören“: kurz auf die Eingabefrequenz wechseln, oder einen zweiten Empfänger dauerhaft dorthin stellen.
@@ -274,7 +277,7 @@ Markierungen im Wasserfall, Ansicht für Desktop und schmale Bildschirme, Sendea
 - Verlauf: TX-Log, Ereignisse, Transkripte.
 - Betrieb: Login, Stationsdaten, Watchdog, Web-TRX aus den Qt-Apps starten, stoppen und öffnen.
 
-Im heutigen Web-TRX fehlen davon: DMR, FreeDV, PSK31, Meshtastic, Datei-Broadcast und Baseband.
+Im heutigen Web-TRX fehlen davon: DMR, FreeDV, DCS, PSK31, Meshtastic, Datei-Broadcast und Baseband.
 
 ## 16. Vorgehen in Stufen
 
@@ -286,12 +289,12 @@ Im heutigen Web-TRX fehlen davon: DMR, FreeDV, PSK31, Meshtastic, Datei-Broadcas
 | 3 | Zweiter Empfänger | zwei Empfänger laufen ohne Sample-Verlust und Aussetzer |
 | 4 | Funktionen, die nur die Qt-Apps haben | Abschnitt 15 vollständig |
 
-## 17. Noch offen
+## 17. Nicht im ersten Umfang
 
-Vorschläge, noch nicht bestätigt: Vorschau des eigenen Signals, Sende-Check vor dem Tasten,
-ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips.
+Aus den Entwürfen, aber nicht bestellt und deshalb erst auf Wunsch: Vorschau des eigenen Signals,
+Sende-Check vor dem Tasten, ppm-Selbstkontrolle, Befehlszeile (Strg+K), gemeinsames Funklog, Tonclips.
 
-Annahme, bitte widersprechen, falls falsch: Der X6200 bleibt in 2.0, weil das heutige Web-TRX ihn bedient.
+Annahme: Der X6200 bleibt in 2.0, weil das heutige Web-TRX ihn bedient.
 
 ## Quellen zu iOS
 
