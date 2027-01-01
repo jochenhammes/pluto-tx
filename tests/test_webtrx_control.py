@@ -464,5 +464,106 @@ class StatusTests(unittest.TestCase):
         code, out = run_cli("--dir", str(inst.dir), "status", "--json")
         self.assertEqual((code, json.loads(out)["state"]), (3, wc.STOPPED))
 
+@unittest.skipUnless((REAL_SCRIPTS / "start.sh").exists(), "web-trx/ not in this checkout")
+@unittest.skipUnless(shutil.which("flock") and shutil.which("openssl") and Path("/proc/self/cmdline").exists(),
+                     "needs Linux + flock + openssl")
+class TlsTests(unittest.TestCase):
+    """start.sh's own CA and server certificate (the stand-in server itself keeps serving plain http)."""
+
+    def setUp(self):
+        self.inst = FakeInstallation()
+        self.addCleanup(self.inst.cleanup)
+        self.inst.write_env(f"WEB_TRX_PORT={self.inst.port}\nWEB_TRX_HOST=127.0.0.1\nWEB_TRX_BACKEND=sim\n"
+                            "WEB_TRX_PASSWORD=test\n")   # TLS is the default
+        self.run_dir = self.inst.dir / "run"
+        self.tls = self.run_dir / "tls"
+
+    def cycle(self):
+        """One start and stop -> (what start.sh printed, the server's environment)."""
+        scripts = self.inst.dir / "scripts"
+        started = subprocess.run([str(scripts / "start.sh")], env=clean_environ(), capture_output=True, text=True,
+                                 timeout=120)
+        self.assertEqual(started.returncode, 0, started.stdout + started.stderr)
+        pid = (self.run_dir / "web-trx.pid").read_text().strip()
+        raw = Path(f"/proc/{pid}/environ").read_bytes().decode()
+        environ = dict(item.split("=", 1) for item in raw.split("\0") if "=" in item)
+        subprocess.run([str(scripts / "stop.sh")], env=clean_environ(), capture_output=True, timeout=120, check=True)
+        return started.stdout, environ
+
+    def openssl(self, *args):
+        return subprocess.run(["openssl", *map(str, args)], capture_output=True, text=True)
+
+    def verifies(self):
+        return self.openssl("verify", "-CAfile", self.tls / "ca.pem", "-purpose", "sslserver",
+                            self.tls / "cert.pem").returncode == 0
+
+    def self_signed(self, subject):
+        self.tls.mkdir(parents=True, exist_ok=True)
+        made = self.openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3650", "-subj", subject,
+                            "-keyout", self.tls / "key.pem", "-out", self.tls / "cert.pem")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        return (self.tls / "cert.pem").read_bytes()
+
+    def test_own_ca_and_server_certificate(self):
+        _, environ = self.cycle()
+        self.assertTrue(self.verifies())
+        self.assertEqual(environ["WEB_TRX_RUN_DIR"], str(self.run_dir))
+        self.assertEqual(environ["WEB_TRX_CA_CERT"], str(self.tls / "ca.pem"))
+        text = self.openssl("x509", "-in", self.tls / "cert.pem", "-noout", "-text").stdout
+        host = socket.gethostname()
+        for expected in ("TLS Web Server Authentication", "DNS:localhost", f"DNS:{host}",
+                         f"DNS:{host.split('.')[0]}.local", "IP Address:127.0.0.1", "CA:FALSE"):
+            self.assertIn(expected, text)
+        # at most 398 days: still valid then would mean iOS refuses it
+        self.assertEqual(self.openssl("x509", "-in", self.tls / "cert.pem", "-noout", "-checkend", 398 * 86400)
+                         .returncode, 1)
+        self.assertEqual((self.tls / "ca.key").stat().st_mode & 0o077, 0)
+        self.assertEqual((self.tls / "key.pem").stat().st_mode & 0o077, 0)
+        # a second start keeps both
+        before = [(self.tls / n).read_bytes() for n in ("ca.pem", "cert.pem")]
+        self.cycle()
+        self.assertEqual([(self.tls / n).read_bytes() for n in ("ca.pem", "cert.pem")], before)
+
+    def test_a_new_name_renews_the_server_certificate_only(self):
+        self.cycle()
+        ca, cert = (self.tls / "ca.pem").read_bytes(), (self.tls / "cert.pem").read_bytes()
+        marker = (self.tls / "generated").read_text().splitlines()
+        (self.tls / "generated").write_text("\n".join(x for x in marker if x != "DNS:localhost") + "\n")
+        self.cycle()
+        self.assertEqual((self.tls / "ca.pem").read_bytes(), ca)
+        self.assertNotEqual((self.tls / "cert.pem").read_bytes(), cert)
+        self.assertTrue(self.verifies())
+
+    def test_old_self_signed_certificate_is_replaced(self):
+        old = self.self_signed("/CN=web-trx")
+        self.cycle()
+        self.assertNotEqual((self.tls / "cert.pem").read_bytes(), old)
+        self.assertTrue(self.verifies())
+
+    def test_operator_certificate_stays(self):
+        for first_start in (False, True):   # put there before the first start, or in place of the generated one
+            with self.subTest(after_a_start=first_start):
+                if first_start:
+                    shutil.rmtree(self.tls)
+                    self.cycle()
+                mine = self.self_signed("/CN=radio.example.org")
+                key = (self.tls / "key.pem").read_bytes()
+                _, environ = self.cycle()
+                self.assertEqual((self.tls / "cert.pem").read_bytes(), mine)
+                self.assertEqual((self.tls / "key.pem").read_bytes(), key)
+                self.assertNotIn("WEB_TRX_CA_CERT", environ)
+
+    def test_the_ca_cannot_vouch_for_a_web_site(self):
+        self.cycle()
+        csr, ext, out = self.tls / "evil.csr", self.tls / "evil.ext", self.tls / "evil.pem"
+        ext.write_text("subjectAltName=DNS:www.example.org\nextendedKeyUsage=serverAuth\n")
+        self.openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=www.example.org",
+                     "-keyout", self.tls / "evil.key", "-out", csr)
+        self.openssl("x509", "-req", "-in", csr, "-CA", self.tls / "ca.pem", "-CAkey", self.tls / "ca.key",
+                     "-set_serial", "1", "-days", "30", "-extfile", ext, "-out", out)
+        self.assertTrue(out.exists())
+        self.assertNotEqual(self.openssl("verify", "-CAfile", self.tls / "ca.pem", out).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

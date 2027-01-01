@@ -105,7 +105,7 @@ else
     python3 -m venv --system-site-packages "$VENV"
 fi
 
-PIP_ARGS=(install -e "$WEB_TRX_DIR/backend[dev]")
+PIP_ARGS=(install)
 if [ -n "$CONSTRAINTS" ]; then
     FILTERED="$(mktemp)"
     trap 'rm -f "$FILTERED"' EXIT
@@ -114,7 +114,12 @@ if [ -n "$CONSTRAINTS" ]; then
     PIP_ARGS+=(-c "$FILTERED")
     echo "Using constraints from $CONSTRAINTS ($(wc -l <"$FILTERED") lines)"
 fi
-"$VENV/bin/python" -m pip "${PIP_ARGS[@]}"
+# "rtc" is aiortc (WebRTC audio). Where pip cannot install it, Web-TRX works without.
+if ! "$VENV/bin/python" -m pip "${PIP_ARGS[@]}" -e "$WEB_TRX_DIR/backend[dev,rtc]"; then
+    echo "Mit aiortc (WebRTC-Audio) nicht installierbar, zweiter Versuch ohne ..."
+    "$VENV/bin/python" -m pip "${PIP_ARGS[@]}" -e "$WEB_TRX_DIR/backend[dev]"
+    notice "Web-TRX ohne aiortc installiert: das Audio geht unkomprimiert ueber den WebSocket statt ueber WebRTC/Opus. Spaeter nachholen: ./install.sh --force web-trx"
+fi
 
 # --- frontend --------------------------------------------------------------
 if [ -n "$REUSE_DIST" ]; then
@@ -154,6 +159,8 @@ sim_only = sys.argv[2] == "1"
 try:
     import numpy  # noqa: F401
     import web_trx.server  # noqa: F401
+    from web_trx import rtc
+    print("WebRTC-Audio (aiortc):", "ja" if rtc.AVAILABLE else "nein, Audio ueber den WebSocket")
     if not sim_only:
         import gnuradio, iio  # noqa: F401
         import web_trx.radio_backend  # noqa: F401  -- imports pluto_tx/pluto_advanced_rx from this repo

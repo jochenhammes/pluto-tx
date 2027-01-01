@@ -70,7 +70,7 @@ Das Skript
 - legt `web-trx/backend/.venv` **mit** `--system-site-packages` an (GNU
   Radio und libiio kommen aus den Systempaketen und lassen sich nicht per
   pip installieren),
-- installiert das Backend (`pip install -e "web-trx/backend[dev]"`),
+- installiert das Backend (`pip install -e "web-trx/backend[dev,rtc]"`; geht `aiortc` nicht, ohne `rtc`),
 - baut das Frontend nach `web-trx/frontend/dist/` (`npm ci`, `npm run build`),
 - prüft per Import, dass GNU Radio, numpy, libiio und das Backend im venv
   zusammenpassen,
@@ -107,7 +107,7 @@ oder in `pluto-tx` / `pluto-advanced-rx` in der Zeile „Web-TRX“ auf
 
 ### 5. Was beim ersten Start passiert
 
-- Ein selbstsigniertes HTTPS-Zertifikat unter `web-trx/run/tls/`, gültig für localhost, den Hostnamen und alle IPv4-Adressen des Rechners.
+- Eine eigene kleine Zertifizierungsstelle (CA) und ein davon signiertes Serverzertifikat unter `web-trx/run/tls/`, siehe [HTTPS](#https-und-die-eigene-ca).
 - Der Server startet im Hintergrund auf Port 8321 und gibt die Adresse(n) aus, z. B. `https://192.168.178.132:8321`.
 - Fehlt das Frontend (`frontend/dist/`), baut `start.sh` es vorher.
 
@@ -117,8 +117,9 @@ aus und speichert es in `web-trx/web-trx.env`. Es bleibt dann über Neustarts gl
 ### 6. Im Browser öffnen
 
 1. Die ausgegebene `https://…:8321`-Adresse öffnen. Die Zertifikatswarnung
-   einmal bestätigen, das Zertifikat ist selbstsigniert. HTTPS ist nötig,
-   weil Browser das Mikrofon nur über HTTPS oder auf `localhost` freigeben.
+   einmal bestätigen (oder [die CA installieren](#https-und-die-eigene-ca), dann
+   kommt keine). HTTPS ist nötig, weil Browser das Mikrofon nur über HTTPS oder
+   auf `localhost` freigeben.
 2. Mit dem Passwort anmelden.
 3. **Empfang:** Gerät wählen (z. B. PlutoSDR oder RTL-SDR), optional „Scan“,
    dann „Verbinden“. Der Empfänger startet im gewählten Modus, der
@@ -317,6 +318,44 @@ Kollisionsvermeidung.** Protokoll und Messwerte: [`docs/adsl/SPEC.md`](../docs/a
 - **Stand:** über Funk mit eigenen Testpaketen bis zur Karte geprüft (RTL-SDR, 8 von 8). Echter Flugverkehr ist noch
   nicht empfangen worden, und HackRF ist nur synthetisch getestet.
 
+### HTTPS und die eigene CA
+
+`start.sh` legt beim ersten Start eine eigene CA (`run/tls/ca.pem`) und ein
+Serverzertifikat an. Das Serverzertifikat gilt für `localhost`, den
+Rechnernamen, `<name>.local` und alle Adressen des Rechners, höchstens 397
+Tage lang (iOS lehnt längere ab). Läuft es ab oder kommt eine neue Adresse
+dazu (neues Netz, VPN), erneuert es der nächste Start. Die CA bleibt 10 Jahre
+dieselbe, Geräte müssen sie also nur einmal installieren.
+
+**iPad und iPhone** (ohne installierte CA meldet Safari eine unsichere
+Verbindung):
+
+1. In **Safari** `https://<Adresse>:8321/ca.crt` öffnen, die Warnung für
+   diese eine Seite bestätigen und das Laden des Profils erlauben.
+2. **Einstellungen → Profil geladen** (oder Allgemein → VPN und
+   Geräteverwaltung) → „Web-TRX CA (…)“ → **Installieren**.
+3. **Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen**
+   und „Web-TRX CA (…)“ einschalten. Ohne diesen Schritt bleibt die Warnung.
+4. Die Seite neu laden.
+
+Wer der CA vertraut, vertraut dem, der `run/tls/ca.key` hat: die Datei bleibt
+auf dem Server und gehört in keine Weitergabe. Dem Namen nach kann die CA nur
+für diesen Rechner, `.local` und `localhost` bürgen, nicht für Webseiten.
+Wurde der Rechner umbenannt, fehlt der neue Name im Zertifikat, bis
+`run/tls/ca.pem` und `ca.key` gelöscht sind (danach auf den Geräten neu
+installieren). Läuft eine CA aus, erzeugt `start.sh` selbst eine neue.
+
+**Eigenes Zertifikat:** `run/tls/cert.pem` und `run/tls/key.pem` durch die
+eigenen Dateien ersetzen. `start.sh` benutzt sie dann unverändert und
+erneuert sie nicht. Gehört eine eigene CA dazu, liefert
+`WEB_TRX_CA_CERT=/pfad/ca.pem` sie unter `/ca.crt` aus. Im installierten
+Paket liegt `run/` unter `~/.local/state/web-trx/`.
+
+**WebRTC-Audio** (Opus, sparsamer bei schwacher Verbindung) braucht das
+Python-Paket `aiortc`. `./install.sh web-trx` installiert es mit; im
+`.deb` fehlt es, weil Debian und Ubuntu es nicht anbieten. Dann geht das
+Audio unkomprimiert über den WebSocket.
+
 ### Headless-Betrieb (Autostart als systemd-Dienst, optional)
 
 ```bash
@@ -364,6 +403,8 @@ Per Umgebungsvariable oder als `KEY=value`-Zeile in `web-trx.env`:
 | `WEB_TRX_SESSIONS_PATH` | `run/sessions.json` | Anmeldungen überleben Server-Neustarts (nur Token-Hashes) |
 | `WEB_TRX_HOST` / `WEB_TRX_PORT` | `0.0.0.0` / `8321` | Listen-Adresse |
 | `WEB_TRX_TLS` | `true` | `false` = plain HTTP (Mikrofon dann nur auf `localhost`) |
+| `WEB_TRX_CA_CERT` | die eigene CA (`run/tls/ca.pem`) | CA-Zertifikat, das unter `/ca.crt` ausgeliefert wird |
+| `WEB_TRX_RUN_DIR` | `run/` | Ordner für PID, Log, TLS, Einstellungen, Kanalspeicher (`state.json`) und Aufnahmen |
 | `WEB_TRX_TX_TIMEOUT_S` | `180` | Sende-Zeitbegrenzung für Sprach-Durchgänge |
 | `WEB_TRX_RX_LOCAL_AUDIO` | `false` | Demod-Audio zusätzlich auf dem Server-Lautsprecher |
 | `WEB_TRX_BACKEND` | `gnuradio` (in `start.sh`) | `sim` = ohne Hardware (Simulator) |
@@ -467,7 +508,7 @@ nie pytest aus der Repo-Wurzel starten.
 
 ```bash
 cd web-trx/backend
-python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e ".[dev]"   # macht sonst ./install.sh web-trx
+python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e ".[dev,rtc]"   # macht sonst ./install.sh web-trx
 .venv/bin/python -m pytest            # Tabellen-Tests prüfen gegen ../../pluto_tx/config.py
 .venv/bin/ruff check web_trx tests
 .venv/bin/uvicorn web_trx.server:create_app --factory --reload --port 8321   # SimBackend
