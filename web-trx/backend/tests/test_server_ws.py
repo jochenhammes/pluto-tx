@@ -235,7 +235,8 @@ def test_spectrum_binary_frame_after_rx_connect():
             raw = ws.receive_bytes()
             assert protocol.peek_frame_type(raw) == protocol.BinaryFrameType.SPECTRUM_ROW
             decoded = protocol.decode_spectrum_row(raw)
-            assert decoded["row"].shape == (2048,)
+            assert decoded["row"].shape == (1024,)  # data level "full"
+            assert decoded["rx"] == 1
 
 
 def test_rx_audio_binary_frame_after_connect_and_mode():

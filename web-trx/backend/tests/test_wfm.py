@@ -42,8 +42,8 @@ def test_stereo_audio_has_its_own_frame_type():
     stereo = protocol.encode_rx_audio(pcm, 48000, channels=2)
     assert mono[0] == protocol.BinaryFrameType.RX_AUDIO == 0x02
     assert stereo[0] == protocol.BinaryFrameType.RX_AUDIO_STEREO == 0x04
-    assert int.from_bytes(stereo[1:5], "little") == 48000
-    assert stereo[5:] == pcm
+    assert protocol.decode_rx_audio(stereo) == {"rx": 1, "sample_rate_hz": 48000, "channels": 2, "pcm16": pcm}
+    assert protocol.decode_rx_audio(protocol.encode_rx_audio(pcm, 16000, rx=2))["rx"] == 2
 
 
 async def test_the_simulator_plays_two_pitches_in_stereo():
