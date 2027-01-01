@@ -10,7 +10,8 @@ DMR-Funkgerät hat ihn bisher gehört.**
 - CLI: `pluto-cli tx dmr --freq 433450000 --src-id <ID> --callsign <Rufzeichen>`
   (Talkgroup 9, Color Code 1; `--dst-id`, `--private`, `--color-code`).
 - Aufbau eines Durchgangs: 2 × Voice LC Header, Superframes (360 ms), 1 × Terminator. Im Embedded LC wechseln sich
-  Ruf-LC und Talker Alias ab. Die Sprache kommt 120 ms verzögert (die Header).
+  Ruf-LC und Talker Alias ab. Die Sprache kommt rund 360 ms verzögert: die Header und 240 ms
+  Pufferreserve, ohne die ein Gerät in Echtzeit leerläuft und die Bursts aus dem 60-ms-Takt geraten.
 - Wie bei M17 geht das Mikrofon an Noise Gate und Kompressor vorbei; „Audio Gain“ wirkt.
 - Code: `scripts/install/dmr_tx.c` (Bits, AMBE+2, Modulation), `pluto_tx/dmr_codec.py` (Ablauf),
   `pluto_tx/dmr.py` (GNU-Radio-Block). Tests: `tests/test_dmr_tx.py`.
@@ -51,7 +52,8 @@ zweiten SDR mitschneiden (`rx dmr` und Wasserfall).
 ## Offen
 
 - LO-Rest in den Sendepausen messen, ggf. mit LO-Ablage aus dem Kanal schieben.
-- Aussetzer unter Last, vor allem Pluto über Netzwerk: Ein verspäteter Burst stört den Takt des Empfängers.
+- Burst-Takt am echten Pluto nachmessen. Ohne die Reserve kamen einzelne Bursts bis 17 ms zu spät; in Software
+  nachgestellt und behoben (`tests/test_dmr_tx.py`, `TimingTests`), am Gerät noch nicht bestätigt.
 - Web-TRX kennt DMR noch nicht.
 
 ## Relais (Forschung, nicht gebaut)

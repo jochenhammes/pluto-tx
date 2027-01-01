@@ -21,6 +21,10 @@ PERIOD_OUT = 2_880     # 60 ms: one burst and the other timeslot, which stays si
 BURSTS = 6             # of a voice superframe
 HEADERS = 2            # voice LC headers ahead of the speech
 TERMINATORS = 1
+# Silence the block puts ahead of a call. A burst can only be coded once its 60 ms of speech are there; without a
+# reserve between here and the antenna every hiccup runs the transmitter dry and shifts the rest of the call, and a
+# receiver that expects a burst every 60 ms loses it (seen on a Pluto).
+LEAD_PERIODS = 4
 
 ID_MAX = 0xFFFFFF
 DEFAULT_TALKGROUP = 9
@@ -102,6 +106,7 @@ class DmrTransmitter:
             raise RuntimeError("DMR is not available -- see ./install.sh dmr")
         self._lock = threading.Lock()
         self._state = "idle"
+        self._lead = 0
         self.set_call(source_id, destination_id, color_code, group, alias)
 
     def set_call(self, source_id: int, destination_id: int, color_code: int = DEFAULT_COLOR_CODE,
@@ -135,6 +140,13 @@ class DmrTransmitter:
             self._ending = False
             self._take = 0  # periods of input still accepted after end()
             self._state = "header"
+            self._lead = LEAD_PERIODS
+
+    def take_lead(self) -> int:
+        """Periods of silence to send ahead of a call that has just started, once per call."""
+        with self._lock:
+            lead, self._lead = self._lead, 0
+        return lead
 
     def end(self):
         with self._lock:

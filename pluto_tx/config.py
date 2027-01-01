@@ -460,7 +460,7 @@ RTTY_AUTO_UNKEY_WATCHDOG_S = 2.0  # mirrors PSK31_AUTO_UNKEY_WATCHDOG_S
 # --- DMR direct mode (pluto_tx/dmr_codec.py, dmr.py) ---------------------------------------------------------
 # After the PTT release the call is completed (up to a superframe of 360 ms and the terminator), then the buffers
 # between the encoder and the antenna have to run empty before the transmitter is turned down.
-DMR_DRAIN_S = 0.6
+DMR_DRAIN_S = 0.9  # the reserve of dmr_codec.LEAD_PERIODS (240 ms) is part of that
 DMR_TAIL_TIMEOUT_S = 3.0  # turned down at the latest then, whatever the encoder says
 
 # --- Repeat series for the one-shot digimodes (GUI and CLI) ---

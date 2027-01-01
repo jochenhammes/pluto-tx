@@ -159,6 +159,91 @@ class SignalTests(unittest.TestCase):
             tx.set_call(SOURCE, 9, color_code=16)
 
 
+class DacSink(gr.sync_block):
+    """Takes samples in real time like the Pluto: blocks of 32768 with some 50 ms queued, and when it runs dry the
+    time passes all the same. `bursts` gives the times on the air."""
+
+    def __init__(self, rate=2_500_000, queue_s=0.052):
+        gr.sync_block.__init__(self, "dac", [np.complex64], None)
+        self.set_output_multiple(0x8000)
+        self.rate, self.queue_s = rate, queue_s
+        self.end, self.count, self.gaps, self.level = None, 0, [], []
+
+    def work(self, input_items, output_items):
+        x, now = input_items[0], time.monotonic()
+        if self.end is None:
+            self.end = now
+        if now > self.end:
+            self.gaps.append((self.count, now - self.end))
+            self.end = now
+        self.end += len(x) / self.rate
+        self.level.append(np.abs(x[::256]) > 0.5)  # 256 divides the block
+        self.count += len(x)
+        if self.end - now > self.queue_s:
+            time.sleep(self.end - now - self.queue_s)
+        return len(x)
+
+    def bursts(self):
+        """Seconds of air time at which a burst begins."""
+        on = np.concatenate(self.level)
+        at = np.arange(len(on)) * 256 / self.rate
+        for count, gap in self.gaps:
+            at[count // 256:] += gap
+        return at[1:][on[1:] & ~on[:-1]]
+
+
+class Hiccup(gr.sync_block):
+    """Passes the audio on, and once stands still for `stall` seconds when told to: a busy computer."""
+
+    def __init__(self):
+        gr.sync_block.__init__(self, "hiccup", [np.float32], [np.float32])
+        self.stall = 0.0
+
+    def work(self, input_items, output_items):
+        stall, self.stall = self.stall, 0.0
+        time.sleep(stall)
+        output_items[0][:] = input_items[0]
+        return len(output_items[0])
+
+
+class DacDevice(fakes.FakeTxDevice):
+    def build_sink(self):
+        self.sink = DacSink()
+        return self.sink
+
+
+@unittest.skipUnless(built, NOT_BUILT)
+class TimingTests(unittest.TestCase):
+    def test_bursts_come_every_60_ms_at_a_device_that_plays_in_real_time(self):
+        from pluto_tx import devices
+        devices.DEVICE_REGISTRY["dac"] = DacDevice
+        self.addCleanup(devices.DEVICE_REGISTRY.pop, "dac")
+        tb = FG(device_type="dac", connection="x", frequency=433_450_000.0, mode=FG.MODE_DMR, source=FG.SRC_FILE,
+                dmr_source_id=SOURCE)
+        hiccup = tb.hiccup = Hiccup()  # kept with the graph: it must not be collected while that runs
+        tb.disconnect(tb.dmr_audio_resampler, tb.dmr_encoder)
+        tb.connect(tb.dmr_audio_resampler, hiccup, tb.dmr_encoder)
+        self.addCleanup(tb.shutdown_safe)
+        tb.start()
+        time.sleep(1.0)
+        for _call in range(2):
+            sent = len(tb.device.sink.bursts())
+            tb.key_ptt()
+            time.sleep(1.5)
+            hiccup.stall = 0.12
+            time.sleep(1.5)
+            tb.unkey_ptt()
+            while not tb.dmr_done:
+                time.sleep(0.02)
+            time.sleep(config.DMR_DRAIN_S)
+            tb.finish_unkey_dmr()
+            time.sleep(0.5)
+            apart = np.diff(tb.device.sink.bursts()[sent:]) * 1000
+            self.assertGreater(len(apart), 40)
+            np.testing.assert_allclose(apart, 60.0, atol=1.0)
+            self.assertEqual(tb.dmr_encoder._reserve, 0, "the reserve of a call is given back")
+
+
 @unittest.skipUnless(built, NOT_BUILT)
 class FlowgraphTests(unittest.TestCase):
     def setUp(self):
