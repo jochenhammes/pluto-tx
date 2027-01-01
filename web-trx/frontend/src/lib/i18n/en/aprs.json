@@ -1,0 +1,9 @@
+{
+  "title": "Messages",
+  "auto_ack": "Acknowledge automatically",
+  "auto_ack_help": "Answers messages to {call} automatically. It then transmits without a click, only while the transmitter is on APRS and on the receive frequency. Switches off when no browser is connected any more.",
+  "own_call": "your own callsign",
+  "acked": "acknowledged",
+  "unacked": "not acknowledged",
+  "empty": "No messages yet."
+}

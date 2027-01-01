@@ -1,0 +1,8 @@
+{
+  "messages": "Messages: {n}",
+  "not_connected": "Receiver not connected",
+  "dropped": "{s} s of audio lost: decoder too slow",
+  "empty": "No messages yet.",
+  "state.growing": "receiving",
+  "state.aborted": "aborted"
+}

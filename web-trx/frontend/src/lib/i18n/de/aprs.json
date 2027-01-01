@@ -1,0 +1,9 @@
+{
+  "title": "Nachrichten",
+  "auto_ack": "Automatisch bestätigen",
+  "auto_ack_help": "Beantwortet Nachrichten an {call} automatisch. Sendet dann ohne Klick, nur wenn der Sender auf APRS und auf der Empfangsfrequenz steht. Geht aus, wenn kein Browser mehr verbunden ist.",
+  "own_call": "das eigene Rufzeichen",
+  "acked": "bestätigt",
+  "unacked": "unbestätigt",
+  "empty": "Noch keine Nachrichten."
+}

@@ -6,6 +6,8 @@
 </script>
 
 <script lang="ts">
+  import { fmt, t } from "./i18n";
+
   // MeshCore messages, heard and sent, and what belongs to reading them: the channel keys and the options. A saved
   // key never comes back from the server: the list shows names only, and the field empties after saving.
   export let messages: MeshcoreMessage[] = [];
@@ -21,9 +23,6 @@
   let channelSecret = "";
   let managing = false;
 
-  const clock = (ms: number): string => new Date(ms).toLocaleTimeString("de-DE");
-  const label = (m: MeshcoreMessage): string =>
-    m.kind === "group_text" ? `# ${m.channel}` : m.kind === "direct_text" ? "Direkt" : m.kind;
   function save(): void {
     onSaveChannel(channelName, channelSecret);
     channelName = "";
@@ -33,42 +32,42 @@
 
 <div class="mc-messages">
   <div class="head">
-    <strong>Nachrichten</strong>
-    <label class="check" title="Entschlüsselt Nachrichten an die eigene Node, sobald ihr Absender per Advert bekannt ist. Legt beim ersten Einschalten die Node-Identität an.">
-      <input type="checkbox" checked={decryptDm} on:change={(e) => onOptions({ decrypt_dm: e.currentTarget.checked })} /> Direktnachrichten
+    <strong>{$t("meshcore.title")}</strong>
+    <label class="check" title={$t("meshcore.dm_help")}>
+      <input type="checkbox" checked={decryptDm} on:change={(e) => onOptions({ decrypt_dm: e.currentTarget.checked })} /> {$t("meshcore.dm")}
     </label>
-    <label class="check" title="Zeigt auch Pakete, deren Inhalt sich nicht prüfen lässt, etwa Kanäle ohne Schlüssel.">
-      <input type="checkbox" checked={showUnverified} on:change={(e) => onOptions({ show_unverified: e.currentTarget.checked })} /> Ungeprüfte
+    <label class="check" title={$t("meshcore.unverified_help")}>
+      <input type="checkbox" checked={showUnverified} on:change={(e) => onOptions({ show_unverified: e.currentTarget.checked })} /> {$t("meshcore.unverified")}
     </label>
-    <button class="small" on:click={() => (managing = !managing)}>Kanäle ({channels.length})</button>
+    <button class="small" on:click={() => (managing = !managing)}>{$t("meshcore.channels", { n: $fmt.num(channels.length) })}</button>
   </div>
   {#if managing}
     <div class="channels">
       {#each channels as c (c.name)}
-        <span class="channel"><span class="mono">{c.name}</span> <button class="small" on:click={() => onDeleteChannel(c.name)}>Löschen</button></span>
+        <span class="channel"><span class="mono">{c.name}</span> <button class="small" on:click={() => onDeleteChannel(c.name)}>{$t("common.delete")}</button></span>
       {/each}
       <form class="add" autocomplete="off" on:submit|preventDefault={save}>
-        <label for="mcChannelName">Name</label>
+        <label for="mcChannelName">{$t("meshcore.name")}</label>
         <input id="mcChannelName" type="text" maxlength="32" autocomplete="off" bind:value={channelName} />
-        <label for="mcChannelSecret">Schlüssel</label>
-        <input id="mcChannelSecret" class="mono" type="password" maxlength="32" autocomplete="new-password" placeholder="32 Hex-Zeichen" bind:value={channelSecret} />
-        <button class="small" type="submit" disabled={!channelName.trim() || !channelSecret}>Speichern</button>
+        <label for="mcChannelSecret">{$t("meshcore.key")}</label>
+        <input id="mcChannelSecret" class="mono" type="password" maxlength="32" autocomplete="new-password" placeholder={$t("meshcore.key_placeholder")} bind:value={channelSecret} />
+        <button class="small" type="submit" disabled={!channelName.trim() || !channelSecret}>{$t("common.save")}</button>
       </form>
-      <span class="dim">Der Schlüssel bleibt auf dem Server und wird hier nicht wieder angezeigt.</span>
-      {#if publicKey}<span class="dim key">Eigene Node: <span class="mono">{publicKey}</span></span>{/if}
+      <span class="dim">{$t("meshcore.key_hint")}</span>
+      {#if publicKey}<span class="dim key">{$t("meshcore.own_node")} <span class="mono">{publicKey}</span></span>{/if}
     </div>
   {/if}
   <div class="list">
     {#each [...messages].reverse() as m}
       <div class="row">
-        <span class="dim">{clock(m.time_ms)}</span>
-        <span class="mono">{label(m)}</span>
+        <span class="dim">{$fmt.utc(m.time_ms / 1000)}</span>
+        <span class="mono">{m.kind === "group_text" ? `# ${m.channel}` : m.kind === "direct_text" ? $t("meshcore.direct") : m.kind}</span>
         <span class="mono">{m.direction === "tx" ? "→" : ""} {m.sender}</span>
         <span class="text">{m.text}</span>
-        {#if !m.verified}<span class="dim">nicht geprüft</span>{/if}
+        {#if !m.verified}<span class="dim">{$t("meshcore.not_verified")}</span>{/if}
       </div>
     {:else}
-      <div class="dim">Noch keine Nachrichten.</div>
+      <div class="dim">{$t("meshcore.empty")}</div>
     {/each}
   </div>
 </div>
@@ -121,5 +120,19 @@
   }
   .dim {
     color: var(--text-dim);
+  }
+  @media (pointer: coarse) {
+    .check {
+      min-height: 44px;
+    }
+    .check input {
+      width: 22px;
+      height: 22px;
+    }
+    button.small,
+    .add input {
+      min-width: 44px;
+      min-height: 44px;
+    }
   }
 </style>
