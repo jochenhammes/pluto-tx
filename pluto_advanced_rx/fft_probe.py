@@ -173,6 +173,12 @@ class FftProbe(gr.sync_block):
                 return None, self._generation
             return self._latest_row.copy(), self._generation
 
+    def set_compute_rate(self, compute_rate_hz):
+        """Rows per second at most (Web-TRX wants more than the desktop app's waterfall)."""
+        with self._lock:
+            self._compute_rate_hz = compute_rate_hz
+            self._configure(self._fft_size, self._sample_rate)
+
     def set_fft_size(self, fft_size):
         with self._lock:
             self._configure(fft_size, self._sample_rate)

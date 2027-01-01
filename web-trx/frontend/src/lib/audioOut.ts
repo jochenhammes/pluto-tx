@@ -16,8 +16,6 @@ interface Channel {
   pan: StereoPannerNode | null;
   worklet: AudioWorkletNode | null;
   source: MediaStreamAudioSourceNode | null;
-  /** Chrome plays a WebRTC stream into Web Audio only while a media element also holds it. */
-  element: HTMLAudioElement | null;
   volume: number;
 }
 
@@ -25,6 +23,7 @@ export class AudioOut {
   private ctx: AudioContext | null = null;
   private channels = new Map<number, Channel>();
   private streams = new Map<number, MediaStream>();
+  private elements = new Map<number, HTMLAudioElement>();
   private ready = false;
   private volumes = new Map<number, number>();
   private pans = new Map<number, number>();
@@ -70,7 +69,7 @@ export class AudioOut {
       } else {
         gain.connect(ctx.destination);
       }
-      c = { gain, pan, worklet: null, source: null, element: null, volume: gain.gain.value };
+      c = { gain, pan, worklet: null, source: null, volume: gain.gain.value };
       this.channels.set(rx, c);
     }
     return c;
@@ -91,28 +90,39 @@ export class AudioOut {
   /** The WebRTC track of a receiver. */
   setStream(rx: number, stream: MediaStream): void {
     this.streams.set(rx, stream);
+    this.hold(rx, stream);
     if (this.ready) this.attach(rx, stream);
+  }
+
+  /**
+   * A muted media element that takes the stream from the moment it arrives, also before the audio is started (muted
+   * playback needs no click): the browser otherwise collects seconds of audio and then stays that far behind.
+   * Chrome also plays a WebRTC stream into Web Audio only while a media element holds it.
+   */
+  private hold(rx: number, stream: MediaStream): void {
+    const element = this.elements.get(rx) ?? new Audio();
+    element.muted = true;
+    element.srcObject = stream;
+    void element.play().catch(() => {});
+    this.elements.set(rx, element);
   }
 
   private attach(rx: number, stream: MediaStream): void {
     const c = this.channel(rx);
     if (!c) return;
     c.source?.disconnect();
-    const element = c.element ?? new Audio();
-    element.muted = true;
-    element.srcObject = stream;
-    void element.play().catch(() => {});
-    c.element = element;
+    if (this.elements.get(rx)?.paused) this.hold(rx, stream); // refused without a click, allowed now
     c.source = this.ctx!.createMediaStreamSource(stream);
     c.source.connect(c.gain);
   }
 
   clearStreams(): void {
     this.streams.clear();
+    for (const element of this.elements.values()) element.srcObject = null;
+    this.elements.clear();
     for (const c of this.channels.values()) {
       c.source?.disconnect();
       c.source = null;
-      if (c.element) c.element.srcObject = null;
     }
   }
 
@@ -133,7 +143,6 @@ export class AudioOut {
   stop(): void {
     for (const c of this.channels.values()) {
       c.source?.disconnect();
-      if (c.element) c.element.srcObject = null;
       c.worklet?.disconnect();
       c.gain.disconnect();
     }

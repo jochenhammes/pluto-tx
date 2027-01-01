@@ -85,6 +85,9 @@ from . import half_duplex  # needs pluto_tx on the path, see above
 logger = logging.getLogger("web_trx.radio_backend")
 
 SPECTRUM_POLL_HZ = 15.0
+# The probe starts its next row with the first block after its period, so it makes fewer than asked for; the server
+# thins to what each browser's data level wants (25 rows/s in "full").
+SPECTRUM_COMPUTE_HZ = 40.0
 DMR_HALF_HZ = rx_config.DMR_CHANNEL_HZ / 2
 DMR_LOG_LEN = 200           # received calls, names, texts and positions kept for browsers joining later
 DMR_STATUS_S = 1.0
@@ -994,6 +997,7 @@ class GnuRadioBackend(SessionBackend):
             tb.connect(tb.wfm.channel if tb.wfm is not None else tb.ssb_filter if mode in SIDEBAND_RX_MODES else tb.fm_channel_filter, probe)
             tb.web_trx_level_probe = probe
             tb.set_fft_size(int(st.gains.get("fft_size", DEFAULT_FFT_SIZE)))
+            tb.fft_probe.set_compute_rate(SPECTRUM_COMPUTE_HZ)
             for name in ("fft_zoom", "fft_avg"):
                 if name in st.gains and not (name == "fft_zoom" and rx_config.fixed_tune_frequency(mode) is not None):  # its own view
                     _apply_rx_gain(tb, name, st.gains[name])
