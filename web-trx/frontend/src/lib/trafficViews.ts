@@ -1,5 +1,7 @@
 // What the aircraft panel shows per mode. ADS-L reports metres over the ellipsoid, ADS-B what aviation uses: feet, knots.
+// Texts are keys of lib/i18n (area "traffic"); TrafficPanel translates them and hands the language to value().
 import { bearingDeg, distanceKm, type LatLon } from "./geo";
+import type { Format, Translate } from "./i18n";
 
 export type TrafficAircraft = {
   label: string; heard_ms: number; position_ms: number | null; trail: [number, number, number][];
@@ -10,102 +12,110 @@ export type TrafficAircraft = {
   symbol?: string; comment?: string; heard_via?: string | null; kind?: string; course_deg?: number | null; temperature_c?: number | null;
   humidity_pct?: number | null; pressure_hpa?: number | null;
 };
+export type TrafficI18n = { t: Translate; fmt: Format };
 export type TrafficColumn = {
-  title: string; tooltip?: string; value: (a: TrafficAircraft, station: LatLon | null, now: number) => string;
+  titleKey: string; tooltipKey?: string;
+  value: (a: TrafficAircraft, station: LatLon | null, now: number, i18n: TrafficI18n) => string;
 };
 export type TrafficView = {
-  columns: TrafficColumn[]; rings: number[]; emptyText: string; tagText: (a: TrafficAircraft) => string;
-  countLabel?: string; notice?: string;
+  columns: TrafficColumn[]; rings: number[]; emptyKey: string; tagText: (a: TrafficAircraft, format?: Format) => string;
+  countKey?: string; noticeKey?: string;
 };
 
-const fixed = (v: number | null | undefined, digits = 0, scale = 1): string => (v == null ? "" : (v * scale).toFixed(digits));
-const signed = (v: number | null | undefined, digits = 1): string => (v == null ? "" : `${v > 0 ? "+" : ""}${v.toFixed(digits)}`);
+const num = (i18n: TrafficI18n, v: number | null | undefined, digits = 0, scale = 1): string =>
+  v == null ? "" : i18n.fmt.num(v * scale, digits);
+const signed = (i18n: TrafficI18n, v: number | null | undefined, digits = 1): string =>
+  v == null ? "" : `${v > 0 ? "+" : ""}${i18n.fmt.num(v, digits)}`;
+const whole = (v: number, format?: Format): string => (format ? format.num(v) : String(Math.round(v)));
 const position = (a: TrafficAircraft): LatLon | null => (a.lat != null && a.lon != null ? [a.lat, a.lon] : null);
 const distance: TrafficColumn = {
-  title: "km",
-  value: (a, station) => { const p = position(a); return p && station ? distanceKm(station, p).toFixed(1) : ""; },
+  titleKey: "traffic.col.distance",
+  value: (a, station, _now, i) => { const p = position(a); return p && station ? num(i, distanceKm(station, p), 1) : ""; },
 };
 const bearing: TrafficColumn = {
-  title: "Peilung",
-  value: (a, station) => { const p = position(a); return p && station ? bearingDeg(station, p).toFixed(0) : ""; },
+  titleKey: "traffic.col.bearing",
+  value: (a, station, _now, i) => { const p = position(a); return p && station ? num(i, bearingDeg(station, p)) : ""; },
 };
-const age: TrafficColumn = { title: "Alter s", value: (a, _s, now) => String(Math.max(0, Math.round((now - a.heard_ms) / 1000))) };
+const age: TrafficColumn = {
+  titleKey: "traffic.col.age", value: (a, _s, now, i) => i.fmt.num(Math.max(0, Math.round((now - a.heard_ms) / 1000))),
+};
 
 export const ADSL_VIEW: TrafficView = {
   rings: [25, 50, 100],
-  emptyText: "Noch keine Pakete empfangen.",
-  tagText: (a) => (a.alt_m == null ? a.label : `${a.label} · ${Math.round(a.alt_m)} m`),
+  emptyKey: "traffic.empty.packets",
+  tagText: (a, format) => (a.alt_m == null ? a.label : `${a.label} · ${whole(a.alt_m, format)} m`),
   columns: [
-    { title: "Adresse", value: (a) => a.label },
-    { title: "Kategorie", value: (a) => a.category ?? "" },
-    { title: "Höhe m (Ellipsoid)", tooltip: "Über dem WGS-84-Ellipsoid, nicht über Grund oder Meer", value: (a) => fixed(a.alt_m) },
-    { title: "km/h", value: (a) => fixed(a.speed_mps, 0, 3.6) },
-    { title: "m/s", value: (a) => signed(a.climb_mps) },
-    { title: "Kurs", value: (a) => fixed(a.track_deg) },
+    { titleKey: "traffic.col.address", value: (a) => a.label },
+    { titleKey: "traffic.col.category", value: (a) => a.category ?? "" },
+    { titleKey: "traffic.col.altitude_ellipsoid", tooltipKey: "traffic.col.altitude_ellipsoid_help", value: (a, _s, _n, i) => num(i, a.alt_m) },
+    { titleKey: "traffic.col.kmh", value: (a, _s, _n, i) => num(i, a.speed_mps, 0, 3.6) },
+    { titleKey: "traffic.col.climb", value: (a, _s, _n, i) => signed(i, a.climb_mps) },
+    { titleKey: "traffic.col.course", value: (a, _s, _n, i) => num(i, a.track_deg) },
     distance, bearing, age,
-    { title: "Pakete", value: (a) => String(a.packets ?? 0) },
+    { titleKey: "traffic.col.packets", value: (a, _s, _n, i) => i.fmt.num(a.packets ?? 0) },
   ],
 };
 
-const weather = (a: TrafficAircraft): string => [
-  a.temperature_c == null ? "" : `${a.temperature_c.toFixed(0)} °C`,
-  a.humidity_pct == null ? "" : `${a.humidity_pct} %`,
-  a.pressure_hpa == null ? "" : `${a.pressure_hpa.toFixed(0)} hPa`,
+const weather = (a: TrafficAircraft, i: TrafficI18n): string => [
+  a.temperature_c == null ? "" : `${num(i, a.temperature_c)} °C`,
+  a.humidity_pct == null ? "" : `${num(i, a.humidity_pct)} %`,
+  a.pressure_hpa == null ? "" : `${num(i, a.pressure_hpa)} hPa`,
 ].filter(Boolean).join(" · ");
 
 export const APRS_VIEW: TrafficView = {
   rings: [25, 50, 100, 200],
-  countLabel: "Stationen",
-  notice: "Nur per Funk Gehörtes, kein APRS-IS.",
-  emptyText: "Noch keine Pakete empfangen.",
+  countKey: "traffic.count.stations",
+  noticeKey: "traffic.notice.aprs",
+  emptyKey: "traffic.empty.packets",
   tagText: (a) => a.label,
   columns: [
-    { title: "Rufzeichen", value: (a) => a.label },
-    { title: "Symbol", value: (a) => a.symbol ?? "" },
-    { title: "Art", value: (a) => a.kind ?? "" },
-    { title: "Höhe ft", value: (a) => fixed(a.alt_ft) },
-    { title: "kt", value: (a) => fixed(a.speed_kt) },
-    { title: "Kurs", value: (a) => fixed(a.course_deg) },
+    { titleKey: "traffic.col.callsign", value: (a) => a.label },
+    { titleKey: "traffic.col.symbol", value: (a) => a.symbol ?? "" },
+    { titleKey: "traffic.col.kind", value: (a) => a.kind ?? "" },
+    { titleKey: "traffic.col.altitude_ft", value: (a, _s, _n, i) => num(i, a.alt_ft) },
+    { titleKey: "traffic.col.knots", value: (a, _s, _n, i) => num(i, a.speed_kt) },
+    { titleKey: "traffic.col.course", value: (a, _s, _n, i) => num(i, a.course_deg) },
     distance, bearing,
-    { title: "Via", tooltip: "Letzter Digipeater, leer bei Direktempfang", value: (a) => a.heard_via ?? "" },
-    { title: "Kommentar", value: (a) => (a.kind === "weather" ? weather(a) : a.comment ?? "") },
+    { titleKey: "traffic.col.via", tooltipKey: "traffic.col.via_help", value: (a) => a.heard_via ?? "" },
+    { titleKey: "traffic.col.comment", value: (a, _s, _n, i) => (a.kind === "weather" ? weather(a, i) : a.comment ?? "") },
     age,
-    { title: "Pakete", value: (a) => String(a.packets ?? 0) },
+    { titleKey: "traffic.col.packets", value: (a, _s, _n, i) => i.fmt.num(a.packets ?? 0) },
   ],
 };
 
 export const MESHCORE_VIEW: TrafficView = {
   rings: [25, 50, 100, 200],
-  countLabel: "Nodes",
-  notice: "Nur per Funk Gehörtes.",
-  emptyText: "Noch keine Adverts empfangen. Nodes melden sich meist nur selten.",
+  countKey: "traffic.count.nodes",
+  noticeKey: "traffic.notice.meshcore",
+  emptyKey: "traffic.empty.meshcore",
   tagText: (a) => a.callsign ?? a.label,
   columns: [
-    { title: "Name", value: (a) => a.callsign ?? "" },
-    { title: "Rolle", value: (a) => a.kind ?? "" },
-    { title: "Schlüssel", value: (a) => a.icao?.slice(0, 12) ?? "" },
+    { titleKey: "traffic.col.name", value: (a) => a.callsign ?? "" },
+    { titleKey: "traffic.col.role", value: (a) => a.kind ?? "" },
+    { titleKey: "traffic.col.key", value: (a) => a.icao?.slice(0, 12) ?? "" },
     distance, bearing,
-    { title: "Via", value: (a) => a.heard_via ?? "" },
+    { titleKey: "traffic.col.via", value: (a) => a.heard_via ?? "" },
     age,
-    { title: "Pakete", value: (a) => String(a.packets ?? 0) },
+    { titleKey: "traffic.col.packets", value: (a, _s, _n, i) => i.fmt.num(a.packets ?? 0) },
   ],
 };
 
 export const ADSB_VIEW: TrafficView = {
   rings: [50, 100, 200, 400],
-  emptyText: "Noch keine Flugzeuge empfangen. Eine Position braucht zwei passende Nachrichten.",
-  tagText: (a) => `${a.callsign || a.label}${a.alt_ft == null ? "" : ` · ${Math.round(a.alt_ft)} ft`}`,
+  emptyKey: "traffic.empty.adsb",
+  tagText: (a, format) => `${a.callsign || a.label}${a.alt_ft == null ? "" : ` · ${whole(a.alt_ft, format)} ft`}`,
   columns: [
-    { title: "ICAO", value: (a) => a.label },
-    { title: "Rufzeichen", value: (a) => a.callsign ?? "" },
-    { title: "Höhe ft", tooltip: "Wie gemeldet: meist barometrisch, GNSS ist gekennzeichnet",
-      value: (a) => (a.alt_ft == null ? "" : `${Math.round(a.alt_ft)}${a.alt_type === "gnss" ? " GNSS" : ""}`) },
-    { title: "kt", value: (a) => fixed(a.speed_kt) },
-    { title: "ft/min", value: (a) => signed(a.vrate_fpm, 0) },
-    { title: "Kurs", value: (a) => fixed(a.track_deg ?? a.heading_deg) },
+    { titleKey: "traffic.col.icao", value: (a) => a.label },
+    { titleKey: "traffic.col.callsign", value: (a) => a.callsign ?? "" },
+    { titleKey: "traffic.col.altitude_ft", tooltipKey: "traffic.col.altitude_ft_help",
+      value: (a, _s, _n, i) => (a.alt_ft == null ? "" : `${num(i, a.alt_ft)}${a.alt_type === "gnss" ? " GNSS" : ""}`) },
+    { titleKey: "traffic.col.knots", value: (a, _s, _n, i) => num(i, a.speed_kt) },
+    { titleKey: "traffic.col.fpm", value: (a, _s, _n, i) => signed(i, a.vrate_fpm, 0) },
+    { titleKey: "traffic.col.course", value: (a, _s, _n, i) => num(i, a.track_deg ?? a.heading_deg) },
     distance, bearing,
-    { title: "Status", value: (a) => [a.on_ground ? "Boden" : "", a.emergency && a.emergency !== "none" ? a.emergency : "", a.squawk ?? ""].filter(Boolean).join(" ") },
+    { titleKey: "traffic.col.status",
+      value: (a, _s, _n, i) => [a.on_ground ? i.t("traffic.on_ground") : "", a.emergency && a.emergency !== "none" ? a.emergency : "", a.squawk ?? ""].filter(Boolean).join(" ") },
     age,
-    { title: "Nachr.", value: (a) => String(a.messages ?? 0) },
+    { titleKey: "traffic.col.messages", value: (a, _s, _n, i) => i.fmt.num(a.messages ?? 0) },
   ],
 };

@@ -2,6 +2,7 @@
   import L from "leaflet";
   import "leaflet/dist/leaflet.css";
   import { onDestroy, onMount } from "svelte";
+  import { fmt, t, type Format, type Translate } from "./i18n";
   import type { TrafficAircraft } from "./trafficViews";
   import type { LatLon } from "./geo";
 
@@ -10,7 +11,7 @@
 
   export let aircraft: TrafficAircraft[] = [];
   export let rings: number[] = [];
-  export let tagText: (a: TrafficAircraft) => string = (a) => a.label;
+  export let tagText: (a: TrafficAircraft, format?: Format) => string = (a) => a.label;
   export let station: LatLon | null = null;
   export let selected: string | null = null;
   export let onSelect: (label: string | null) => void = () => {};
@@ -55,7 +56,7 @@
       ? '<circle cx="12" cy="12" r="5"/>'
       : `<path transform="rotate(${Math.round(direction)} 12 12)" d="M12 2 L19 21 L12 17 L5 21 Z"/>`;
     return `<div class="${classes.join(" ")}"><svg width="24" height="24" viewBox="0 0 24 24">${glyph}</svg>`
-      + `<span class="traffic-tag">${escapeHtml(tagText(a))}</span></div>`;
+      + `<span class="traffic-tag">${escapeHtml(tagText(a, $fmt))}</span></div>`;
   }
 
   function refresh(): void {
@@ -73,7 +74,8 @@
         const marker = L.marker(position, { icon: L.divIcon({ html, className: "", iconSize: [24, 24], iconAnchor: [12, 12] }) })
           .on("click", () => onSelect(label))
           .addTo(map);
-        d = { marker, trail: L.polyline(path, { weight: 2, opacity: 0.7, interactive: false }).addTo(map), html };
+        const trail = L.polyline(path, { weight: 2, opacity: 0.7, interactive: false, className: "traffic-trail" }).addTo(map);
+        d = { marker, trail, html };
         drawn.set(label, d);
       } else {
         d.marker.setLatLng(position);
@@ -83,7 +85,7 @@
         }
         d.trail.setLatLngs(path);
       }
-      d.trail.setStyle({ color: html.includes("emergency") ? "#ff4d4d" : "#3ea6ff" });
+      d.trail.getElement()?.classList.toggle("emergency", html.includes("emergency"));
     }
     for (const [label, d] of drawn) {
       if (seen.has(label)) continue;
@@ -105,16 +107,16 @@
     if (!station) return;
     const layer = L.layerGroup();
     for (const km of rings) {
-      L.circle(station, { radius: km * 1000, color: "#8993a8", weight: 1, dashArray: "4 6", fill: false, interactive: false })
+      L.circle(station, { radius: km * 1000, weight: 1, dashArray: "4 6", fill: false, interactive: false, className: "traffic-ring" })
         .addTo(layer);
       L.marker([station[0] + km / KM_PER_DEGREE_LAT, station[1]], {
-        icon: L.divIcon({ html: `<span class="traffic-ring-label">${km} km</span>`, className: "", iconSize: [50, 14], iconAnchor: [25, 7] }),
+        icon: L.divIcon({ html: `<span class="traffic-ring-label">${$fmt.num(km)} km</span>`, className: "", iconSize: [50, 14], iconAnchor: [25, 7] }),
         interactive: false,
       }).addTo(layer);
     }
     L.marker(station, {
       icon: L.divIcon({ html: '<div class="traffic-station"></div>', className: "", iconSize: [14, 14], iconAnchor: [7, 7] }),
-      title: "Eigene Station",
+      title: $t("traffic.own_station"),
       interactive: false,
     }).addTo(layer);
     stationLayer = layer.addTo(map);
@@ -135,7 +137,7 @@
   }
 
   onMount(() => {
-    map = L.map(container, { attributionControl: true, worldCopyJump: true });
+    map = L.map(container, { attributionControl: true, worldCopyJump: true, zoomControl: false });
     map.attributionControl.setPrefix("Leaflet");
     map.setView(DEFAULT_VIEW[0], DEFAULT_VIEW[1]);
     if (tileSetting !== "none") {
@@ -161,6 +163,19 @@
     map = undefined;
   });
 
+  // Texts on the map are drawn by Leaflet, not by this template: redo them when the language changes.
+  let zoomControl: L.Control.Zoom | undefined;
+  function relabel(translate: Translate): void {
+    if (!map) return;
+    zoomControl?.remove();
+    zoomControl = L.control.zoom({ zoomInTitle: translate("traffic.zoom_in"), zoomOutTitle: translate("traffic.zoom_out") }).addTo(map);
+    drawnStation = null;
+    stationLayer?.remove();
+    stationLayer = undefined;
+    drawStation();
+  }
+  $: if (map) relabel($t);
+
   $: if (map) {
     void station;
     drawStation();
@@ -169,6 +184,7 @@
     void aircraft;
     void now;
     void selected;
+    void $fmt;
     refresh();
   }
 </script>
@@ -180,7 +196,7 @@
     width: 100%;
     height: 100%;
     min-height: 160px;
-    background: #10141c; /* what shows where no tile could be loaded */
+    background: var(--bg-1); /* what shows where no tile could be loaded */
     border-radius: var(--radius);
   }
   /* Dark like the rest of the app; markers and labels are not affected. */
@@ -188,7 +204,7 @@
     filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9);
   }
   .map :global(.leaflet-control-attribution) {
-    background: rgba(10, 12, 17, 0.75);
+    background: color-mix(in srgb, var(--bg-0) 75%, transparent);
     color: var(--text-dim);
   }
   .map :global(.leaflet-control-attribution a) {
@@ -203,23 +219,23 @@
     position: relative;
     width: 24px;
     height: 24px;
-    color: #3ea6ff;
+    color: var(--accent);
     cursor: pointer;
   }
   .map :global(.traffic-craft svg) {
     fill: currentColor;
-    stroke: #0a0c11;
+    stroke: var(--bg-0);
     stroke-width: 1.2;
     display: block;
   }
   .map :global(.traffic-craft.emergency) {
-    color: #ff4d4d;
+    color: var(--danger);
   }
   .map :global(.traffic-craft.stale) {
     opacity: 0.45;
   }
   .map :global(.traffic-craft.selected) {
-    color: #ffd166;
+    color: var(--text);
   }
   .map :global(.traffic-tag) {
     position: absolute;
@@ -229,14 +245,14 @@
     font: 11px var(--mono);
     padding: 0 4px;
     color: var(--text);
-    background: rgba(10, 12, 17, 0.75);
+    background: color-mix(in srgb, var(--bg-0) 75%, transparent);
     border-radius: 3px;
   }
   .map :global(.traffic-station) {
     width: 14px;
     height: 14px;
     background: var(--ok);
-    border: 2px solid #0a0c11;
+    border: 2px solid var(--bg-0);
     border-radius: 50%;
   }
   .map:global(.far) :global(.traffic-ring-label) {
@@ -249,5 +265,26 @@
     font-size: 10px;
     line-height: 14px;
     pointer-events: none;
+  }
+  .map :global(path.traffic-trail) {
+    stroke: var(--accent);
+  }
+  .map :global(path.traffic-trail.emergency) {
+    stroke: var(--danger);
+  }
+  .map :global(path.traffic-ring) {
+    stroke: var(--text-dim);
+  }
+  @media (pointer: coarse) {
+    .map :global(.leaflet-bar a) {
+      width: 44px;
+      height: 44px;
+      line-height: 44px;
+    }
+    .map :global(.traffic-craft)::after {
+      content: "";
+      position: absolute;
+      inset: -10px; /* 44 px to hit a 24 px marker */
+    }
   }
 </style>

@@ -1,0 +1,16 @@
+{
+  "title": "Nachrichten",
+  "direct": "Direkt",
+  "dm": "Direktnachrichten",
+  "dm_help": "Entschlüsselt Nachrichten an die eigene Node, sobald ihr Absender per Advert bekannt ist. Legt beim ersten Einschalten die Node-Identität an.",
+  "unverified": "Ungeprüfte",
+  "unverified_help": "Zeigt auch Pakete, deren Inhalt sich nicht prüfen lässt, etwa Kanäle ohne Schlüssel.",
+  "channels": "Kanäle ({n})",
+  "name": "Name",
+  "key": "Schlüssel",
+  "key_placeholder": "32 Hex-Zeichen",
+  "key_hint": "Der Schlüssel bleibt auf dem Server und wird hier nicht wieder angezeigt.",
+  "own_node": "Eigene Node:",
+  "not_verified": "nicht geprüft",
+  "empty": "Noch keine Nachrichten."
+}

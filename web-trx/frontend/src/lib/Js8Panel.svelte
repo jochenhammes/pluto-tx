@@ -23,6 +23,7 @@
 
 <script lang="ts">
   import { afterUpdate } from "svelte";
+  import { fmt, t } from "./i18n";
 
   // JS8 receive view: conversations (chat), band activity (latest frame per audio offset) and heard
   // stations. A click on a station or message takes its callsign into the TX "To" field (onPick).
@@ -78,8 +79,6 @@
     }
     return [...map.values()].sort((a, b) => b.last - a.last);
   })();
-  const fmtEpoch = (s: number) => new Date(s * 1000).toISOString().slice(11, 19);
-
   function pick(call: string, freq: number): void {
     if (onPick && isCall(call) && call !== me) onPick(call, freq);
   }
@@ -98,6 +97,7 @@
     onAuto?.("inbox");
   }
   const HB_CHOICES = [0, 10, 15, 30, 60];   // JS8Call's heartbeat repeat menu (buildRepeatMenu)
+  const INBOX_KEYS: Record<string, string> = { UNREAD: "js8.inbox.unread", STORE: "js8.inbox.stored", DELIVERED: "js8.inbox.delivered" };
 
   let chatBox: HTMLDivElement;
   let follow = true;
@@ -112,18 +112,18 @@
 <div class="js8">
   <div class="head">
     <span class="dim">
-      JS8 · {status?.decoder ?? "…"} · {status?.periods_decoded ?? 0} Perioden
+      JS8 · {status?.decoder ?? "…"} · {$t("js8.periods", { n: $fmt.num(status?.periods_decoded ?? 0) })}
       {#if status?.speeds?.length}· {status.speeds.join(", ")}{/if}
-      {#if status?.last_error}<span class="err">· Fehler: {status.last_error}</span>{/if}
+      {#if status?.last_error}<span class="err">· {$t("js8.error", { error: status.last_error })}</span>{/if}
     </span>
     <div class="tabs">
-      <button class="small" class:on={tab === "chat"} on:click={() => (tab = "chat")}>Chat</button>
-      <button class="small" class:on={tab === "band"} on:click={() => (tab = "band")}>Band</button>
-      <button class="small" class:on={tab === "stations"} on:click={() => (tab = "stations")}>Stationen ({stations.length})</button>
+      <button class="small" class:on={tab === "chat"} on:click={() => (tab = "chat")}>{$t("js8.tab.chat")}</button>
+      <button class="small" class:on={tab === "band"} on:click={() => (tab = "band")}>{$t("js8.tab.band")}</button>
+      <button class="small" class:on={tab === "stations"} on:click={() => (tab = "stations")}>{$t("js8.tab.stations", { n: $fmt.num(stations.length) })}</button>
       {#if auto && onAuto}
         <button class="small" class:on={tab === "auto"} class:alert={!!auto.pending.length || auto.watchdog}
-          on:click={() => (tab = "auto")}>Automatik{#if auto.config.autoreply || auto.config.hb_mode} ●{/if}</button>
-        <button class="small" class:on={tab === "inbox"} on:click={openInbox}>Inbox{#if unread} ({unread}){/if}</button>
+          on:click={() => (tab = "auto")}>{$t("js8.tab.auto")}{#if auto.config.autoreply || auto.config.hb_mode} ●{/if}</button>
+        <button class="small" class:on={tab === "inbox"} on:click={openInbox}>{$t("js8.tab.inbox")}{#if unread} ({unread}){/if}</button>
       {/if}
     </div>
   </div>
@@ -131,7 +131,7 @@
   {#if tab === "chat"}
     <div class="convs">
       {#each conversations as c}
-        <button class="chip" class:on={conversation === c} on:click={() => (conversation = c)}>{c === ALL ? "Alle" : c}</button>
+        <button class="chip" class:on={conversation === c} on:click={() => (conversation = c)}>{c === ALL ? $t("js8.all") : c}</button>
       {/each}
     </div>
     <div class="chat" bind:this={chatBox} on:scroll={onChatScroll}>
@@ -139,24 +139,24 @@
         <div class="msg" class:mine={!!me && m.sender === me} class:tome={!!me && m.to === me}
           class:open={!m.closed} class:pick={!!onPick && isCall(m.sender) && m.sender !== me}
           on:click={() => pick(m.sender, m.freq_hz)} on:keydown={() => {}} role="button" tabindex="-1">
-          <span class="dim">{fmtUtc(m.utc)} · {m.freq_hz} Hz · {m.snr_db} dB · {m.speed}</span>
+          <span class="dim">{fmtUtc(m.utc)} · {$fmt.hz(m.freq_hz)} Hz · {$fmt.num(m.snr_db)} dB · {m.speed}</span>
           <div class="text">{m.text}{#if !m.closed}<span class="dim"> ▸</span>{/if}</div>
         </div>
       {:else}
-        <div class="dim">Noch keine JS8-Nachrichten — jede Periode wird nach ihrem Ende ausgewertet.</div>
+        <div class="dim">{$t("js8.chat.empty")}</div>
       {/each}
     </div>
   {:else if tab === "band"}
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Hz</th><th>UTC</th><th>dB</th><th>Speed</th><th>Letzter Rahmen</th></tr></thead>
+        <thead><tr><th>Hz</th><th>UTC</th><th>dB</th><th>{$t("js8.col.speed")}</th><th>{$t("js8.col.last_frame")}</th></tr></thead>
         <tbody>
           {#each activity as { p, d }}
             <tr class:pick={!!onPick && isCall(senderOf(d.text))} on:click={() => pick(senderOf(d.text), d.freq_hz)}>
-              <td>{d.freq_hz}</td><td>{fmtUtc(p.utc)}</td><td>{d.snr_db}</td><td>{p.speed}</td><td class="txt">{d.text}</td>
+              <td>{$fmt.hz(d.freq_hz)}</td><td>{fmtUtc(p.utc)}</td><td>{$fmt.num(d.snr_db)}</td><td>{p.speed}</td><td class="txt">{d.text}</td>
             </tr>
           {:else}
-            <tr><td colspan="5" class="dim">Noch keine Aktivität.</td></tr>
+            <tr><td colspan="5" class="dim">{$t("js8.band.empty")}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -164,62 +164,59 @@
   {:else if tab === "auto" && auto}
     <div class="auto">
       <p class="dim warn">
-        Automatische Aussendungen (JS8Call-Regeln): alles startet aus. Gesendet wird nur mit verbundenem TX im
-        JS8-Modus, über dieselbe Kette wie von Hand (Band, Leistungsdeckel, NOTAUS). Ohne Bedienung für
-        {auto.config.idle_watchdog_min} min oder ohne verbundenen Browser schaltet sich alles ab. Höchstens
-        {auto.auto_max_per_hour} automatische Aussendungen pro Stunde.
+        {$t("js8.auto.intro", { idle: $fmt.num(auto.config.idle_watchdog_min), max: $fmt.num(auto.auto_max_per_hour) })}
       </p>
       {#if auto.watchdog}
-        <p class="err">Watchdog ausgelöst — Automatik aus. Jede Bedienung hebt ihn auf; die Schalter bleiben aus.</p>
+        <p class="err">{$t("js8.auto.watchdog")}</p>
       {/if}
-      {#if !txReady}<p class="dim">TX nicht im JS8-Modus verbunden: Antworten bleiben in der Warteschlange.</p>{/if}
+      {#if !txReady}<p class="dim">{$t("js8.auto.tx_not_ready")}</p>{/if}
       <div class="grid">
         <label><input type="checkbox" checked={auto.config.autoreply}
-          on:change={(e) => setCfg("autoreply", checked(e))} /> Autoreply</label>
+          on:change={(e) => setCfg("autoreply", checked(e))} /> {$t("js8.auto.autoreply")}</label>
         <label><input type="checkbox" checked={auto.config.confirm}
-          on:change={(e) => setCfg("confirm", checked(e))} /> Vor dem Senden bestätigen (90 s)</label>
+          on:change={(e) => setCfg("confirm", checked(e))} /> {$t("js8.auto.confirm")}</label>
         <label><input type="checkbox" checked={auto.config.hb_mode}
-          on:change={(e) => setCfg("hb_mode", checked(e))} /> Heartbeat-Modus</label>
-        <label>Heartbeat alle
+          on:change={(e) => setCfg("hb_mode", checked(e))} /> {$t("js8.auto.hb_mode")}</label>
+        <label>{$t("js8.auto.hb_every")}
           <select value={String(auto.config.hb_interval_min)} on:change={(e) => setCfg("hb_interval_min", Number(value(e)))}>
-            {#each HB_CHOICES as m}<option value={String(m)}>{m ? `${m} min` : "aus"}</option>{/each}
+            {#each HB_CHOICES as m}<option value={String(m)}>{m ? `${m} min` : $t("common.off")}</option>{/each}
             {#if !HB_CHOICES.includes(auto.config.hb_interval_min)}
               <option value={String(auto.config.hb_interval_min)}>{auto.config.hb_interval_min} min</option>
             {/if}
           </select></label>
         <label><input type="checkbox" checked={auto.config.hb_ack}
-          on:change={(e) => setCfg("hb_ack", checked(e))} /> Heartbeats beantworten (HB-ACK)</label>
+          on:change={(e) => setCfg("hb_ack", checked(e))} /> {$t("js8.auto.hb_ack")}</label>
         <label><input type="checkbox" checked={auto.config.relay}
-          on:change={(e) => setCfg("relay", checked(e))} /> Relay / Nachrichten für andere speichern</label>
-        <label>INFO <input type="text" value={auto.config.info} maxlength="60" placeholder="leer = keine Antwort auf INFO?"
+          on:change={(e) => setCfg("relay", checked(e))} /> {$t("js8.auto.relay")}</label>
+        <label>INFO <input type="text" value={auto.config.info} maxlength="60" placeholder={$t("js8.auto.info_placeholder")}
           on:change={(e) => setCfg("info", value(e).toUpperCase())} /></label>
-        <label>Idle-Watchdog <input type="number" min="1" max="60" value={auto.config.idle_watchdog_min}
+        <label>{$t("js8.auto.idle")} <input type="number" min="1" max="60" value={auto.config.idle_watchdog_min}
           on:change={(e) => setCfg("idle_watchdog_min", Number(value(e)))} /> min</label>
       </div>
       <div class="row">
-        <button class="small" disabled={!txReady} on:click={() => onAuto?.("heartbeat_now")}>Heartbeat jetzt</button>
+        <button class="small" disabled={!txReady} on:click={() => onAuto?.("heartbeat_now")}>{$t("js8.auto.hb_now")}</button>
         <button class="small" disabled={!auto.queue.length && !auto.pending.length}
-          on:click={() => onAuto?.("clear_queue")}>Warteschlange leeren</button>
+          on:click={() => onAuto?.("clear_queue")}>{$t("js8.auto.clear_queue")}</button>
         <span class="dim">
-          {auto.auto_last_hour}/{auto.auto_max_per_hour} automatisch in der letzten Stunde
-          {#if auto.hb_next}· nächster Heartbeat {fmtEpoch(auto.hb_next)} UTC{/if}
+          {$t("js8.auto.per_hour", { n: $fmt.num(auto.auto_last_hour), max: $fmt.num(auto.auto_max_per_hour) })}
+          {#if auto.hb_next}· {$t("js8.auto.next_hb", { time: $fmt.utc(auto.hb_next) })}{/if}
         </span>
       </div>
       {#each auto.pending as p (p.id)}
         <div class="confirm">
-          <span>Senden? <b>{p.text}</b> <span class="dim">({p.expires_in_s} s)</span></span>
-          <button class="small" on:click={() => onAuto?.("confirm", { id: p.id, yes: true })}>Ja</button>
-          <button class="small" on:click={() => onAuto?.("confirm", { id: p.id, yes: false })}>Nein</button>
+          <span>{$t("js8.auto.ask")} <b>{p.text}</b> <span class="dim">({p.expires_in_s} s)</span></span>
+          <button class="small" on:click={() => onAuto?.("confirm", { id: p.id, yes: true })}>{$t("js8.auto.yes")}</button>
+          <button class="small" on:click={() => onAuto?.("confirm", { id: p.id, yes: false })}>{$t("js8.auto.no")}</button>
         </div>
       {/each}
       {#each auto.queue as q (q.id)}
-        <div class="dim">In der Warteschlange: {q.text}</div>
+        <div class="dim">{$t("js8.auto.queued", { text: q.text })}</div>
       {/each}
       {#each suggestions as sgt (sgt.id)}
         {#if !pendingById.has(Number(sgt.id))}
           <div class="suggest">
-            <span class="dim">Antwortvorschlag (Autoreply aus):</span> <b>{sgt.text}</b>
-            {#if onUseText}<button class="small" on:click={() => onUseText?.(String(sgt.text))}>Ins Sendefeld</button>{/if}
+            <span class="dim">{$t("js8.auto.suggestion")}</span> <b>{sgt.text}</b>
+            {#if onUseText}<button class="small" on:click={() => onUseText?.(String(sgt.text))}>{$t("js8.auto.use_text")}</button>{/if}
           </div>
         {/if}
       {/each}
@@ -230,17 +227,17 @@
   {:else if tab === "inbox"}
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Typ</th><th>UTC</th><th>Von</th><th>An</th><th>Text</th><th></th></tr></thead>
+        <thead><tr><th>{$t("js8.inbox.type")}</th><th>UTC</th><th>{$t("js8.inbox.from")}</th><th>{$t("js8.inbox.to")}</th><th>{$t("js8.inbox.text")}</th><th></th></tr></thead>
         <tbody>
           {#each inbox as m (m.id)}
             <tr>
-              <td>{m.type === "UNREAD" ? "an mich" : m.type === "STORE" ? "gespeichert" : m.type === "DELIVERED" ? "abgeholt" : m.type}</td>
+              <td>{INBOX_KEYS[m.type] ? $t(INBOX_KEYS[m.type]) : m.type}</td>
               <td>{m.utc}</td><td><b>{m.from}</b>{#if m.path && m.path !== m.from}<span class="dim"> ({m.path})</span>{/if}</td>
               <td>{m.to}</td><td class="txt">{m.text}</td>
-              <td><button class="small" on:click={() => onAuto?.("inbox_delete", { id: m.id })}>Löschen</button></td>
+              <td><button class="small" on:click={() => onAuto?.("inbox_delete", { id: m.id })}>{$t("common.delete")}</button></td>
             </tr>
           {:else}
-            <tr><td colspan="6" class="dim">Keine Nachrichten.</td></tr>
+            <tr><td colspan="6" class="dim">{$t("js8.inbox.empty")}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -248,15 +245,15 @@
   {:else}
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Call</th><th>Grid</th><th>dB</th><th>Hz</th><th>UTC</th><th>Zuletzt</th></tr></thead>
+        <thead><tr><th>Call</th><th>Grid</th><th>dB</th><th>Hz</th><th>UTC</th><th>{$t("js8.col.latest")}</th></tr></thead>
         <tbody>
           {#each stations as s (s.call)}
             <tr class:pick={!!onPick && s.call !== me} on:click={() => pick(s.call, s.freq)}>
-              <td><b>{s.call}</b></td><td>{s.grid}</td><td>{s.snr}</td><td>{s.freq}</td><td>{fmtEpoch(s.last)}</td>
+              <td><b>{s.call}</b></td><td>{s.grid}</td><td>{$fmt.num(s.snr)}</td><td>{$fmt.hz(s.freq)}</td><td>{$fmt.utc(s.last)}</td>
               <td class="txt">{s.text}</td>
             </tr>
           {:else}
-            <tr><td colspan="6" class="dim">Noch keine Stationen gehört.</td></tr>
+            <tr><td colspan="6" class="dim">{$t("js8.stations.empty")}</td></tr>
           {/each}
         </tbody>
       </table>
@@ -274,12 +271,14 @@
   }
   .head {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
   }
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
   }
   button.small {
@@ -320,10 +319,10 @@
     word-break: break-word;
   }
   .msg.mine {
-    border-left-color: var(--warn, #f5c211);
+    border-left-color: var(--accent);
   }
   .msg.tome {
-    background: #5c3d0f;
+    background: var(--accent-dim);
   }
   .msg.open .text {
     color: var(--text-dim);
@@ -337,7 +336,7 @@
   .table-wrap {
     flex: 1;
     min-height: 0;
-    overflow-y: auto;
+    overflow: auto;
   }
   table {
     width: 100%;
@@ -363,6 +362,7 @@
     width: 1%;
   }
   .txt {
+    min-width: 10em;
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -370,7 +370,7 @@
     color: var(--danger);
   }
   button.alert {
-    border-color: var(--warn, #f5c211);
+    border-color: var(--danger);
   }
   .auto {
     flex: 1;
@@ -406,7 +406,7 @@
     flex-wrap: wrap;
     font-family: var(--mono);
     padding: 2px 6px;
-    border-left: 3px solid var(--warn, #f5c211);
+    border-left: 3px solid var(--accent);
   }
   .log {
     font-family: var(--mono);
@@ -416,11 +416,44 @@
     margin: 0;
   }
   .warn {
-    border-left: 3px solid var(--warn, #f5c211);
+    border-left: 3px solid var(--danger);
     padding-left: 6px;
   }
   .dim {
     color: var(--text-dim);
     font-size: 0.75rem;
+  }
+  @media (pointer: coarse) {
+    button.small,
+    .chip {
+      min-width: 44px;
+      min-height: 44px;
+      font-size: 0.8rem;
+    }
+    .msg.pick {
+      min-height: 44px;
+    }
+    tbody td {
+      height: 44px;
+    }
+    .auto .grid label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+    }
+    .auto input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+    }
+    .auto select,
+    .auto input[type="text"],
+    .auto input[type="number"] {
+      min-height: 44px;
+    }
+    .auto input[type="text"] {
+      flex: 1;
+      min-width: 0;
+    }
   }
 </style>
