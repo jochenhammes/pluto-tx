@@ -304,7 +304,9 @@ class PlutoTxFlowgraph(gr.top_block):
         self._soundcard_sink = audio_devices.open_output_device(config.AUDIO_RATE, self._soundcard_audio_device)
 
         # --- Sources ---------------------------------------------------
-        self.mic_source = audio_devices.open_input_device(config.AUDIO_RATE, audio_device)
+        # audio_device None: the caller brings its own microphone (Web-TRX) and no sound card may be held for one.
+        self.mic_source = (blocks.null_source(gr.sizeof_float) if audio_device is None
+                           else audio_devices.open_input_device(config.AUDIO_RATE, audio_device))
         self.wav_path = wav_path or _default_wav_path()
         file_mono = self._build_file_source(self.wav_path)
         # blocks.wavfile_source (inside _build_file_source() above) has no

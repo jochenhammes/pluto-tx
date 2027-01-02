@@ -5,6 +5,7 @@ serial port records the DTR/RTS lines -- an AIOC keys exactly on DTR=1 and RTS=0
 """
 import asyncio
 import time
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -16,9 +17,9 @@ except RuntimeError as e:  # no pluto-tx checkout, see pluto_path.py
     pytest.skip(str(e), allow_module_level=True)
 
 from gnuradio import analog, blocks, gr
-
 from pluto_tx import aioc_ptt, audio_devices
 from pluto_tx.devices import aioc as aioc_device
+
 from web_trx import modes
 from web_trx.session import AudioFrame, SessionError
 
@@ -28,7 +29,7 @@ MIC = AudioFrame(pcm16=(np.ones(4800, dtype="<i2") * 8000).tobytes(), sample_rat
 
 
 class FakeSerial:
-    ports: list = []
+    ports: ClassVar[list] = []
 
     def __init__(self, port=None):
         self.port = port
@@ -245,9 +246,10 @@ async def test_the_note_survives_a_restart(card, monkeypatch, tmp_path):
 # -- transmit ------------------------------------------------------------------------------------------------------
 
 async def test_connecting_does_not_key(card):
-    b, events = await ready_tx()
+    b, _ = await ready_tx()
     assert keyings() == 0
     assert card.outputs == [ALSA]
+    assert card.inputs == []  # no sound card is held for a server microphone
     await b.shutdown()
 
 
@@ -299,7 +301,7 @@ async def test_estop_while_keying(card, monkeypatch, after_s):
 
 async def test_missing_microphone_audio_releases(card, monkeypatch):
     monkeypatch.setattr(radio_backend, "MIC_SILENCE_UNKEY_S", 0.3)
-    b, events = await ready_tx()
+    b, _ = await ready_tx()
     await b.ptt(True)
     await asyncio.sleep(0.9)
     assert not b.keyed and not serial_keyed()
@@ -325,7 +327,7 @@ async def test_the_adapter_has_a_time_limit_of_its_own(card, monkeypatch):
     b, _ = await ready_tx()
     await b.ptt(True)
     assert serial_keyed()
-    time.sleep(0.6)  # blocks the event loop on purpose
+    time.sleep(0.6)  # noqa: ASYNC251 -- blocks the event loop on purpose
     assert not serial_keyed()
     await b.shutdown()
 
@@ -371,7 +373,7 @@ async def test_unplugging_releases_and_disconnects(card):
 async def test_losing_only_the_sound_card_releases_too(card, monkeypatch):
     present = [True]
     monkeypatch.setattr(aioc_device, "card_present", lambda alsa: present[0])
-    b, events = await ready_tx()
+    b, _ = await ready_tx()
     await b.ptt(True)
     present[0] = False
     await b._check_adapters()

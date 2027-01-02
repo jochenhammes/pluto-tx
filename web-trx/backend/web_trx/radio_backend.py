@@ -1804,6 +1804,9 @@ class GnuRadioBackend(SessionBackend):
         tb = PlutoTxFlowgraph(
             device_type=half_duplex.PARKED_TYPE if parked else st.device_type, connection=st.connection, frequency=st.freq_hz,
             mode=TX_MODES[mode], source=PlutoTxFlowgraph.SRC_MIC,
+            # The server's own microphone is replaced below anyway. With an AIOC it must not even be opened: on a
+            # machine without another sound card it would be the AIOC's, which the receiver needs.
+            audio_device=None if st.device_type == "aioc" else "",
             meshcore_preset_index=(params or {}).get("preset", 0) if mode == "meshcore" else 0,
         )
         try:
