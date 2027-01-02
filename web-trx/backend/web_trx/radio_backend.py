@@ -267,9 +267,27 @@ MIC_BLOCK_S = 0.01  # granularity of the paced mic source
 MIC_SOUND_CARD_BLOCK_S = 0.04
 MIC_SOUND_CARD_LEAD_S = 0.2
 
-DEVICE_LABELS = {"pluto": "PlutoSDR", "hackrf": "HackRF One", "rtlsdr": "RTL-SDR", "x6200": "Xiegu X6200"}
-RX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "rtlsdr", "x6200") if t in rx_devices.DEVICE_REGISTRY)
-TX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "x6200") if t in tx_devices.DEVICE_REGISTRY)
+# AIOC: a handheld radio on a USB adapter. It is tuned on the radio itself and demodulates itself, so its receive side is
+# the radio's audio passed through (pluto_advanced_rx/audio_passthrough.py) and not one of the SDR flowgraphs. Like
+# tx_devices, it only exists with pyserial installed.
+if "aioc" in tx_devices.DEVICE_REGISTRY:
+    from pluto_advanced_rx.audio_passthrough import AudioPassthroughFlowgraph
+    from pluto_advanced_rx.devices.aioc import AiocRxDevice
+    from pluto_tx.devices import aioc as aioc_device
+
+    rx_devices.DEVICE_REGISTRY.setdefault("aioc", AiocRxDevice)
+
+# What Web-TRX offers on a device, where that is less than the device class can do. The AIOC's data modes stay with the
+# Qt apps and the CLI; through a handheld's microphone input only FM voice is offered here.
+WEB_DEVICE_MODES = {"aioc": ("fm",)}
+AIOC_RX_HANG_S = 0.3  # the receiver stays muted this long after PTT, while the radio switches back
+AIOC_KEY_LIMIT_MARGIN_S = 5.0  # the adapter's own PTT time limit comes this long after the time-out timer
+RADIO_DEFAULT_FREQ_HZ = 145_500_000.0  # the frequency noted for a radio before the operator enters one
+
+DEVICE_LABELS = {"pluto": "PlutoSDR", "hackrf": "HackRF One", "rtlsdr": "RTL-SDR", "x6200": "Xiegu X6200",
+                 "aioc": "AIOC (Funkgerät)"}
+RX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "rtlsdr", "x6200", "aioc") if t in rx_devices.DEVICE_REGISTRY)
+TX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "x6200", "aioc") if t in tx_devices.DEVICE_REGISTRY)
 
 
 class _AudioTap(gr.sync_block):
@@ -363,6 +381,10 @@ class _Direction:
     gains: dict = field(default_factory=dict)
     tb: object | None = None  # AdvancedRxFlowgraph | PlutoTxFlowgraph
     power_by_device: dict = field(default_factory=dict)  # TX only: device_type -> last power
+    # A radio that is tuned by hand (AIOC): freq_hz is only the operator's note of it, for the log and the band plan.
+    # The frequency of the other kind of device waits in other_freq_hz.
+    radio_freq: bool = False
+    other_freq_hz: float | None = None
 
 
 class GnuRadioBackend(SessionBackend):
@@ -445,10 +467,15 @@ class GnuRadioBackend(SessionBackend):
                 "meshcore": {"presets": [{"name": p.name, "frequency_hz": p.frequency_hz, "phy_verified": p.phy_verified}
                                          for p in rx_config.MESHCORE_PRESETS]},
                 "map_tile_url": os.environ.get("WEB_TRX_MAP_TILE_URL", ""),
-                "rx_sample_rates": {t: list(rx_devices.DEVICE_REGISTRY[t].sample_rate_hz_choices)
+                "rx_sample_rates": {t: list(rx_devices.DEVICE_REGISTRY[t].sample_rate_hz_choices) if t != "aioc" else []
                                     for t in RX_DEVICE_TYPES},
                 "rx_gain": {t: _rx_gain_info(rx_devices.DEVICE_REGISTRY[t]) for t in RX_DEVICE_TYPES},
                 "rx_direct_sampling": [t for t in RX_DEVICE_TYPES if _supports_direct_sampling(t)],
+                # What a device can do at all; the browser shows the controls accordingly.
+                "rx_device_caps": {t: {"frequency_range_hz": _frequency_range(rx_devices.DEVICE_REGISTRY[t])}
+                                   for t in RX_DEVICE_TYPES},
+                "tx_device_caps": {t: {"frequency_range_hz": _frequency_range(tx_devices.DEVICE_REGISTRY[t]),
+                                       "power": _has_power(tx_devices.DEVICE_REGISTRY[t])} for t in TX_DEVICE_TYPES},
                 "ft8": {"tx": _tx_mode_available("ft8"), "rx_backends": ft8_rx_backends(),
                         "clock_synced": clock.ntp_synchronized()},
                 "js8": {"tx": _tx_mode_available("js8"), "rx_backends": js8_rx_backends() if JS8_AVAILABLE else [],
@@ -475,6 +502,13 @@ class GnuRadioBackend(SessionBackend):
 
     async def connect(self, direction: str, device_type: str, connection: str) -> None:
         device_cls = self._device_cls(direction, device_type)
+        if device_type == "aioc" and not (connection or "").strip():
+            # No fallback to a default port: /dev/ttyACM0 may just as well be something else.
+            connection = await asyncio.to_thread(aioc_device.find_single, direction == "tx")
+            if connection is None:
+                detail = "no single AIOC found -- search for devices and choose one"
+                raise SessionError(f"could not connect to {device_cls.display_name}: {detail}",
+                                   code="connect_failed", device=device_cls.display_name, detail=detail)
         connection = _resolve_connection(device_cls, connection)
         other = self.rx if direction == "tx" else self.tx
         # Probing opens the HackRF, which would stop the other side's stream. It is there: it is in use.
@@ -485,11 +519,26 @@ class GnuRadioBackend(SessionBackend):
                                code="connect_failed", device=device_cls.display_name, detail=str(error))
         await self.disconnect(direction)
         st = self._state(direction)
+        retuned = self._swap_frequency(direction, _frequency_range(device_cls) is None)
         st.device_type = device_type
         st.connection = connection
         self._save_settings()
+        if retuned:
+            await self._emit_event("tuned", {"direction": direction, "freq_hz": st.freq_hz})
         await self._sync_pluto_rate()
         await self._sync_shared_hackrf()
+
+    def _swap_frequency(self, direction: str, radio: bool) -> bool:
+        """An SDR's tuning and the frequency on a radio's dial are two different things: each keeps its own value."""
+        st = self._state(direction)
+        if radio == st.radio_freq:
+            return False
+        if direction == "rx" and self._freq_before_fixed is not None:
+            st.freq_hz, self._freq_before_fixed = self._freq_before_fixed, None
+        default = RADIO_DEFAULT_FREQ_HZ if radio else float((tx_config if direction == "tx" else rx_config).DEFAULT_FREQUENCY)
+        st.freq_hz, st.other_freq_hz = st.other_freq_hz or default, st.freq_hz
+        st.radio_freq = radio
+        return True
 
     def _pluto_rate_locked(self) -> int | None:
         """The rate the receiver has to run at, if RX and TX are both a Pluto. The AD9364 has one sample clock and the TX
@@ -568,13 +617,13 @@ class GnuRadioBackend(SessionBackend):
             return
         # Allowed while disconnected: kept and used by the next flowgraph build.
         st.freq_hz = freq_hz
-        if st.tb is not None:
+        if st.tb is not None and not st.radio_freq:
             await asyncio.to_thread(st.tb.set_frequency, freq_hz)
         self._save_settings()
 
     async def set_view_center(self, center_hz: float | None) -> tuple[float | None, float]:
         tb = self.rx.tb
-        if tb is None:
+        if tb is None or _is_audio_only(tb):
             return None, 0.0
         center = await asyncio.to_thread(tb.set_view_center, center_hz)
         if center is None or center_hz is None:
@@ -626,6 +675,8 @@ class GnuRadioBackend(SessionBackend):
         if direction == "tx" and name == "power":
             if st.device_type is None:
                 raise SessionError("tx: select a device first")
+            if not _has_power(tx_devices.DEVICE_REGISTRY[st.device_type]):
+                raise SessionError(f"tx: {st.device_type} has no power control, it is set on the radio")
             st.power_by_device[st.device_type] = float(value)
         else:
             st.gains[name] = value
@@ -653,7 +704,7 @@ class GnuRadioBackend(SessionBackend):
             return  # applied when the flowgraph is built
         else:
             await asyncio.to_thread(_apply_tx_gain, tb, name, value)
-            await self._emit_event("tx_power", _power_info(tb))
+            await self._emit_event("tx_power", _power_info(tb) or {"available": False})
 
     def _load_settings(self) -> None:
         if not self._settings_path or not os.path.exists(self._settings_path):
@@ -671,6 +722,9 @@ class GnuRadioBackend(SessionBackend):
                 st, d = self._state(direction), saved.get(direction, {})
                 st.freq_hz = float(d.get("freq_hz", st.freq_hz))
                 st.mode = d.get("mode")
+                st.radio_freq = bool(d.get("radio_freq"))
+                if d.get("other_freq_hz") is not None:
+                    st.other_freq_hz = float(d["other_freq_hz"])
                 st.mode_params = dict(d.get("mode_params") or {})
                 st.device_type = d.get("device_type")
                 if d.get("connected") and st.device_type and st.mode:
@@ -698,6 +752,7 @@ class GnuRadioBackend(SessionBackend):
             direction: {
                 # While such a mode holds the tuner, the operator's frequency is the one to keep.
                 "freq_hz": self._freq_before_fixed if st is self.rx and self._freq_before_fixed is not None else st.freq_hz,
+                "radio_freq": st.radio_freq, "other_freq_hz": st.other_freq_hz,
                 "mode": st.mode, "mode_params": st.mode_params,
                 "device_type": st.device_type,
                 "gains": {k: v for k, v in st.gains.items() if not (st is self.rx and k == self._fixed_gain_key)},
@@ -769,6 +824,11 @@ class GnuRadioBackend(SessionBackend):
         must not delay it). shutdown_safe() unkeys, stops the flowgraph and
         forces the device's safe state (Pluto: max attenuation, TX LO off)."""
         self._aprs_auto_ack = False  # first: nothing may answer anymore while the rest of this runs
+        if self.tx.device_type == "aioc" and self.tx.tb is not None:
+            try:
+                self.tx.tb.device.force_safe_state()  # PTT is a serial line: released at once, before anything is waited for
+            except Exception:  # E-STOP must not raise
+                logger.exception("releasing PTT failed during E-STOP")
         try:
             await self._cancel_ft8("estop", device_safe=True)
         except Exception:  # E-STOP must not raise
@@ -804,8 +864,11 @@ class GnuRadioBackend(SessionBackend):
 
                 PlutoSafety(connection or tx_config.DEFAULT_URI).force_safe_state()
                 return
+            if device_type == "aioc":
+                tx_devices.DEVICE_REGISTRY[device_type].release(connection)  # no sound card needed for that
+                return
             tb = PlutoTxFlowgraph(device_type=device_type, connection=connection, frequency=self.tx.freq_hz,
-                                  mode=PlutoTxFlowgraph.MODE_NFM, source=PlutoTxFlowgraph.SRC_MIC)
+                                  mode=PlutoTxFlowgraph.MODE_FM, source=PlutoTxFlowgraph.SRC_MIC)
             tb.shutdown_safe()
 
         await asyncio.to_thread(safe)
@@ -956,7 +1019,8 @@ class GnuRadioBackend(SessionBackend):
             st.mode_params = dict(params)
             if st.freq_hz != tuning_before[0]:
                 await self._emit_event("tuned", {"direction": "rx", "freq_hz": st.freq_hz})
-            await self._emit_event("rx_fft_zoom", {"value": st.tb.fft_probe.zoom})
+            if not _is_audio_only(st.tb):
+                await self._emit_event("rx_fft_zoom", {"value": st.tb.fft_probe.zoom})
 
     async def _fixed_tune_rx_gain(self, mode: str) -> None:
         """ADS-L/ADS-B on an RTL-SDR whose operator never chose a gain: a usable value instead of the 20 dB default,
@@ -976,8 +1040,27 @@ class GnuRadioBackend(SessionBackend):
             st.gains.pop(key, None)
             await self._emit_event("rx_gain", {"name": key.removeprefix("stage:"), "value": self._fixed_gain_default})
 
+    def _build_rx_audio(self):
+        """The radio's audio as it comes: no channel, no waterfall. The level is that of the audio."""
+        st = self.rx
+        cls = rx_devices.DEVICE_REGISTRY[st.device_type]
+        tb = AudioPassthroughFlowgraph(cls(st.connection, st.freq_hz, cls.default_sample_rate_hz, None))
+        try:
+            decim = gr_filter.rational_resampler_fff(1, AUDIO_DECIMATION)
+            tap = _AudioTap(self._deliver_audio)
+            tb.connect(tb.nf_gain, decim, tap)
+            tb.web_trx_audio_tap = (decim, tap)  # see _build_rx
+            tb.web_trx_level_probe = tb.level_probe
+            tb.start()
+        except Exception:
+            tb.shutdown()
+            raise
+        return tb
+
     def _build_rx(self, mode: str, params: dict):
         st = self.rx
+        if st.device_type == "aioc":
+            return self._build_rx_audio()
         gain_mode, manual_gain_db, gain_values = _rx_gain_build_args(
             rx_devices.DEVICE_REGISTRY[st.device_type], st.gains)
         if mode == "jtty":
@@ -1082,12 +1165,38 @@ class GnuRadioBackend(SessionBackend):
         if tb is not None:
             await asyncio.to_thread(tb.shutdown)
 
+    async def _check_adapters(self) -> None:
+        """An AIOC that was unplugged: release PTT (the adapter may only have lost its sound card) and let go of it."""
+        for direction, st in (("tx", self.tx), ("rx", self.rx)):
+            tb = st.tb
+            if tb is None or st.device_type != "aioc":
+                continue
+            reason = tb.device.lost()
+            if reason is None or st.tb is not tb:
+                continue
+            logger.error("%s: AIOC lost: %s", direction, reason)
+            if direction == "tx":
+                was_keyed, mode = self.keyed, self.tx.mode
+                tb.device.force_safe_state()  # before anything that may block on a device that is gone
+                self._ptt_releases += 1
+                self._cancel_tx_tasks()
+            await self._emit_event("error", {"message": f"{direction}: AIOC disconnected ({reason})",
+                                             "code": "adapter_lost", "direction": direction})
+            await self.disconnect(direction)
+            if direction == "tx" and was_keyed:
+                await self._emit_event("unkeyed", {"mode": mode})
+            await self._emit_event("disconnected", {"direction": direction, "reason": "device_lost"})
+
     async def _rig_follow_loop(self) -> None:
         """A transceiver can be retuned on its front panel: the frequency shown here follows, in both directions, as it is one radio."""
         while True:
             await asyncio.sleep(RIG_FOLLOW_PERIOD_S)
             await self._follow_rig_frequency()
             await self._check_rig_ptt()
+            try:
+                await self._check_adapters()
+            except Exception:  # the next round tries again
+                logger.exception("checking the AIOC failed")
 
     async def _check_rig_ptt(self) -> None:
         tb = self.tx.tb
@@ -1112,7 +1221,7 @@ class GnuRadioBackend(SessionBackend):
         while True:
             await asyncio.sleep(period_s)
             tb = self.rx.tb
-            if tb is None:
+            if tb is None or _is_audio_only(tb):
                 continue
             try:
                 # Every row made since the last poll, not only the newest: the probe makes ~30 rows/s,
@@ -1172,10 +1281,19 @@ class GnuRadioBackend(SessionBackend):
                 last_pilot = None
 
     def _deliver_audio(self, pcm16: bytes, channels: int = 1) -> None:
-        if not self._squelch_open or _rx_silent(self.rx.mode):
+        if not self._squelch_open or _rx_silent(self.rx.mode) or self._muted_by_own_transmission():
             return  # the browser's player just runs dry (silence), no bandwidth used
         rate = WFM_AUDIO_RATE_HZ if channels == 2 else AUDIO_RATE_HZ
         self._from_gr_thread(self._on_audio(AudioFrame(pcm16=pcm16, sample_rate_hz=rate, channels=channels)))
+
+    def _muted_by_own_transmission(self) -> bool:
+        """The AIOC's receive audio while its PTT is down: the radio is not receiving, whatever the sound card says."""
+        if not _is_audio_only(self.rx.tb) or self.tx.device_type != "aioc":
+            return False
+        if self.keyed or self._keying:
+            return True
+        device = getattr(self.tx.tb, "device", None)
+        return device is not None and device.ptt_busy(AIOC_RX_HANG_S)
 
     def _on_pocsag_message(self, msg: dict) -> None:
         if msg.get("uncorrectable"):
@@ -1628,6 +1746,8 @@ class GnuRadioBackend(SessionBackend):
             raise SessionError("tx: FT8 series is armed -- cancel it first")
         await self._cancel_js8("mode_change")  # a mode change ends a running JS8 message
         st = self.tx
+        if st.device_type == "aioc":
+            params = {}  # deviation, pre-emphasis and CTCSS/DCS are the radio's business
         async with self._tx_lock:
             tuned_before = st.freq_hz
             if mode == "meshcore":
@@ -1665,7 +1785,7 @@ class GnuRadioBackend(SessionBackend):
             st.mode_params = dict(params)
         if st.freq_hz != tuned_before:
             await self._emit_event("tuned", {"direction": "tx", "freq_hz": st.freq_hz})
-        await self._emit_event("tx_power", _power_info(st.tb))
+        await self._emit_event("tx_power", _power_info(st.tb) or {"available": False})
 
     def _browser_mic(self, tb) -> _BrowserMicSource:
         if tb.device.is_audio_only():
@@ -1698,6 +1818,8 @@ class GnuRadioBackend(SessionBackend):
             tb.disconnect(tb.mic_source, (tb.source_selector, PlutoTxFlowgraph.SRC_MIC))
             tb.connect(mic, (tb.source_selector, PlutoTxFlowgraph.SRC_MIC))
             tb.web_trx_mic_source = mic  # see _build_rx: connect() keeps no Python reference
+            if st.device_type == "aioc":
+                tb.device.set_key_limit(self._tx_timeout_s + AIOC_KEY_LIMIT_MARGIN_S)
             # The slider always spans the device's whole range (Pluto: up to
             # 0 dB attenuation) -- unlike pluto-tx's GUI there's no separate
             # unlock; the safe default only applies after a restart (see
@@ -1870,8 +1992,20 @@ class GnuRadioBackend(SessionBackend):
                 await asyncio.to_thread(tb.key_ptt)
             except ValueError as e:  # a refusal from the flowgraph, before any RF
                 raise SessionError(str(e)) from e
+            except Exception:
+                # It may have failed with PTT already down.
+                with contextlib.suppress(Exception):
+                    await asyncio.to_thread(tb.device.force_safe_state)
+                raise
             finally:
                 self._keying = False
+            if self.tx.tb is not tb:
+                # E-STOP while key_ptt() ran in its thread: estop()'s shutdown_safe() may have finished before it.
+                try:
+                    await asyncio.to_thread(tb.shutdown_safe)
+                except Exception:
+                    logger.exception("shutdown_safe() after an E-STOP during keying failed")
+                return
             self.keyed = True
             self._keyed_at = self._last_mic_at = time.monotonic()
         await self._emit_event("keyed", {"mode": mode})
@@ -2152,7 +2286,12 @@ class GnuRadioBackend(SessionBackend):
             self.keyed = False
             tb = self.tx.tb
             if tb is not None:
-                await asyncio.to_thread(tb.unkey_ptt)
+                try:
+                    await asyncio.to_thread(tb.unkey_ptt)
+                except Exception:
+                    with contextlib.suppress(Exception):
+                        await asyncio.to_thread(tb.device.force_safe_state)
+                    raise
                 if self.tx.mode in ("dmr", "dstar", "c4fm"):
                     # The end of the superframe and the terminator, then RF down -- pluto_cli.runtime._tail_wait_tx().
                     deadline = time.monotonic() + tx_config.DV_TAIL_TIMEOUT_S
@@ -2254,12 +2393,30 @@ def _rx_mode_available(mode: str) -> bool:
             "dstar": RX_DSTAR_AVAILABLE, "c4fm": RX_C4FM_AVAILABLE}.get(mode, True)
 
 
+def _frequency_range(device_cls) -> list | None:
+    """None: the program cannot tune this device (a radio tuned by hand)."""
+    low, high = device_cls.frequency_range_hz
+    return [low, high] if high else None
+
+
+def _has_power(device_cls) -> bool:
+    return any(stage.max_value > stage.min_value for stage in device_cls.power_stages)
+
+
+def _is_audio_only(tb) -> bool:
+    return getattr(tb, "audio_only", False) is True
+
+
 def _device_receives(device_type: str, mode: str) -> bool:
+    if mode not in WEB_DEVICE_MODES.get(device_type, (mode,)):
+        return False
     supported = rx_devices.DEVICE_REGISTRY[device_type].supported_rx_modes
     return supported is None or mode in supported
 
 
 def _device_sends(device_type: str, mode: str) -> bool:
+    if mode not in WEB_DEVICE_MODES.get(device_type, (mode,)):
+        return False
     return tx_devices.DEVICE_REGISTRY[device_type].supports_mode(PlutoTxFlowgraph.MODE_NAMES[TX_MODES[mode]])
 
 
@@ -2367,6 +2524,8 @@ def _apply_rx_gain(tb, name: str, value) -> None:
             tb.set_manual_gain(float(value))
         else:
             tb.device.set_gain(stage.name, value)
+    elif _is_audio_only(tb) and name in ("fft_zoom", "fft_avg", "fft_size", "freq_correction_ppm"):
+        pass  # no waterfall, no oscillator
     elif name == "fft_zoom":
         tb.set_fft_zoom(max(1, min(int(value), FFT_ZOOM_MAX)))
     elif name == "fft_avg":
@@ -2505,8 +2664,11 @@ def _tx_problem(tb, mode: str) -> str | None:
     return None
 
 
-def _power_info(tb) -> dict:
+def _power_info(tb) -> dict | None:
+    """None: the device has no power control."""
     stage = tb.device.primary_stage
+    if not _has_power(type(tb.device)):
+        return None
     return {
         "label": stage.label, "unit": stage.unit, "min": stage.min_value,
         "ceiling": tb.power_ceiling, "value": tb.target_power,
@@ -2556,6 +2718,7 @@ def _json_safe(value):
 
 def _snapshot_direction(st: _Direction, keyed: bool) -> dict:
     return {
+        "radio_freq": st.radio_freq,
         "device_type": st.device_type,
         "connection": st.connection,
         "mode": st.mode,

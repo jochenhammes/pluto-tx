@@ -265,6 +265,12 @@ class SessionBackend(abc.ABC):
         """Safe teardown, idempotent -- called on server shutdown."""
 
 
+def _same_kind_of_frequency(rx: dict, tx: dict) -> bool:
+    """A transmitter only follows a receiver of its own kind: the frequency noted for a radio tuned by hand (AIOC)
+    says nothing about where an SDR is tuned, and the other way round."""
+    return bool(rx.get("radio_freq")) == bool(tx.get("radio_freq"))
+
+
 class SessionManager:
     """Owns the radios (one "rig" per receiver, the first one also has the transmitter) and every connected browser.
 
@@ -840,7 +846,7 @@ class SessionManager:
         if not coupling["coupled"] or rig is None:
             return
         rx = rig.snapshot()["rx"]
-        if rx.get("mode") in NO_COUPLING_RX_MODES:
+        if rx.get("mode") in NO_COUPLING_RX_MODES or not _same_kind_of_frequency(rx, self.backend.snapshot()["tx"]):
             return
         offset = tx_freq_hz - rx["freq_hz"]
         if abs(offset - coupling["offset_hz"]) >= 1.0:
@@ -859,6 +865,8 @@ class SessionManager:
             if rx.get("mode") in NO_COUPLING_RX_MODES:
                 return
             tx = self.backend.snapshot()["tx"]
+            if not _same_kind_of_frequency(rx, tx):
+                return
             if tx.get("keyed") or tx.get("ft8_armed") or tx.get("js8_armed") or tx.get("mode") == "meshcore":
                 return
             target = rx["freq_hz"] + coupling["offset_hz"]
