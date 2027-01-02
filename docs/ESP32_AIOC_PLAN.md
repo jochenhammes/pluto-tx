@@ -134,3 +134,17 @@ Browser von einem Menschen beurteilt (geprüft wurde mit eingespielten Tönen).
   Plan gedacht dient `half_duplex.py` nur als Vorbild: der Wechsel hängt nicht an der PTT.
 - **Ohne Board getestet** (`tests/test_esp32_web.py`): Umschalten, Sperren der PTT, Fehler beim Laden, fehlende
   Bestätigung, NOTAUS auch während des Ladens, Trennen, Prozessende, gleichmäßiger Ton.
+
+## Frequenzgrenzen des ESP32-S3 (2027-01-02, ein Board, Raumtemperatur, Firmware 4047d3f)
+
+- **Synthesizer:** rastet von etwa 1837,3 bis 2784,5 MHz ein (1 MHz-Schritte, Ränder in 50/100 kHz). Die Firmware
+  erlaubt 1841,667 bis 2790 MHz; von 2784,6 MHz an rastet dieses Board nicht mehr ein und die Firmware meldet den
+  Fehler. Unter 1841,667 MHz nur mit einer Testfirmware ohne diese Grenze probiert.
+- **Auf der Sollfrequenz:** von 1840 bis 2784 MHz an den Oberwellen des 40 MHz-Quarzes geprüft (auf etwa 200 Hz); der
+  Quarz selbst liegt gegen den HackRF etwa 1 bis 2,5 ppm hoch. Unter 1840 MHz nicht nachgewiesen.
+- **Empfang von außen:** Mobilfunk- und WLAN-Signale zwischen 1860 und 2690 MHz sichtbar; HackRF-Träger mit DA2JH bei
+  2320,05, 2385,0 und 2449,95 MHz. Empfindlichkeit außerhalb von 13 cm nicht gemessen.
+- **Senden:** die Sende-Firmware nimmt nur 2320,000 bis 2450,000 MHz an; auf Sendung geprüft bei 2320,05, 2385,0 und
+  2449,95 MHz. Bei manchen Frequenzen landet der Sender bis 8 kHz daneben (PLL-Wort, 12 % der 1 kHz-Raster mehr als
+  1 kHz), pluto-tx meldet das im Log. Außerhalb von 13 cm wurde nichts abgestrahlt.
+- Die im Projekt `esp32-sdr-trx` genannte Lücke bei 2210 bis 2219 MHz gab es auf diesem Board nicht.
