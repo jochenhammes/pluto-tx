@@ -623,7 +623,7 @@ class GuiTests(Base):
         self.assertEqual(w.estop_button.text(), "E-STOP")
 
     def test_controls_follow_the_device(self):
-        from pluto_tx import gui
+        from pluto_tx import gui, jtty_codec
         from pluto_tx.flowgraph import PlutoTxFlowgraph as F
         w = gui.MainWindow("x")
         self.addCleanup(w.close)
@@ -636,7 +636,8 @@ class GuiTests(Base):
         self.assertEqual((w.freq_spin.minimum(), w.freq_spin.maximum()), (1.8, 54.0))
         for combo, mode in ((w.digimode_combo, F.MODE_POCSAG), (w.digimode_combo, F.MODE_APRS), (w.mode_combo, F.MODE_FM), (w.mode_combo, F.MODE_M17)):
             self.assertFalse(combo.model().item(combo.findData(mode)).isEnabled(), mode)
-        self.assertTrue(w.digimode_combo.model().item(w.digimode_combo.findData(F.MODE_JTTY)).isEnabled())
+        jtty = w.digimode_combo.model().item(w.digimode_combo.findData(F.MODE_JTTY))
+        self.assertEqual(jtty.isEnabled(), jtty_codec.available())   # this radio can send it, where the codec is
         self.assertEqual(w._current_mode, F.MODE_SSB)   # was FM, which this radio cannot send
         self.assertIn("CAT", w.device_label.text())
         w.device_type_combo.setCurrentIndex(w.device_type_combo.findData("soundcard"))
