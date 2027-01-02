@@ -31,7 +31,7 @@ Empfängerton per Hüllkurve mit dem Original verglichen, 1,0 = gleich):
 | Test | Ergebnis |
 |---|---|
 | Pluto → HackRF | ja: Rufzeichen, Text, Sprache 0,93 |
-| HackRF → Pluto | ja bei 10 oder 16 dB Verstärkung (0,93–0,94); bei 30 dB übersteuert, Ruf zerfällt |
+| HackRF → Pluto | ja (0,93–0,94), aber nicht zuverlässig: bei 10 und 30 dB je 3 von 5 Läufen gescheitert (siehe unten) |
 | Verstimmung (HackRF-Empfang) | ±1 und ±2 kHz alles; −3 kHz Sprache zerstört, +3 kHz Kopf verpasst; ±4 kHz nichts |
 | drei Durchgänge in einer Sitzung | ja |
 | DMR-Gegenprobe Pluto → HackRF | ja |
@@ -49,9 +49,28 @@ zweimal gleich kam), und bei `--json` standen `U`/`O`-Marken von GNU Radio vor E
 | Verstimmung | ±1 und ±2 kHz alles (0,91–0,93); +3 kHz ja; −3 kHz Sprache zerstört, Ziel fehlt; ±4 kHz nichts |
 | `--narrow`, Pluto → HackRF | ja, 0,90 |
 
-Der Empfang brauchte dabei 100–220 % eines Prozessorkerns (D-STAR und C4FM; nicht mit FM verglichen).
+Die Prozessorlast des Pluto-Empfangs ist bei D-STAR und C4FM dieselbe wie bei FM (rund 230 % eines Kerns).
 
-**Offen:** die [Funktests](#funktests) der Erkennung; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+**Aussetzer beim Pluto-Empfang** (Nachtrag; die frühere Deutung „bei 30 dB übersteuert“ war falsch): Von 12 Läufen
+bei 10 dB scheiterten 6, davon 5 mit `O` während der Aussendung; alle gelungenen ohne. Die Pluto-Quelle verliert also
+Abtastwerte. Ein Verlust kostete 33 bis 133 von 292 Sprachblöcken, oft kam der Ruf ein zweites Mal. Das lag zum großen
+Teil am Empfänger, der das Synchronwort nur am erwarteten Platz suchte. Er findet es jetzt im ganzen Rahmen wieder
+(D-STAR und C4FM): mit herausgeschnittenen Stücken von 10 bis 600 ms gehen zusätzlich höchstens 0,3 s verloren, meist
+unter 0,1 s, und der Ruf erscheint einmal. Das ist nachgestellt, noch nicht über Funk geprüft. Die Verluste selbst
+bleiben, ebenso ein Fehlschlag ohne `O`, dessen Ursache offen ist.
+
+**Erkennung über Funk** (Stand wie ce5fe89):
+
+| Test | Ergebnis |
+|---|---|
+| `rx fm`, gesendet D-STAR / C4FM / DMR / M17 | erkannt nach 0,75 / 0,42 / 0,37 / 0,38 s; bei FM nichts |
+| `rx c4fm` | 0,76 / 0,42 / 0,43 / 0,28 s; bei FM nichts |
+| falsche Art | nie; Rücknahme 1,3–2,1 s nach Ende |
+| Rauschen, 2 × 3 min (`rx fm`, `rx dstar`) | nichts |
+| Web-TRX ohne Senden | D-STAR und C4FM wählbar, Felder da, Hinweis und „Umschalten“ gehen |
+| Web-TRX, HackRF-Empfang | bei 2 von 15 Durchgängen ging der Kopf verloren („D-STAR ?“ mit Text) |
+
+**Offen:** die Aussetzer über Funk nachprüfen; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
 Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
 
 ## Auftrag und Freigaben

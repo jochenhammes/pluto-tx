@@ -247,8 +247,9 @@ Stand der Prüfung: synthetische Signale, Aufnahmen echter Aussendungen und
 Gegenprobe mit [dsd-neo](https://github.com/arancormonk/dsd-neo), außerdem
 über Funk zwischen Pluto und HackRF in beiden Richtungen. **Keins von beiden
 mit einem passenden Funkgerät.** Beim Empfang muss die Frequenz auf etwa 2 kHz
-stimmen; steht der Sender direkt daneben, die
-Verstärkung zurücknehmen (am Pluto übersteuerten 30 dB, 10 bis 16 dB gingen).
+stimmen. Beim
+Empfang mit dem Pluto gehen gelegentlich Abtastwerte verloren (`O` in der
+Ausgabe); der Ruf läuft danach weiter, mit einer kurzen Lücke.
 
 **Welche digitale Sprache ist das?** In FM, M17, DMR, D-STAR und C4FM achten
 Web-TRX und `pluto-advanced-rx` auf die Synchronwörter aller vier Verfahren.
