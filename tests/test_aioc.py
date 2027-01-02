@@ -7,8 +7,10 @@ import time
 import unittest
 from unittest import mock
 
-from gnuradio import blocks
+import numpy as np
+from gnuradio import blocks, gr
 
+from pluto_advanced_rx.audio_passthrough import AudioPassthroughFlowgraph
 from pluto_tx import aioc_ptt
 from pluto_tx import flowgraph as txf
 from pluto_tx.devices.aioc import AiocDevice, DEFAULT_ALSA_DEVICE, DEFAULT_SERIAL_PORT, _parse_connection
@@ -320,6 +322,35 @@ class ScanTests(unittest.TestCase):
             found, err = AiocDevice.scan_devices_with_timeout()
         self.assertEqual(found, {})
         self.assertIsNone(err)
+
+
+class AudioPassthroughTests(unittest.TestCase):
+    def test_the_sound_cards_dc_level_does_not_reach_the_listener(self):
+        # A handheld with its squelch closed: the AIOC delivers a constant near minus full scale (-0.89 on a UV-K5).
+        t = np.arange(48_000) / 48_000
+        audio = (-0.89 + 0.2 * np.sin(2 * np.pi * 1000 * t)).astype(np.complex64)
+
+        class Source(gr.hier_block2):
+            def __init__(self):
+                gr.hier_block2.__init__(self, "fake_audio_source", gr.io_signature(0, 0, 0),
+                                        gr.io_signature(1, 1, gr.sizeof_gr_complex))
+                self.gain = blocks.multiply_const_ff(2.0)
+                self.connect(blocks.vector_source_c(audio.tolist(), False), self)
+
+        class Device:
+            sample_rate_hz = 48_000
+
+            def build_source(self):
+                return Source()
+
+        tb = AudioPassthroughFlowgraph(Device())
+        sink = blocks.vector_sink_f()
+        tb.connect(tb.nf_gain, sink)
+        tb.run()
+        heard = np.array(sink.data())[4_800:]
+        self.assertAlmostEqual(float(heard.mean()), 0.0, places=3)
+        self.assertAlmostEqual(float(np.abs(heard).max()), 0.2, delta=0.01)
+        self.assertAlmostEqual(tb.level_probe.level(), 0.02, delta=0.005)  # the meter sees the signal, not the offset
 
 
 class NeedsPttControlGateTests(unittest.TestCase):

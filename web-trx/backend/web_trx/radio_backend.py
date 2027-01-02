@@ -510,6 +510,9 @@ class GnuRadioBackend(SessionBackend):
                 raise SessionError(f"could not connect to {device_cls.display_name}: {detail}",
                                    code="connect_failed", device=device_cls.display_name, detail=detail)
         connection = _resolve_connection(device_cls, connection)
+        mine = self._state(direction)
+        if device_type == "aioc" == mine.device_type and mine.connection == connection:
+            await self.disconnect(direction)  # the probe below could not open the sound card this direction still holds
         other = self.rx if direction == "tx" else self.tx
         # Probing opens the HackRF, which would stop the other side's stream. It is there: it is in use.
         held = half_duplex.same_hackrf(device_type, connection, other.device_type, other.connection)

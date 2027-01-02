@@ -458,3 +458,19 @@ async def test_unplugging_ends_receive(card, monkeypatch):
     await b._check_adapters()
     assert b.rx.connection is None and b.rx.tb is None
     assert events[-1] == ("disconnected", {"direction": "rx", "reason": "device_lost"})
+
+
+@pytest.mark.parametrize("direction", ["rx", "tx"])
+async def test_connecting_the_connected_adapter_again_works(card, monkeypatch, direction):
+    # The probe opens the sound card, which ALSA refuses while this direction's own flowgraph holds it.
+    b, _events, _spectrum, _audio = make_backend()
+    await b.connect(direction, "aioc", CONNECTION)
+    await b.select_mode(direction, "fm", modes.normalize_params(direction, "fm", {}))
+
+    def probe(kind, name=""):
+        return RuntimeError("Device or resource busy") if getattr(b, direction).tb is not None else None
+
+    monkeypatch.setattr(audio_devices, "probe_device", probe)
+    await b.connect(direction, "aioc", CONNECTION)
+    assert getattr(b, direction).connection == CONNECTION
+    assert keyings() == 0
