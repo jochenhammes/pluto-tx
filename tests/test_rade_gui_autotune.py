@@ -1,4 +1,4 @@
-"""RADE Auto Fine-Tune in the receive GUI: the RADE band lies 750-2200 Hz ABOVE the tuned frequency."""
+"""RADE Auto Fine-Tune in the receive GUI: a RADE V2 signal lies 1.1-1.9 kHz ABOVE the tuned frequency."""
 import os
 import time
 import unittest
@@ -14,11 +14,11 @@ from pluto_advanced_rx import config, rade_autotune, rade_ctypes
 
 
 def spectrum(dial_offset_hz, dc, fft_size=2048, rate=62_500, frames=20):
-    """A waterfall row in dB of 30 OFDM carriers 50 Hz apart, from 750 Hz above `dial_offset_hz` on."""
+    """A waterfall row in dB of 15 carriers 50 Hz apart, from 1150 Hz above `dial_offset_hz` on."""
     rng = np.random.default_rng(2)
     t = np.arange(fft_size * frames) / rate
-    x = sum(np.exp(2j * (np.pi * (dial_offset_hz + 750 + 50 * k) * t + np.pi * rng.random())) for k in range(30))
-    x = x / 30 + dc + 0.002 * (rng.standard_normal(len(t)) + 1j * rng.standard_normal(len(t)))
+    x = sum(np.exp(2j * (np.pi * (dial_offset_hz + 1150 + 50 * k) * t + np.pi * rng.random())) for k in range(15))
+    x = x / 15 + dc + 0.002 * (rng.standard_normal(len(t)) + 1j * rng.standard_normal(len(t)))
     parts = x.reshape(frames, fft_size) * np.hanning(fft_size)
     return 10 * np.log10(np.mean(np.abs(np.fft.fftshift(np.fft.fft(parts), axes=1)) ** 2, axis=0) + 1e-20)
 
@@ -30,11 +30,11 @@ class EstimateTests(unittest.TestCase):
                 got = rade_autotune.estimate_dial_hz(
                     spectrum(offset, dc=0.5), 0.0, 62_500, 0.0, 0.0, config.RADE_OFDM_CENTER_HZ,
                     config.FINE_TUNE_RANGE_HZ, exclude_radius_hz=config.RADE_AUTOTUNE_NOISE_EXCLUDE_HZ)
-                self.assertAlmostEqual(got, offset, delta=50.0)  # RADE's own capture range
+                self.assertAlmostEqual(got, offset, delta=50.0)
 
     def test_the_sweep_leaves_no_gaps(self):
         tried = sorted((0,) + config.RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ)
-        self.assertLessEqual(max(np.diff(tried)), 80)  # RADE's +-50 Hz, with some margin
+        self.assertLessEqual(max(np.diff(tried)), 1200)  # the decoder's own +-600 Hz
 
 
 @unittest.skipUnless(rade_ctypes.RADE_AVAILABLE, "librade.so not built -- ./install.sh rade")
@@ -42,12 +42,12 @@ class GuiTests(unittest.TestCase):
     RATE = 1_000_000
     DIAL = 432_150_000.0
 
-    def test_auto_fine_tune_finds_a_transmission_151_hz_off(self):
-        self.auto_fine_tune()
+    def test_auto_fine_tune_finds_a_transmission_1151_hz_off(self):
+        self.auto_fine_tune()  # beyond the +-600 Hz the decoder finds by itself
 
     def test_a_lock_off_centre_is_centred(self):
-        # The estimate lands 45 Hz low: close enough to lock, too close to the edge to stay there.
-        with mock.patch.object(rade_autotune, "estimate_dial_hz", return_value=self.DIAL + 106.0):
+        # The estimate lands 300 Hz low: the decoder locks there, and the dial is moved the rest of the way.
+        with mock.patch.object(rade_autotune, "estimate_dial_hz", return_value=self.DIAL + 851.0):
             self.auto_fine_tune()
 
     def auto_fine_tune(self):
@@ -56,7 +56,7 @@ class GuiTests(unittest.TestCase):
         from tests import fakes
         app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
         signal = self.transmission()
-        rate, transmitted = self.RATE, self.DIAL + 151.0
+        rate, transmitted = self.RATE, self.DIAL + 1151.0
 
         class Radio(gr.sync_block):
             """Plays the transmission in real time as a receiver tuned to device.frequency_hz hears it."""
@@ -92,15 +92,16 @@ class GuiTests(unittest.TestCase):
             app.processEvents()
             time.sleep(0.01)
         self.assertTrue(window.tb.rade_decoder.locked, window.rade_status_label.text())
-        self.assertAlmostEqual(window.tb.fine_offset_hz, 151.0, delta=20.0)
+        self.assertAlmostEqual(window.tb.fine_offset_hz, 1151.0, delta=20.0)
+        window._poll_fft()  # the next poll must not write over the result
         self.assertIn("locked", window.rade_status_label.text())
 
     def transmission(self):
-        """12 s of RADE V1 at the device's sample rate."""
+        """12 s of RADE V2 at the device's sample rate."""
         tx = rade_ctypes.RadeSession()
         rng = np.random.default_rng(1)
         iq = np.concatenate([tx.tx((rng.standard_normal(tx.n_features_in_out) * 0.3).astype(np.float32))
-                             for _ in range(100)])
+                             for _ in range(300)])
         tb = gr.top_block()
         sink = blocks.vector_sink_c()
         tb.connect(blocks.vector_source_c(iq.tolist()), filter.rational_resampler_ccc(self.RATE // 8000, 1), sink)

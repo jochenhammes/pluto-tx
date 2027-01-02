@@ -13,6 +13,7 @@ GNU Radio limitation, not a CLI simplification, see flowgraph.py's own
 Digimodes comment), so `--digimode {psk31,rtty,meshtastic}` is a single, mutually-
 exclusive selector rather than a monitor flag per mode -- see
 pluto_cli/README.md."""
+import argparse
 import threading
 import time
 
@@ -593,10 +594,9 @@ def add_rade_subparser(subparsers):
     )
     add_common_args(p)
     p.add_argument(
-        "--auto-fine-tune", action="store_true",
-        help="Find a signal that is up to 350 Hz beside --freq. RADE itself only looks +-50 Hz around the tuned "
-             "frequency. The signal is shifted digitally, the device is not retuned; a full search takes about 11 s. "
-             "For very weak signals leave it off and tune by hand.",
+        "--auto-fine-tune", action=argparse.BooleanOptionalAction, default=True,
+        help="Find a signal up to 600 Hz beside --freq and shift it into place digitally, without retuning the device "
+             "(default). RADE itself only takes +-31 Hz.",
     )
     p.set_defaults(func=run_rade)
 

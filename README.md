@@ -28,8 +28,8 @@ Frequenzwahl, Bandplan und Sendeleistung liegt beim Betreiber.
 
 | | |
 |---|---|
-| **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V1, File Broadcast, Baseband, DMR (Direktmodus), D-STAR, C4FM (experimentell); nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
-| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V1, M17, DMR mit Sprache (experimentell; Senden nur im Direktmodus), D-STAR und C4FM (experimentell), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
+| **TX-Modi** (`pluto-tx`) | FM (optional mit CTCSS/DCS), SSB (USB/LSB), M17, FreeDV 2020/2020B, RADE V2, File Broadcast, Baseband, DMR (Direktmodus), D-STAR, C4FM (experimentell); nur in `pluto-cli`: WFM Mono/Stereo (Pluto, HackRF) |
+| **RX-Modi** (`pluto-advanced-rx`) | FM, SSB (USB/LSB), RADE V2, M17, DMR mit Sprache (experimentell; Senden nur im Direktmodus), D-STAR und C4FM (experimentell), Baseband, WFM Mono/Stereo (Pluto, HackRF, RTL-SDR; auch in Web-TRX) |
 | **Digimodes** (beide Apps, eigener Reiter) | Waterfall Writer (Text im Wasserfall), PSK31-Chat, RTTY, POCSAG (Funkruf), FT8, JS8 (JS8Call-kompatibel, Normal/Fast/Turbo/Slow), JTTY (WSJT-X, Tastaturmodus), Meshtastic (LoRa; nur Pluto/HackRF/RTL-SDR), MeshCore (LoRa, nur RF-Geräte), APRS (Bake und Nachricht von Hand), nur RX: ADS-L (Luftfahrt, 868 MHz), ADS-B (Luftfahrt, 1090 MHz) |
 | **Hardware** | PlutoSDR/Pluto+ (TX+RX), HackRF One (TX+RX), RTL-SDR (RX), Soundkarte/externes Funkgerät (TX+RX), AIOC-Adapter/analoges Funkgerät (TX), ESP32-S3-Board (TX, nur 13 cm; FM, SSB/LSB, M17, POCSAG, RTTY, PSK31, FreeDV und RADE, experimentell) |
 | **Automatisierung** | `pluto-cli` — dieselbe Codebasis headless, `--json`-Ausgabe |
@@ -68,7 +68,7 @@ Nur Debian/Ubuntu, nicht mit `sudo` starten (das Skript ruft es selbst auf). Der
 | `base` | Apps und Starter, FM, SSB, FreeDV, Waterfall Writer, PSK31, RTTY, POCSAG, APRS; Pluto, HackRF, RTL-SDR, X6200, AIOC | apt |
 | `m17` | M17 | [gr-m17](https://github.com/M17-Project/gr-m17), Build nach `~/.local` |
 | `lora` | Meshtastic und MeshCore | [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) (GPL-3.0), Build nach `~/.local` |
-| `rade` | RADE V1 | [rade_c](https://github.com/freedv/rade_c), Build in `rade_c/` |
+| `rade` | RADE V2 | [rade_c](https://github.com/freedv/rade_c) 2.0, Build in `rade_c/` |
 | `digital` (auch `dmr`) | digitale Sprache: DMR im Direktmodus, D-STAR, C4FM, Erkennung der Betriebsart (experimentell); nicht in `--all` | [esp32-multiband-sdr](https://github.com/kbeckmann/esp32-multiband-sdr) und [mbelib-neo](https://github.com/arancormonk/mbelib-neo), Build in `dv_build/` |
 | `ft8` | FT8 | [ft8_lib](https://github.com/kgoba/ft8_lib) (MIT), Build in `ft8_lib/` |
 | `wsjtx` | besserer FT8-Decoder `jt9`, findet rund 1,5-mal so viele Signale wie ft8_lib | apt |
@@ -257,10 +257,14 @@ Passt das Signal nicht zur gewählten Art, erscheint ein Hinweis mit dem Knopf
 **Umschalten**; von selbst wird nie umgeschaltet. `pluto-cli rx` meldet es als
 Ereignis `dv_detected`.
 
-**RADE empfangen.** RADE selbst findet ein Signal nur innerhalb von ±50 Hz um die
-eingestellte Frequenz. In `pluto-advanced-rx` sucht und zentriert es der Knopf
-**Auto Fine-Tune**, in der CLI `pluto-cli rx rade --auto-fine-tune` (bis 350 Hz
-Ablage; für sehr schwache Signale von Hand abstimmen).
+**RADE.** Gesendet und empfangen wird **RADE V2**. Mit Gegenstellen, die noch RADE V1 verwenden, gibt es keine
+Verständigung. Wer von einer älteren Version kommt, baut das Modem mit `./install.sh rade` neu; bis dahin ist RADE
+nicht verfügbar. Das Signal ist rund 750 Hz breit und liegt 1,1 bis 1,9 kHz über der eingestellten Frequenz (USB).
+
+Das Modem selbst verträgt nur ±31 Hz Ablage. Der Empfänger sucht das Signal deshalb im Spektrum und schiebt es digital
+an seinen Platz, bis etwa 600 Hz neben der eingestellten Frequenz, ohne das Gerät umzustimmen. Liegt es weiter
+daneben, sucht und zentriert es in `pluto-advanced-rx` der Knopf **Auto Fine-Tune**. In der CLI schaltet
+`pluto-cli rx rade --no-auto-fine-tune` die digitale Suche ab.
 
 **PSK31-Chat.** Klassisches Keyboard-to-Keyboard-Digimode, eigener
 Reiter "Digimodes" in beiden Apps. Läuft unabhängig vom gerade

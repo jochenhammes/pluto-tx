@@ -13,8 +13,8 @@
 #   usr/share/pluto-tx/js8/   jsc.json
 #   usr/share/doc/pluto-tx/licenses/<component>/   the components' license files
 #
-# <cache-dir> keeps the git clones and downloads (Opus source, the RADE/Opus
-# model) between runs; default: packaging/.cache. The versions come from
+# <cache-dir> keeps the git clones and downloads (the Opus release
+# tarball) between runs; default: packaging/.cache. The versions come from
 # packaging/components.lock. Build steps are the ones of the install-*.sh
 # scripts; new are only the target prefix and the RPATH (/usr/lib/pluto-tx/lib),
 # so no launcher has to set LD_LIBRARY_PATH.
@@ -114,50 +114,25 @@ build_oot gr-lora_sdr "$LORA_SRC" libgnuradio-lora_sdr lora_sdr
 mkdir -p "$LICENSES/gr-lora_sdr"
 cp "$LORA_SRC"/LICENSE* "$LICENSES/gr-lora_sdr/" 2>/dev/null || cp "$LORA_SRC"/COPYING* "$LICENSES/gr-lora_sdr/"
 
-# --- rade_c (RADE V1: librade.so + lpcnet_demo) ---------------------------------
+# --- rade_c (RADE V2: librade.so + lpcnet_demo) ---------------------------------
 log "rade_c $RADE_C_COMMIT"
 RADE_SRC="$(checkout rade_c "$RADE_C_REPO" "$RADE_C_COMMIT" | tail -1)"
-# rade_c downloads a patched Opus snapshot, whose autogen.sh then downloads
-# the ~100 MB neural model. Both are kept in the cache: the Opus zip is
-# handed to cmake as a file:// URL, and a wget wrapper serves the model from
-# the cache (and fills it on first use). Opus's own download script checks
-# the model's SHA-256. Timeouts as in ./install.sh rade -- no hanging build.
-OPUS_URL_ORIG="$(sed -n 's/^set(OPUS_URL \(.*\))$/\1/p' "$RADE_SRC/cmake/BuildOpus.cmake" | head -1)"
+# rade_c builds its own Opus from the release tarball named in its cmake/BuildOpus.cmake. It is kept in the cache,
+# checked against the SHA-256 from the same file, and handed to cmake, so that the build itself needs no network.
+OPUS_VERSION="$(sed -n 's/^set(RADE_OPUS_VERSION \(.*\))$/\1/p' "$RADE_SRC/cmake/BuildOpus.cmake")"
+OPUS_SHA256="$(sed -n 's/^set(RADE_OPUS_SHA256 \(.*\))$/\1/p' "$RADE_SRC/cmake/BuildOpus.cmake")"
 DL="$CACHE/downloads"
 mkdir -p "$DL"
-OPUS_ZIP="$DL/$(basename "$OPUS_URL_ORIG")"
-if [[ ! -s "$OPUS_ZIP" ]]; then
-    wget --timeout=30 --tries=2 -O "$OPUS_ZIP.part" "$OPUS_URL_ORIG"
-    mv "$OPUS_ZIP.part" "$OPUS_ZIP"
+OPUS_TARBALL="$DL/opus-$OPUS_VERSION.tar.gz"
+if [[ ! -s "$OPUS_TARBALL" ]]; then
+    wget --timeout=30 --tries=2 -O "$OPUS_TARBALL.part" "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz"
+    mv "$OPUS_TARBALL.part" "$OPUS_TARBALL"
 fi
-WRAP="$WORK/wget-wrap"
-mkdir -p "$WRAP"
-cat >"$WRAP/wget" <<EOF
-#!/usr/bin/env bash
-# cached wget for the Opus model download (packaging/build-components.sh)
-url="" out=""
-args=("\$@")
-for ((i = 0; i < \${#args[@]}; i++)); do
-    case "\${args[i]}" in
-        -O) out="\${args[i+1]}" ;;
-        http*://*) url="\${args[i]}" ;;
-    esac
-done
-if [[ -n "\$url" ]]; then
-    name="\$(basename "\$url")"
-    if [[ ! -s "$DL/\$name" ]]; then
-        /usr/bin/wget --timeout=30 --tries=2 -O "$DL/\$name.part" "\$url" && mv "$DL/\$name.part" "$DL/\$name" || exit 1
-    fi
-    cp "$DL/\$name" "\${out:-\$name}"
-    exit 0
-fi
-exec /usr/bin/wget --timeout=30 --tries=2 "\$@"
-EOF
-chmod +x "$WRAP/wget"
+echo "$OPUS_SHA256  $OPUS_TARBALL" | sha256sum -c -
 rm -rf "$WORK/rade-build"
-PATH="$WRAP:$PATH" cmake -S "$RADE_SRC" -B "$WORK/rade-build" -DCMAKE_BUILD_TYPE=Release \
-    -DOPUS_URL="file://$OPUS_ZIP"
-PATH="$WRAP:$PATH" cmake --build "$WORK/rade-build" -j"$JOBS" --target rade lpcnet_demo
+cmake -S "$RADE_SRC" -B "$WORK/rade-build" -DCMAKE_BUILD_TYPE=Release \
+    -DOPUS_URL="$OPUS_TARBALL" -DOPUS_URL_HASH="SHA256=$OPUS_SHA256"
+cmake --build "$WORK/rade-build" -j"$JOBS" --target rade lpcnet_demo
 install -m 755 "$WORK/rade-build/src/librade.so" "$LIBDIR/librade.so"
 install -m 755 "$WORK/rade-build/src/lpcnet_demo" "$BINDIR/lpcnet_demo"
 set_rpath "$LIBDIR/librade.so" "$BINDIR/lpcnet_demo"

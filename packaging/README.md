@@ -25,7 +25,7 @@ The build takes the working tree (uncommitted changes mark the version with
 | `debian/` | debhelper packaging; `extra/` holds launchers, udev rule, modprobe blacklist, `web-trx@.service`, desktop files, icons, man pages, AppStream metainfo |
 
 Downloads and clones are cached in `packaging/.cache/<target>/` (the
-RADE/Opus model alone is 176 MB).
+Opus release tarball rade_c needs is about 22 MB).
 
 ## Installed layout
 
