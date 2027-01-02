@@ -1838,7 +1838,9 @@ class GnuRadioBackend(esp32.Esp32Mixin, SessionBackend):
         await self._emit_event("tx_power", _power_info(st.tb) or {"available": False})
 
     def _browser_mic(self, tb) -> _BrowserMicSource:
-        if tb.device.is_audio_only():
+        # Like a sound card, the ESP32-S3 takes its samples at its own pace and holds only a little: it needs the lead
+        # too (without it the chip ran dry all the time, audible as gaps in what was sent).
+        if tb.device.is_audio_only() or tb.device.device_type == "espdr":
             return _BrowserMicSource(self._mic_buffer, MIC_SOUND_CARD_BLOCK_S, MIC_SOUND_CARD_LEAD_S)
         return _BrowserMicSource(self._mic_buffer)
 

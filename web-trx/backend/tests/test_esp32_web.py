@@ -24,7 +24,7 @@ from espdr import board, nb, sim
 from espdr import config as espdr_config
 from pluto_tx.devices import espdr as espdr_tx
 
-from web_trx import modes
+from web_trx import modes, radio_backend
 from web_trx.session import AudioFrame, SessionError
 
 MIC = AudioFrame(pcm16=(np.ones(4800, dtype="<i2") * 8000).tobytes(), sample_rate_hz=48000)
@@ -474,3 +474,12 @@ async def test_the_audio_comes_steadily(chip):
     await asyncio.sleep(3.0)
     gaps = np.diff([t for t, _ in stamps])
     assert gaps.max() < 0.3, gaps.max()  # (the simulated chip itself is a bit slower than a real one: no rate check)
+
+
+def test_the_microphone_towards_the_board_runs_ahead():
+    """The chip takes its samples at its own pace and buffers only a little: without a lead it ran dry on the air."""
+    import types
+    tb = types.SimpleNamespace(device=types.SimpleNamespace(device_type="espdr", is_audio_only=lambda: False))
+    source = radio_backend.GnuRadioBackend._browser_mic(types.SimpleNamespace(_mic_buffer=radio_backend.JitterBuffer(48_000)), tb)
+    assert source._block == int(48_000 * radio_backend.MIC_SOUND_CARD_BLOCK_S)
+    assert source._produced == -int(48_000 * radio_backend.MIC_SOUND_CARD_LEAD_S)
