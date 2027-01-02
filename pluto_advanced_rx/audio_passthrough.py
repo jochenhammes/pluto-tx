@@ -20,7 +20,7 @@ class AudioPassthroughFlowgraph(gr.top_block):
         gr.top_block.__init__(self, "audio_passthrough")
         self.device = device
         self.sample_rate = int(device.sample_rate_hz)
-        source = device.build_source()
+        source = self._source = device.build_source()
         # AudioDevice doubles the signal for the demodulators; passed through it stays as the radio delivers it.
         source.gain.set_k(1.0)
         self.to_real = blocks.complex_to_real(1)
@@ -39,3 +39,7 @@ class AudioPassthroughFlowgraph(gr.top_block):
             self.wait()
         except Exception as e:  # noqa: BLE001 -- e.g. the sound card was unplugged
             print(f"WARNING: flowgraph stop() failed: {e}")
+        # A stopped ALSA source keeps the card open until the block is destroyed, and whoever still holds this object
+        # (a polling loop, for a moment) would keep it from being opened again: let go of the block here.
+        self.disconnect_all()
+        self._source = None
