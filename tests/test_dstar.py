@@ -302,14 +302,16 @@ class FlowgraphTests(unittest.TestCase):
             tb.key_ptt()
         self.assertFalse(tb.keyed)
 
-    def device_signal(self, rate):
-        """A transmission as a receiving device delivers it: above zero by the LO offset of the digital voice modes."""
+    def device_signal(self, rate, lo_offset=None):
+        """A transmission as a receiving device delivers it: above zero by the LO offset of the digital voice modes
+        (lo_offset=0: as the plain FM mode tunes)."""
         from pluto_advanced_rx import config as rx_config
         iq = channel(transmit(dstar.DstarTransmitter(my="N0CALL", text="Empfang"), 2.0), snr_db=25, offset_hz=400,
                      tail=1.0)
         iq = resample(iq, 125, 6)  # 48 kS/s to 1 MS/s
         t = np.arange(len(iq)) / rate
-        return (iq * np.exp(2j * math.pi * rx_config.DMR_LO_OFFSET_HZ * t)).astype(np.complex64)
+        lo_offset = rx_config.DMR_LO_OFFSET_HZ if lo_offset is None else lo_offset
+        return (iq * np.exp(2j * math.pi * lo_offset * t)).astype(np.complex64)
 
     def test_the_receive_flowgraph_reads_the_call(self):
         from gnuradio import blocks
@@ -333,6 +335,40 @@ class FlowgraphTests(unittest.TestCase):
         self.assertEqual([e["text"] for e in events], ["", "Empfang"])
         self.assertAlmostEqual(events[0]["khz"], 433_450.0, delta=0.1)
         self.assertGreater(np.count_nonzero(np.abs(np.array(audio.data())) > 0.01), 48_000)
+
+    def test_only_the_selected_branch_gets_the_signal(self):
+        """An unused Python block still costs processor time for whatever arrives at it, so nothing does."""
+        from pluto_advanced_rx import flowgraph as rxf
+        from tests import fakes
+        FG = rxf.AdvancedRxFlowgraph
+        fakes.make_fake_rx(self.device_signal(1_000_000, lo_offset=0), 1_000_000)
+        events, detected = [], []
+        rx = FG(uri="x", frequency=self.FREQUENCY, sample_rate=1_000_000, device_type="fake", demod_mode=FG.MODE_FM,
+                on_dstar_event=events.append, on_dv_detected=detected.append)
+        rx.start()
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not detected:
+                time.sleep(0.01)
+            self.assertEqual(detected[:1], ["dstar"])
+            self.assertEqual([d.nitems_read(0) for d in rx.dv_decoders.values()], [0, 0, 0][:len(rx.dv_decoders)])
+        finally:
+            rx.stop()
+            rx.wait()
+        fakes.make_fake_rx(np.concatenate([self.device_signal(1_000_000)] * 3), 1_000_000)
+        rx = FG(uri="x", frequency=self.FREQUENCY, sample_rate=1_000_000, device_type="fake", demod_mode=FG.MODE_FM,
+                on_dstar_event=events.append)
+        rx.start()
+        try:
+            rx.set_demod_mode(FG.MODE_DSTAR)  # switched while it runs
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not events:
+                time.sleep(0.01)
+        finally:
+            rx.stop()
+            rx.wait()
+        self.assertTrue(events)
+        self.assertEqual(events[0]["info"], "D-STAR N0CALL → CQCQCQ")
 
     def test_the_command_line(self):
         from pluto_cli import app

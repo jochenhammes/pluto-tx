@@ -613,32 +613,42 @@ class AdvancedRxFlowgraph(gr.top_block):
         # --- Digital voice branches (optional, see DMR_AVAILABLE above). Tap if_filter like RADE and M17; each decoder
         # has its own channel filter and FM discriminator and puts out 48 kHz speech (== config.AUDIO_RATE). A
         # decoder only works while its mode is selected (set_demod_mode()). self.dv_decoders: mode -> decoder block.
+        # A gate ahead of every branch: one that is not wanted gets no input at all. A Python block costs processor time
+        # whenever something arrives, also when it only puts out silence (some 14 % of a core each on a Pluto).
         self.dmr_decoder = self.dstar_decoder = self.c4fm_decoder = None
-        self.dv_decoders = {}
+        self.dv_decoders, self.dv_gates = {}, {}
         khz = self.nominal_freq_hz / 1e3
         if DMR_AVAILABLE:
             self.dmr_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dmr_ctypes.SAMPLE_RATE)
             self.dmr_decoder = DmrDecoder(on_dmr_event, khz=khz, active=demod_mode == self.MODE_DMR)
-            self.connect(self.if_filter, self.dmr_rx_resampler, self.dmr_decoder)
+            self.dv_gates[self.MODE_DMR] = gate = blocks.copy(gr.sizeof_gr_complex)
+            gate.set_enabled(demod_mode == self.MODE_DMR)
+            self.connect(self.if_filter, gate, self.dmr_rx_resampler, self.dmr_decoder)
             self.dv_decoders[self.MODE_DMR] = self.dmr_decoder
         if DSTAR_AVAILABLE:
             self.dstar_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
             self.dstar_decoder = DvDecoder(DstarReceiver(), on_dstar_event, khz=khz, active=demod_mode == self.MODE_DSTAR)
-            self.connect(self.if_filter, self.dstar_rx_resampler, self.dstar_decoder)
+            self.dv_gates[self.MODE_DSTAR] = gate = blocks.copy(gr.sizeof_gr_complex)
+            gate.set_enabled(demod_mode == self.MODE_DSTAR)
+            self.connect(self.if_filter, gate, self.dstar_rx_resampler, self.dstar_decoder)
             self.dv_decoders[self.MODE_DSTAR] = self.dstar_decoder
         if C4FM_AVAILABLE:
             self.c4fm_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
             self.c4fm_decoder = DvDecoder(YsfReceiver(), on_c4fm_event, khz=khz, active=demod_mode == self.MODE_C4FM)
-            self.connect(self.if_filter, self.c4fm_rx_resampler, self.c4fm_decoder)
+            self.dv_gates[self.MODE_C4FM] = gate = blocks.copy(gr.sizeof_gr_complex)
+            gate.set_enabled(demod_mode == self.MODE_C4FM)
+            self.connect(self.if_filter, gate, self.c4fm_rx_resampler, self.c4fm_decoder)
             self.dv_decoders[self.MODE_C4FM] = self.c4fm_decoder
 
         # Which digital voice mode is on the channel (dv_detect.py), if somebody wants to know: in plain FM and the
         # digital voice modes (DV_DETECT_MODES), whether or not the decoders could be built.
-        self.dv_detect = None
+        self.dv_detect = self.dv_detect_gate = None
         if on_dv_detected is not None and not self.device.is_audio_only() and active_digimode is None and self.wfm is None:
             self.dv_detect_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
             self.dv_detect = DvDetect(on_dv_detected, khz=khz, active=demod_mode in self.DV_DETECT_MODES)
-            self.connect(self.if_filter, self.dv_detect_resampler, self.dv_detect)
+            self.dv_detect_gate = blocks.copy(gr.sizeof_gr_complex)
+            self.dv_detect_gate.set_enabled(demod_mode in self.DV_DETECT_MODES)
+            self.connect(self.if_filter, self.dv_detect_gate, self.dv_detect_resampler, self.dv_detect)
 
         # --- Digimodes (PSK31, RTTY -- more may be added later). `self.
         # active_digimode` (None/"psk31"/"rtty") selects which ONE
@@ -1283,8 +1293,10 @@ class AdvancedRxFlowgraph(gr.top_block):
 
         for decoder_mode, decoder in self.dv_decoders.items():
             decoder.set_active(mode == decoder_mode)
+            self.dv_gates[decoder_mode].set_enabled(mode == decoder_mode)
         if self.dv_detect is not None:
             self.dv_detect.set_active(mode in self.DV_DETECT_MODES)
+            self.dv_detect_gate.set_enabled(mode in self.DV_DETECT_MODES)
         if self.lo_rotator is not None:
             offset = self._lo_offset_for(type(self.device), self.sample_rate, mode, self.active_digimode)
             if offset != self.lo_offset_hz:
