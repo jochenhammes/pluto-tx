@@ -3157,6 +3157,8 @@ class PlutoTxFlowgraph(gr.top_block):
 
     def shutdown_safe(self):
         """Stop the flowgraph and force the TX chain dark. Safe to call more than once."""
+        if self.device.device_type == "aioc":
+            self.device.force_safe_state()  # first of all: no tail, and stopping must not delay it (adapter unplugged)
         self.js8_cancel()
         if self._keyed:
             self._unkey_now()

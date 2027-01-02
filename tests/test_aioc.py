@@ -1,6 +1,8 @@
 """AiocPtt (pure serial DTR/RTS PTT logic), the AIOC TX device backend, and the
 needs_ptt_control gate in PlutoTxFlowgraph's is_audio_only() early-return branches
 (key_ptt()/unkey_ptt()) -- all with a fake serial.Serial, no real AIOC hardware."""
+import os
+import termios
 import time
 import unittest
 from unittest import mock
@@ -20,14 +22,31 @@ class FakeSerial:
     """Stand-in for serial.Serial: tracks every dtr/rts write and close() call."""
     instances = []
 
-    def __init__(self, port):
+    def __init__(self, port=None):
         self.port = port
-        self._dtr = False
-        self._rts = False
+        self._dtr = True  # pyserial's defaults: opened like this, then clearing RTS alone would key
+        self._rts = True
+        self.is_open = port is not None
         self.closed = False
+        self.gone = False
         self.dtr_history = []
         self.raise_on_dtr = False
+        self.keyed_states = []  # every (DTR, RTS) the line had while open that keys an AIOC
         FakeSerial.instances.append(self)
+
+    def open(self):
+        self.is_open = True
+        self._note()
+
+    def _note(self):
+        if self.is_open and self._dtr and not self._rts:
+            self.keyed_states.append((self._dtr, self._rts))
+
+    @property
+    def cts(self):
+        if self.gone:
+            raise OSError(5, "Input/output error")
+        return False
 
     @property
     def dtr(self):
@@ -39,6 +58,7 @@ class FakeSerial:
             raise OSError("simulated USB CDC-ACM failure")
         self._dtr = value
         self.dtr_history.append(value)
+        self._note()
 
     @property
     def rts(self):
@@ -47,6 +67,7 @@ class FakeSerial:
     @rts.setter
     def rts(self, value):
         self._rts = value
+        self._note()
 
     def close(self):
         self.closed = True
@@ -116,6 +137,64 @@ class AiocPttTests(unittest.TestCase):
             self.assertTrue(ser.closed)
 
 
+class AiocPttFailSafeTests(unittest.TestCase):
+    def test_opening_the_port_never_keys_it(self):
+        # pyserial opens with DTR=1 and RTS=1: clearing RTS first would key the radio for a moment.
+        with _patch_serial():
+            aioc_ptt.AiocPtt("/dev/ttyFAKE")
+            aioc_ptt.release("/dev/ttyFAKE")
+        self.assertEqual([s.keyed_states for s in FakeSerial.instances[-2:]], [[], []])
+        self.assertTrue(FakeSerial.instances[-1].closed)
+
+    def test_hupcl_is_set_so_the_kernel_drops_the_lines_when_the_process_dies(self):
+        master, slave = os.openpty()
+        try:
+            attrs = termios.tcgetattr(slave)
+            attrs[2] &= ~termios.HUPCL
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            port = mock.Mock()
+            port.fileno.return_value = slave
+            aioc_ptt._set_hupcl(port)
+            self.assertTrue(termios.tcgetattr(slave)[2] & termios.HUPCL)
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_nothing_keys_after_close(self):
+        with _patch_serial():
+            ptt = aioc_ptt.AiocPtt("/dev/ttyFAKE", lead_in_s=0.0)
+            ptt.close()
+            with self.assertRaises(OSError):
+                ptt.key()
+        self.assertFalse(ptt.keyed)
+        self.assertEqual(FakeSerial.instances[-1].keyed_states, [])
+
+    def test_own_time_limit_releases(self):
+        with _patch_serial():
+            ptt = aioc_ptt.AiocPtt("/dev/ttyFAKE", lead_in_s=0.0, max_key_s=0.1)
+            ptt.key()
+            self.assertTrue(ptt.keyed)
+            time.sleep(0.3)
+        self.assertFalse(ptt.keyed)
+        self.assertFalse(FakeSerial.instances[-1].dtr)
+        self.assertEqual(ptt.limit_hits, 1)
+
+    def test_release_within_the_limit_cancels_it(self):
+        with _patch_serial():
+            ptt = aioc_ptt.AiocPtt("/dev/ttyFAKE", lead_in_s=0.0, tail_out_s=0.0, max_key_s=0.1)
+            ptt.key()
+            ptt.unkey()
+            time.sleep(0.2)
+        self.assertEqual(ptt.limit_hits, 0)
+
+    def test_alive_until_the_adapter_is_gone(self):
+        with _patch_serial():
+            ptt = aioc_ptt.AiocPtt("/dev/ttyFAKE")
+        self.assertTrue(ptt.alive())
+        FakeSerial.instances[-1].gone = True
+        self.assertFalse(ptt.alive())
+
+
 class ParseConnectionTests(unittest.TestCase):
     def test_empty_uses_both_defaults(self):
         self.assertEqual(_parse_connection(""), (DEFAULT_SERIAL_PORT, DEFAULT_ALSA_DEVICE))
@@ -178,8 +257,8 @@ class AiocDeviceTests(unittest.TestCase):
             self.assertTrue(ser.dtr)
 
     def test_probe_with_timeout_reports_serial_failure(self):
-        class _BrokenSerial:
-            def __init__(self, port):
+        class _BrokenSerial(FakeSerial):
+            def open(self):
                 raise OSError("no such device")
         with mock.patch.object(aioc_ptt.serial, "Serial", _BrokenSerial):
             err = AiocDevice.probe_with_timeout("/dev/ttyNOPE|plughw:CARD=X,DEV=0")

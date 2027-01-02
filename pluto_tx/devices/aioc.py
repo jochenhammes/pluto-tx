@@ -18,6 +18,10 @@ carry as-is, so this device encodes both as "<serial port>|<ALSA device>", e.g.
 "/dev/ttyACM0|plughw:CARD=AllInOneCable,DEV=0" -- the same two defaults tx-stdin.py
 already used. connection_kind="aioc" (a new value; gui.py renders its own label/
 tooltip for it, see _update_device_connection_labels())."""
+import glob
+import os
+import time
+
 import serial
 import serial.tools.list_ports
 from gnuradio import gr, blocks
@@ -34,6 +38,58 @@ DEFAULT_ALSA_DEVICE = "plughw:CARD=AllInOneCable,DEV=0"
 # (see the AIOC integration plan's "Risiken/offen").
 LEAD_IN_S = 0.3
 TAIL_OUT_S = 0.2
+
+USB_VID_PID = (0x1209, 0x7388)  # the AIOC firmware's USB identity
+
+
+def _parse_card(alsa_device: str):
+    """"plughw:CARD=<id>,DEV=0" -> "<id>", None for any other form of ALSA device string."""
+    _, found, rest = alsa_device.partition("CARD=")
+    return rest.split(",")[0] or None if found else None
+
+
+def card_present(alsa_device: str) -> bool:
+    """False once the ALSA card named in the device string is gone (adapter unplugged). True for strings that
+    don't name a card: there is nothing to watch then."""
+    card = _parse_card(alsa_device)
+    return card is None or os.path.exists(f"/proc/asound/{card}")
+
+
+def _is_aioc_port(port) -> bool:
+    if (getattr(port, "vid", None), getattr(port, "pid", None)) == USB_VID_PID:
+        return True
+    return any(name in (getattr(port, field, "") or "").lower()
+               for field in ("description", "product", "manufacturer")
+               for name in ("aioc", "all-in-one-cable"))
+
+
+def _stable_port(device: str) -> str:
+    """The AIOC's /dev/serial/by-id name, which survives a renumbering of /dev/ttyACM*, else `device`."""
+    for link in glob.glob("/dev/serial/by-id/*"):
+        name = os.path.basename(link).lower().replace("_", "-")
+        if ("aioc" in name or "all-in-one-cable" in name) and os.path.realpath(link) == device:
+            return link
+    return device
+
+
+def _find_parts():
+    """(AIOC serial ports, {ALSA device: label} of AIOC sound cards)"""
+    try:
+        ports = serial.tools.list_ports.comports()
+    except Exception:
+        ports = []
+    cards = {dev: label for dev, label in audio_devices.list_output_devices().items() if "allinonecable" in dev.lower()}
+    return [p for p in ports if _is_aioc_port(p)], cards
+
+
+def find_single(need_serial: bool = True):
+    """The connection string of the one attached AIOC, or None if there is none or more than one. Without
+    need_serial (receiving: only the sound card matters) a missing serial port is filled with the default."""
+    ports, cards = _find_parts()
+    if len(cards) != 1 or len(ports) > 1 or (need_serial and len(ports) != 1):
+        return None
+    port = _stable_port(ports[0].device) if ports else DEFAULT_SERIAL_PORT
+    return f"{port}|{next(iter(cards))}"
 
 
 def _parse_connection(connection: str):
@@ -76,13 +132,18 @@ class AiocDevice(TxDevice):
         super().__init__(connection, frequency_hz, sample_rate_hz, bandwidth_hz)
         self._serial_port, self._alsa_device = _parse_connection(connection)
         self._ptt = None
+        self._key_limit_s = None
+        self._watch_port = self._watch_card = False  # lost(): only what was there can go missing
 
     def prepare_for_start(self):
         # Opened once and kept open for the whole session (across many key/unkey
         # cycles) -- the AIOC's USB CDC-ACM stack drops DTR/RTS the instant the port
         # closes, so re-opening per transmission would un-key immediately after
         # every burst. Mirrors PlutoSafety's persistent-context pattern.
-        self._ptt = aioc_ptt.AiocPtt(self._serial_port, lead_in_s=LEAD_IN_S, tail_out_s=TAIL_OUT_S)
+        self._ptt = aioc_ptt.AiocPtt(self._serial_port, lead_in_s=LEAD_IN_S, tail_out_s=TAIL_OUT_S,
+                                     max_key_s=self._key_limit_s)
+        self._watch_port = os.path.exists(self._serial_port)
+        self._watch_card = card_present(self._alsa_device)
 
     def build_sink(self):
         return blocks.null_sink(gr.sizeof_gr_complex)
@@ -113,8 +174,38 @@ class AiocDevice(TxDevice):
         if self._ptt is not None:
             self._ptt.force_release()
 
+    def close(self):
+        if self._ptt is not None:
+            self._ptt.close()
+
+    def set_key_limit(self, seconds: float):
+        """PTT is released after `seconds` by a timer of its own, independent of whoever keyed (None: no limit)."""
+        self._key_limit_s = seconds
+        if self._ptt is not None:
+            self._ptt.max_key_s = seconds
+
+    def ptt_busy(self, hang_s: float = 0.0) -> bool:
+        """PTT is down, or was less than hang_s ago."""
+        ptt = self._ptt
+        return ptt is not None and (ptt.keyed or time.monotonic() - ptt.released_at < hang_s)
+
+    def lost(self):
+        """Why the adapter cannot be used any more (unplugged), or None."""
+        if self._ptt is None:
+            return None
+        if (self._watch_port and not os.path.exists(self._serial_port)) or not self._ptt.alive():
+            return f"serial port {self._serial_port} is gone"
+        if self._watch_card and not card_present(self._alsa_device):
+            return f"sound card {self._alsa_device} is gone"
+        return None
+
     def read_hw_state(self) -> dict:
         return {}
+
+    @staticmethod
+    def release(connection: str) -> None:
+        """Make sure an AIOC that no process holds any more is not keying."""
+        aioc_ptt.release(_parse_connection(connection)[0])
 
     @staticmethod
     def probe_with_timeout(connection, timeout_s=5.0):
@@ -125,8 +216,7 @@ class AiocDevice(TxDevice):
         probe_with_timeout(), extended to the serial side."""
         port, alsa_device = _parse_connection(connection)
         try:
-            ser = serial.Serial(port)
-            ser.close()
+            aioc_ptt.release(port)
         except Exception as e:
             return e
         return audio_devices.probe_device("output", alsa_device)
@@ -142,20 +232,9 @@ class AiocDevice(TxDevice):
         in the integration plan's hardware-test phase; device-name matching may need
         adjusting once that happens."""
         candidates = {}
-        try:
-            ports = serial.tools.list_ports.comports()
-        except Exception:
-            ports = []
-        aioc_ports = [
-            p for p in ports
-            if any("aioc" in (getattr(p, field, "") or "").lower()
-                   or "all-in-one-cable" in (getattr(p, field, "") or "").lower()
-                   for field in ("description", "product", "manufacturer"))
-        ]
-        alsa_devices = audio_devices.list_output_devices()
-        aioc_alsa = {dev: label for dev, label in alsa_devices.items() if "allinonecable" in dev.lower()}
+        aioc_ports, aioc_alsa = _find_parts()
         if len(aioc_ports) == 1 and len(aioc_alsa) == 1:
-            port = aioc_ports[0].device
+            port = _stable_port(aioc_ports[0].device)
             alsa_device = next(iter(aioc_alsa))
             candidates[f"{port}|{alsa_device}"] = f"AIOC ({port} ↔ {aioc_alsa[alsa_device]})"
         else:
