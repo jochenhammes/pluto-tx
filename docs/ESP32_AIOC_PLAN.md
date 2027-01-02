@@ -135,13 +135,26 @@ Browser von einem Menschen beurteilt (geprüft wurde mit eingespielten Tönen).
 - **Ohne Board getestet** (`tests/test_esp32_web.py`): Umschalten, Sperren der PTT, Fehler beim Laden, fehlende
   Bestätigung, NOTAUS auch während des Ladens, Trennen, Prozessende, gleichmäßiger Ton.
 
+## ESP32 auf Sendung (2027-01-02, 2321,000 MHz, HackRF als Mithörer)
+
+Gesendet über Web-TRX (FM, USB, LSB, M17, RADE V2, RTTY, PSK31, POCSAG); Empfang aus der Aufzeichnung.
+
+- **Vollständig dekodiert:** FM, USB und LSB (Morse „DA2JH“), POCSAG (ganzer Text), M17 (Rufzeichen im Kopf).
+- **RTTY und PSK31:** der Inhalt ist richtig (mit einem Dekoder, der dem Träger folgt: ganzer Text), der Träger
+  wandert aber in einer Aussendung um etwa ±150 Hz. Der Empfang in Web-TRX hat davon nichts dekodiert.
+- **RADE V2:** aus der Aufzeichnung nur teilweise (2 s von 5,7 s), mit herausgerechneter Drift 4 s. Ob die Sprache
+  gut klingt, ist nicht beurteilt. RADE V2 überträgt kein Rufzeichen; es muss gesprochen werden.
+- **Behoben:** das Mikrofon-Audio lief dem Chip ohne Vorlauf ständig leer (255 Unterläufe in 5 s). Danach bei einer
+  von sieben Sprachaussendungen noch 72 Unterläufe, sonst keine.
+
 ## Frequenzgrenzen des ESP32-S3 (2027-01-02, ein Board, Raumtemperatur, Firmware 4047d3f)
 
 - **Synthesizer:** rastet von etwa 1837,3 bis 2784,5 MHz ein (1 MHz-Schritte, Ränder in 50/100 kHz). Die Firmware
   erlaubt 1841,667 bis 2790 MHz; von 2784,6 MHz an rastet dieses Board nicht mehr ein und die Firmware meldet den
   Fehler. Unter 1841,667 MHz nur mit einer Testfirmware ohne diese Grenze probiert.
-- **Auf der Sollfrequenz:** von 1840 bis 2784 MHz an den Oberwellen des 40 MHz-Quarzes geprüft (auf etwa 200 Hz); der
-  Quarz selbst liegt gegen den HackRF etwa 1 bis 2,5 ppm hoch. Unter 1840 MHz nicht nachgewiesen.
+- **Auf der Sollfrequenz:** von 1840 bis 2760 MHz an den Oberwellen des 40 MHz-Quarzes geprüft (alle 40 MHz, auf etwa
+  200 Hz); bei 2770 bis 2784 MHz lagen andere interne Linien an der erwarteten Stelle, deren Quelle nicht bestimmt ist.
+  Der Quarz selbst liegt gegen den HackRF etwa 1 bis 2,5 ppm hoch. Unter 1840 MHz nur die Lock-Meldung.
 - **Empfang von außen:** Mobilfunk- und WLAN-Signale zwischen 1860 und 2690 MHz sichtbar; HackRF-Träger mit DA2JH bei
   2320,05, 2385,0 und 2449,95 MHz. Empfindlichkeit außerhalb von 13 cm nicht gemessen.
 - **Senden:** die Sende-Firmware nimmt nur 2320,000 bis 2450,000 MHz an; auf Sendung geprüft bei 2320,05, 2385,0 und
