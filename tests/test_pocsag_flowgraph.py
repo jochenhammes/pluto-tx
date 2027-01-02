@@ -39,10 +39,7 @@ def rx_messages(iq, offset_hz=0.0, noise_db=None):
     out = []
     rx = rxf.AdvancedRxFlowgraph(uri="x", frequency=433.45e6, sample_rate=RATE, device_type="fake",
                                  active_digimode="pocsag", on_pocsag_message=out.append)
-    rx.start()
-    time.sleep((len(x) + 1_000_000) / RATE + 1.0)
-    rx.stop()
-    rx.wait()
+    fakes.run_to_end(rx)
     return out, rx
 
 
@@ -159,6 +156,7 @@ class LoopbackTests(unittest.TestCase):
         from pluto_advanced_rx import devices as rx_devices
         from pluto_advanced_rx import flowgraph as rxf
         from pluto_advanced_rx.devices.base import RxDevice
+        from tests import fakes
         for baud in codec.BAUD_RATES:
             for level, sign in ((0.05, 1), (0.8, -1)):
                 with self.subTest(baud=baud, level=level, sign=sign):
@@ -198,10 +196,7 @@ class LoopbackTests(unittest.TestCase):
                     out = []
                     rx = rxf.AdvancedRxFlowgraph(uri="", sample_rate=48000, device_type="fake", active_digimode="pocsag",
                                                  on_pocsag_message=out.append)
-                    rx.start()
-                    time.sleep(len(x) / 48000 * 0.7 + 3)
-                    rx.stop()
-                    rx.wait()
+                    fakes.run_to_end(rx)
                     self.assertEqual([(m["baud"], m["ric"], codec.decode_message(m)) for m in out],
                                      [(baud, 1234567, f"Audio {baud}")])
 

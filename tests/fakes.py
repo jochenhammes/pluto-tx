@@ -1,6 +1,8 @@
 """Fake RF devices so the TX/RX flowgraphs can be built and run without
 hardware: the TX fake collects everything sent to the sink, the RX fake
 replays a recorded/generated IQ array."""
+import threading
+
 from gnuradio import gr, blocks
 
 from pluto_advanced_rx import devices as rx_devices
@@ -110,3 +112,16 @@ def make_fake_rx(iq, rate):
         def probe_with_timeout(connection, timeout_s=5): return None
     rx_devices.DEVICE_REGISTRY["fake"] = FakeRxDevice
     return FakeRxDevice
+
+
+def run_to_end(tb, timeout_s=60):
+    """Runs a flowgraph whose source is finite until it has worked through all of it. Use this instead of sleeping
+    for about the signal's length, which cuts the end off on a busy machine."""
+    tb.start()
+    waiter = threading.Thread(target=tb.wait, daemon=True)
+    waiter.start()
+    waiter.join(timeout_s)
+    if waiter.is_alive():
+        tb.stop()
+        waiter.join()
+        raise AssertionError(f"flowgraph not finished after {timeout_s} s")
