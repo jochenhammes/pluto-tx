@@ -1552,7 +1552,7 @@ async def test_dstar_and_c4fm_receive_reports_the_call_and_the_detected_mode(tmp
         await _settle(b, events, "dv_message", 1)
         messages = [f for n, f in events if n == "dv_message"]
         assert messages and messages[0]["mode"] == mode and messages[0]["source"] == "N0CALL"
-        assert [f["mode"] for n, f in events if n == "dv_detected"][0] == mode
+        assert next(f["mode"] for n, f in events if n == "dv_detected") == mode
         assert b.dv_snapshot()["messages"] == messages
         await b.dv_clear()
         assert b.dv_snapshot()["messages"] == []
