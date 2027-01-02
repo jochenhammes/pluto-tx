@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import type { SpectrumRow } from "./snap";
 
   // Follows the container's width (bind:clientWidth below); resizing the
   // canvas clears it, the waterfall just refills from the next rows.
@@ -14,8 +15,14 @@
   // runs a real zoom-FFT (features.fft_zoom_max), then this stays 1.
   export let zoom = 1;
   // Called with the frequency (Hz) the user clicked, computed from the
-  // most recently rendered row's center/span and the current zoom crop.
-  export let onClickFreq: ((freqHz: number) => void) | undefined = undefined;
+  // most recently rendered row's center/span and the current zoom crop. A tap with a finger also brings what was
+  // received around it, and how far a finger may be off.
+  export let onClickFreq: ((freqHz: number, tap?: { rows: SpectrumRow[]; radiusHz: number }) => void) | undefined
+    = undefined;
+  // Dragging with a finger or pen: onPanStart says whether the frequency may be dragged; onPan gets the wanted
+  // shift of the centre since then and returns the shift it applies.
+  export let onPanStart: (() => boolean) | undefined = undefined;
+  export let onPan: ((deltaHz: number, done: boolean) => number) | undefined = undefined;
   // Auto-level: tracks the noise floor (a low percentile of each row,
   // smoothed) and places floor/ceiling relative to it, reported through
   // onAutoLevel so the sliders follow. Device dB values are uncalibrated
@@ -35,18 +42,31 @@
   let noiseDb: number | null = null;
   let rowsSinceAuto = 0;
 
-  const spectrumHeight = 110;
+  // The spectrum takes a good quarter of the height, within limits.
+  $: spectrumHeight = Math.round(Math.max(72, Math.min(220, height * 0.3)));
   // Bottom strip of the spectrum canvas holds the frequency scale; the trace uses the rest.
   const AXIS_H = 16;
-  const plotHeight = spectrumHeight - AXIS_H;
+  $: plotHeight = spectrumHeight - AXIS_H;
+  // Names at their frequency over the spectrum (frequency memories, decoded messages).
+  export let tags: Array<{ hz: number; text: string; color: string }> = [];
+  // "," or "." in the scale.
+  export let decimal = ",";
   $: waterfallHeight = Math.max(60, Math.floor(height) - spectrumHeight - 6);
 
   let waterfallCanvas: HTMLCanvasElement;
   let spectrumCanvas: HTMLCanvasElement;
   let wCtx: CanvasRenderingContext2D;
   let sCtx: CanvasRenderingContext2D;
-  let lastCenterHz = 0;
+  let lastCenterHz = 0; // centre of what is shown: the newest row's, or where a drag has moved it
   let lastSpanHz = 0;
+  // The newest row, and the centre the waterfall's history is drawn for.
+  let rowPixels: Float32Array | null = null;
+  let rowCenterHz = 0;
+  let historyCenterHz: number | null = null;
+  // After a drag the view waits for the rows to arrive at the new centre; not forever, the tune may be refused.
+  const HOLD_MS = 1500;
+  let heldCenterHz: number | null = null;
+  let heldUntil = 0;
 
   // Frequency -> x pixel of the current (zoomed) view; shared by markers, ticks and the band overlay.
   function hzToX(hz: number, centerHz: number, spanHz: number): number {
@@ -55,6 +75,23 @@
   }
 
   // Band edges over the waterfall (HTML overlay, so they don't scroll with the image).
+  $: tagPlaces = placeTags(tags, lastCenterHz, lastSpanHz, width, zoom);
+  function placeTags(ts: typeof tags, centerHz: number, spanHz: number, w: number, _z: number) {
+    if (!spanHz) return [];
+    // up to three lines, so that neighbours don't cover each other
+    const ends = [-1e9, -1e9, -1e9];
+    return ts
+      .map((tag) => ({ ...tag, x: hzToX(tag.hz, centerHz, spanHz) }))
+      .filter((tag) => tag.x >= 0 && tag.x <= w)
+      .sort((a, b) => a.x - b.x)
+      .slice(0, 40)
+      .map((tag) => {
+        let line = ends.findIndex((end) => end < tag.x);
+        if (line < 0) line = ends.indexOf(Math.min(...ends));
+        ends[line] = tag.x + tag.text.length * 7 + 14;
+        return { ...tag, x: Math.min(tag.x, w - 40), line };
+      });
+  }
   // (width and zoom passed explicitly so Svelte re-runs this when they change, too)
   $: bandOverlays = bandEdges(markers, lastCenterHz, lastSpanHz, width, zoom);
   function bandEdges(ms: typeof markers, centerHz: number, spanHz: number, w: number, _z: number) {
@@ -85,7 +122,7 @@
 
   function tickLabel(hz: number, step: number): string {
     const decimals = Math.max(0, Math.ceil(-Math.log10(step / 1e6) - 1e-9));
-    return (hz / 1e6).toFixed(decimals).replace(".", ",");
+    return (hz / 1e6).toFixed(decimals).replace(".", decimal);
   }
 
   function drawTicks(): void {
@@ -220,19 +257,66 @@
     return row.subarray(start, start + keep);
   }
 
+  // Moves the history sideways so that it stays under its frequencies after a retune.
+  function moveHistory(centerHz: number): void {
+    const shown = lastSpanHz / zoom;
+    if (historyCenterHz === null || !shown) {
+      historyCenterHz = centerHz;
+      return;
+    }
+    const dx = Math.round(((historyCenterHz - centerHz) / shown) * width);
+    if (!dx) return;
+    wCtx.fillStyle = "#04070c";
+    if (Math.abs(dx) >= width) {
+      wCtx.fillRect(0, 0, width, waterfallHeight);
+      historyCenterHz = centerHz;
+      return;
+    }
+    wCtx.drawImage(waterfallCanvas, dx, 0);
+    wCtx.fillRect(dx > 0 ? 0 : width + dx, 0, Math.abs(dx), waterfallHeight);
+    historyCenterHz -= (dx * shown) / width; // what rounding left over counts towards the next move
+  }
+
+  // One entry per waterfall line, newest first, by frequency: what a tap near a signal is matched against.
+  const history: SpectrumRow[] = [];
+
+  // Where the newest row's first pixel belongs in the view: 0 unless the view has moved ahead of the rows.
+  function rowOffset(): number {
+    const shown = lastSpanHz / zoom;
+    return shown ? Math.round(((rowCenterHz - lastCenterHz) / shown) * width) : 0;
+  }
+
   export function pushRow(row: Float32Array, centerHz?: number, spanHz?: number): void {
     if (!wCtx || !sCtx) return;
-    if (centerHz !== undefined) lastCenterHz = centerHz;
-    if (spanHz !== undefined) lastSpanHz = spanHz;
+    if (centerHz !== undefined) rowCenterHz = centerHz;
+    if (spanHz !== undefined && spanHz !== lastSpanHz) {
+      lastSpanHz = spanHz;
+      historyCenterHz = heldCenterHz = null; // another scale: nothing to line up
+    }
+    if (heldCenterHz !== null) {
+      const pixelHz = lastSpanHz / zoom / width;
+      if (Math.abs(rowCenterHz - heldCenterHz) <= Math.max(pixelHz, 10) || performance.now() > heldUntil) {
+        heldCenterHz = null;
+      }
+    }
+    lastCenterHz = heldCenterHz ?? rowCenterHz;
+    moveHistory(lastCenterHz);
 
     if (autoLevel) trackNoise(row);
-    const px = binsToPixels(zoomedSlice(row));
+    const slice = zoomedSlice(row);
+    const shown = lastSpanHz / zoom;
+    history.unshift({ db: slice.slice(), loHz: rowCenterHz - shown / 2, binHz: shown / slice.length });
+    if (history.length > waterfallHeight) history.length = waterfallHeight;
+    const px = binsToPixels(slice);
+    rowPixels = px;
+    const offset = rowOffset();
 
     // Scroll the waterfall down by one line, draw the new row at the top.
     wCtx.drawImage(waterfallCanvas, 0, 0, width, waterfallHeight - 1, 0, 1, width, waterfallHeight - 1);
     const lineImage = wCtx.createImageData(width, 1);
     for (let x = 0; x < width; x++) {
-      const [r, g, b] = dbToColor(px[x]);
+      const source = x - offset;
+      const [r, g, b] = source >= 0 && source < width ? dbToColor(px[source]) : [4, 7, 12];
       const i = x * 4;
       lineImage.data[i] = r;
       lineImage.data[i + 1] = g;
@@ -240,16 +324,23 @@
       lineImage.data[i + 3] = 255;
     }
     wCtx.putImageData(lineImage, 0, 0);
+    drawSpectrum();
+  }
 
+  function drawSpectrum(): void {
+    const px = rowPixels;
+    if (!px || px.length !== width) return;
+    const offset = rowOffset();
     sCtx.fillStyle = "#04070c";
     sCtx.fillRect(0, 0, width, spectrumHeight);
     sCtx.strokeStyle = "#5ad1ff";
     sCtx.lineWidth = 1.25;
     sCtx.beginPath();
-    for (let x = 0; x < width; x++) {
-      const t = Math.min(1, Math.max(0, (px[x] - floorDb) / (ceilingDb - floorDb)));
+    const first = Math.max(0, offset);
+    for (let x = first; x < Math.min(width, width + offset); x++) {
+      const t = Math.min(1, Math.max(0, (px[x - offset] - floorDb) / (ceilingDb - floorDb)));
       const y = plotHeight - t * plotHeight;
-      if (x === 0) sCtx.moveTo(x, y);
+      if (x === first) sCtx.moveTo(x, y);
       else sCtx.lineTo(x, y);
     }
     sCtx.stroke();
@@ -295,23 +386,92 @@
     }
   }
 
+  // A finger: a tap still tunes (the click below), a sideways drag moves the frequency. Vertical swipes stay
+  // with the page (touch-action: pan-y).
+  const DRAG_PX = 10;
+  type Drag = { id: number; x: number; y: number; hzPerPx: number; fromHz: number; dx: number; moved: boolean };
+  let drag: Drag | null = null;
+  let noClick = false;
+  let fingerDown = false; // what the last press was: a click event does not say
+  const FINGER_PX = 20; // how far beside a signal a tap still means it
+  const TAP_ROWS = 20; // lines above and below the tapped one: a burst may just be over
+  const NOW_ROWS = 50; // a tap on the spectrum: the last two seconds
+
+  function applyDrag(d: Drag, done: boolean): void {
+    if (!onPan) return;
+    heldCenterHz = lastCenterHz = d.fromHz + onPan(-d.dx * d.hzPerPx, done);
+    heldUntil = performance.now() + HOLD_MS;
+    moveHistory(heldCenterHz);
+    drawSpectrum();
+  }
+  function endDrag(): void {
+    if (drag?.moved) {
+      applyDrag(drag, true);
+      noClick = true;
+    }
+    drag = null;
+  }
+  function pointerDown(ev: PointerEvent): void {
+    if (!ev.isPrimary) return endDrag(); // a second finger: a pinch, not a drag
+    noClick = false;
+    fingerDown = ev.pointerType !== "mouse";
+    if (!fingerDown) return;
+    const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    drag = lastSpanHz && onPan ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY,
+      hzPerPx: lastSpanHz / zoom / rect.width, fromHz: lastCenterHz, dx: 0, moved: false } : null;
+  }
+  function pointerMove(ev: PointerEvent): void {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const dx = ev.clientX - drag.x;
+    if (!drag.moved) {
+      if (Math.abs(dx) < DRAG_PX) return;
+      if (Math.abs(ev.clientY - drag.y) > Math.abs(dx) || !onPanStart?.()) {
+        drag = null;
+        noClick = true; // moved, so no tap either
+        return;
+      }
+      drag.moved = true;
+      (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    }
+    drag.dx = dx;
+    applyDrag(drag, false);
+  }
+  function pointerEnd(ev: PointerEvent): void {
+    if (drag && ev.pointerId === drag.id) endDrag();
+  }
+
   function handleClick(ev: MouseEvent, canvas: HTMLCanvasElement): void {
+    if (noClick) {
+      noClick = false;
+      return;
+    }
     if (!onClickFreq || lastSpanHz === 0) return;
     const rect = canvas.getBoundingClientRect();
     const xFrac = (ev.clientX - rect.left) / rect.width; // 0..1 across the CURRENT (zoomed) view
     const displayedSpanHz = lastSpanHz / zoom;
     const loHz = lastCenterHz - displayedSpanHz / 2;
-    onClickFreq(loHz + xFrac * displayedSpanHz);
+    const hz = loHz + xFrac * displayedSpanHz;
+    if (!fingerDown) return onClickFreq(hz);
+    const line = canvas === waterfallCanvas
+      ? Math.floor(((ev.clientY - rect.top) / rect.height) * waterfallHeight) : null;
+    const rows = line === null ? history.slice(0, NOW_ROWS)
+      : history.slice(Math.max(0, line - TAP_ROWS), line + TAP_ROWS + 1);
+    onClickFreq(hz, { rows, radiusHz: (FINGER_PX / rect.width) * displayedSpanHz });
   }
 </script>
 
 <div class="waterfall-wrap" bind:clientWidth={width}>
+  {#each tagPlaces as tag}
+    <button class="tag" style="left: {tag.x}px; top: {6 + tag.line * 22}px; --tag: {tag.color};"
+      on:click={() => onClickFreq?.(tag.hz)}>{tag.text}</button>
+  {/each}
   <canvas
     bind:this={spectrumCanvas}
     width={width}
     height={spectrumHeight}
     class="clickable"
     on:click={(e) => handleClick(e, spectrumCanvas)}
+    on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
   ></canvas>
   <div class="wf-holder">
     <canvas
@@ -320,6 +480,7 @@
       height={waterfallHeight}
       class="clickable"
       on:click={(e) => handleClick(e, waterfallCanvas)}
+      on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
     ></canvas>
     {#each bandOverlays as b}
       <div class="band" style="left: {b.left}px; width: {Math.max(1, b.right - b.left)}px; --edge: {b.color};"></div>
@@ -329,14 +490,26 @@
 
 <style>
   .waterfall-wrap {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    background: #000;
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    gap: 1px;
+    background: #04070c;
     overflow: hidden;
     width: 100%;
+  }
+  .tag {
+    position: absolute;
+    z-index: 2;
+    min-height: 0;
+    padding: 1px 6px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    white-space: nowrap;
+    background: rgb(20 25 34 / 0.85);
+    border: none;
+    border-left: 2px solid var(--tag);
+    border-radius: 0;
   }
   canvas {
     display: block;
@@ -344,6 +517,10 @@
   }
   canvas.clickable {
     cursor: crosshair;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   .wf-holder {
     position: relative;

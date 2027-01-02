@@ -292,3 +292,14 @@ async def test_jtty_preview_says_what_goes_out():
     assert (await b.jtty_preview("", 1500.0))["problem"]
     assert (await b.jtty_preview("x" * 81, 1500.0))["problem"]
     assert (await b.jtty_preview("hello", 1500.0))["frames"] == 1
+
+
+@pytest.mark.asyncio
+async def test_psk31_sends_once_and_comes_back_as_received_text():
+    b, events, _spectrum, _audio = make_backend()
+    await b.connect("tx", "sim", "")
+    await b.select_mode("tx", "psk31", {"text": "CQ CQ", "tone_hz": 2500.0})
+    await b.ptt(True)
+    assert ("psk31_text", {"text": "CQ CQ\r"}) in events
+    await b._pocsag_unkey_task
+    assert b.keyed is False

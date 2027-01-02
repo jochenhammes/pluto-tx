@@ -1,0 +1,21 @@
+{
+  "ca_cert": "Zertifikat dieses Servers laden (für iPhone/iPad)",
+  "call": "Rufzeichen",
+  "language": "Sprache",
+  "language_hint": "Betriebsarten und gesendete Texte werden nicht übersetzt.",
+  "level": "Datenstufe",
+  "level_auto": "automatisch",
+  "level_full": "voll",
+  "level_eco": "sparsam",
+  "level_min": "minimal",
+  "level_hint_auto": "Richtet sich nach Ping und Verlusten.",
+  "level_hint_full": "Voller Wasserfall und beste Tonqualität.",
+  "level_hint_eco": "Weniger Wasserfall, Ton mit niedrigerer Rate.",
+  "level_hint_min": "Nur das Nötigste für schlechte Verbindungen.",
+  "link": "Ping {ping} · Stufe {level} · {rate} kbit/s",
+  "locator": "Locator",
+  "logout": "Abmelden",
+  "server": "Server: {backend}",
+  "station": "Station",
+  "station_hint": "Gilt für alle Browser: Rufzeichen und Locator für FT8, JS8, APRS und MeshCore."
+}

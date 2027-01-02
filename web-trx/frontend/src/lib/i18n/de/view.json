@@ -1,0 +1,16 @@
+{
+  "voice": "Sprache",
+  "text": "Text",
+  "slots": "FT8 / JS8",
+  "map": "Karte",
+  "rec": "Aufnahmen",
+  "log": "Log",
+  "devices": "Geräte",
+  "settings": "Einstellungen",
+  "tab_talk": "Sprechen",
+  "tab_listen": "Mithören",
+  "tab_memories": "Speicher",
+  "tab_rec": "Aufnahmen",
+  "tab_more": "Mehr",
+  "options": "Optionen"
+}

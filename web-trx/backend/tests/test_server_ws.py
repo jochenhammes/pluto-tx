@@ -151,7 +151,7 @@ def test_fm_tx_params_are_normalized_and_stored():
                           "params": {"deviation_hz": 5000, "ctcss_hz": 88.5}})
             mode_event = ws.receive_json()
             assert mode_event["event"] == "mode"
-            assert mode_event["params"] == {"deviation_hz": 5000.0, "preemphasis": True, "ctcss_hz": 88.5}
+            assert mode_event["params"] == {"deviation_hz": 5000.0, "preemphasis": True, "ctcss_hz": 88.5, "dcs": None}
         backend = client.app.state.manager.backend
         assert backend.snapshot()["tx"]["mode_params"]["deviation_hz"] == 5000.0
 
@@ -235,7 +235,8 @@ def test_spectrum_binary_frame_after_rx_connect():
             raw = ws.receive_bytes()
             assert protocol.peek_frame_type(raw) == protocol.BinaryFrameType.SPECTRUM_ROW
             decoded = protocol.decode_spectrum_row(raw)
-            assert decoded["row"].shape == (2048,)
+            assert decoded["row"].shape == (1024,)  # data level "full"
+            assert decoded["rx"] == 1
 
 
 def test_rx_audio_binary_frame_after_connect_and_mode():
@@ -688,3 +689,13 @@ def test_hb_ack_is_not_operator_activity(fast_heartbeat, monkeypatch):
             ws.send_json({"request": "tune", "direction": "rx", "freq_hz": 144_178_000})
             _answer_for(ws, 0.3)
             assert calls == [1]
+
+
+def test_only_hashed_assets_may_be_cached(tmp_path, monkeypatch):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "assets" / "index-abc123.js").write_text("1")
+    monkeypatch.setenv("WEB_TRX_STATIC_DIR", str(tmp_path))
+    with make_client() as client:
+        assert client.get("/").headers["cache-control"] == "no-cache"
+        assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]

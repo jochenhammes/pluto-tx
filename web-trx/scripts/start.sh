@@ -9,13 +9,20 @@
 #   WEB_TRX_PASSWORD=...          login password (generated once and stored here if missing)
 #   WEB_TRX_PLUTO_TX_PATH=...     pluto-tx code to use (default: this repo, the parent of web-trx/)
 #   WEB_TRX_HOST / WEB_TRX_PORT   listen address (default 0.0.0.0:8321)
-#   WEB_TRX_TLS=false             plain http (default: https with a self-signed
-#                                 certificate -- browsers only allow microphone
-#                                 access over https or on localhost)
+#   WEB_TRX_TLS=false             plain http (default: https -- browsers only allow
+#                                 microphone access over https or on localhost)
+#   WEB_TRX_CA_CERT=...           CA certificate served at /ca.crt (default: the own
+#                                 CA made here; see "HTTPS" below)
 #   WEB_TRX_BACKEND=sim           run without hardware
 #
+# HTTPS: on the first start an own small CA (run/tls/ca.pem) and a server
+# certificate signed by it are made. The server certificate is renewed when it
+# runs out or the computer got a new name or address; the CA stays, so phones
+# and tablets that installed it keep trusting the server. A certificate you put
+# into run/tls/cert.pem and key.pem yourself is used as it is and never changed.
+#
 # Where it keeps its files: WEB_TRX_RUN_DIR (PID, log, TLS, sessions, TX log,
-# settings) and WEB_TRX_ENV_FILE. Defaults in a checkout: web-trx/run and
+# settings, recordings) and WEB_TRX_ENV_FILE. Defaults in a checkout: web-trx/run and
 # web-trx/web-trx.env as always. In the installed package (/usr/share/pluto-tx,
 # read-only): ~/.local/state/web-trx and ~/.config/pluto-tx/web-trx.env.
 #
@@ -85,6 +92,7 @@ export WEB_TRX_PASSWORD
 export WEB_TRX_BACKEND="${WEB_TRX_BACKEND:-gnuradio}"
 export WEB_TRX_PLUTO_TX_PATH="${WEB_TRX_PLUTO_TX_PATH:-$REPO_ROOT}"
 export WEB_TRX_STATIC_DIR="$ROOT/frontend/dist"
+export WEB_TRX_RUN_DIR="$RUN_DIR"   # the server keeps state.json and the recordings here
 export WEB_TRX_TX_LOG_PATH="${WEB_TRX_TX_LOG_PATH:-$RUN_DIR/web_trx_tx_log.sqlite3}"
 export WEB_TRX_SETTINGS_PATH="${WEB_TRX_SETTINGS_PATH:-$RUN_DIR/settings.json}"
 export WEB_TRX_SESSIONS_PATH="${WEB_TRX_SESSIONS_PATH:-$RUN_DIR/sessions.json}"
@@ -131,17 +139,117 @@ if [[ ! -f "$ROOT/frontend/dist/index.html" || "${1:-}" == "--build" ]]; then
   (cd "$ROOT/frontend" && { [[ -d node_modules ]] || npm ci --silent; } && npm run build --silent)
 fi
 
+# -- HTTPS ------------------------------------------------------------------
+# $1/generated holds the fingerprint of the server certificate made here and,
+# below it, the names it is for. Any other cert.pem is the operator's.
+run_openssl() {
+  local out
+  out="$(openssl "$@" 2>&1)" || { printf 'openssl %s: %s\n' "$1" "$out" >&2; return 1; }
+}
+
+cert_fingerprint() { openssl x509 -in "$1" -noout -fingerprint -sha256 2>/dev/null; }
+
+# May cert.pem/key.pem in $1 be (re)written? Yes if there are none, if they were made here, or if they are the
+# self-signed certificate of earlier versions of this script (subject and issuer just "CN=web-trx").
+cert_is_ours() {
+  [[ ! -e "$1/cert.pem" && ! -e "$1/key.pem" ]] && return 0
+  if [[ -f "$1/generated" ]]; then
+    [[ "$(head -n 1 "$1/generated")" == "$(cert_fingerprint "$1/cert.pem")" ]]
+  else
+    [[ "$(openssl x509 -in "$1/cert.pem" -noout -subject -issuer -nameopt RFC2253 2>/dev/null)" \
+       == $'subject=CN=web-trx\nissuer=CN=web-trx' ]]
+  fi
+}
+
+# The own CA. Its name constraint limits what it can vouch for by name to this computer and .local, so that a
+# device which trusts it does not thereby trust it for any web site.
+make_ca() {
+  local dir="$1" host="$2"
+  cat >"$dir/ca.cnf" <<EOF
+[req]
+distinguished_name = dn
+x509_extensions = v3_ca
+prompt = no
+[dn]
+CN = Web-TRX CA (${host:0:48})
+[v3_ca]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+nameConstraints = critical, permitted;DNS:localhost, permitted;DNS:local, permitted;DNS:$host
+EOF
+  run_openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 -config "$dir/ca.cnf" \
+    -keyout "$dir/ca.key.new" -out "$dir/ca.pem.new"
+  mv "$dir/ca.key.new" "$dir/ca.key"
+  mv "$dir/ca.pem.new" "$dir/ca.pem"
+  rm -f "$dir/ca.cnf"
+}
+
+# Server certificate for the names in $2 (one "DNS:..." or "IP:..." per line). At most 398 days: iOS refuses more.
+make_server_cert() {
+  local dir="$1" names="$2" host="$3"
+  cat >"$dir/server.cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = ${host:0:64}
+[v3_server]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = $(paste -sd, <<<"$names")
+EOF
+  run_openssl req -new -newkey rsa:2048 -nodes -config "$dir/server.cnf" \
+    -keyout "$dir/key.pem.new" -out "$dir/server.csr"
+  run_openssl x509 -req -in "$dir/server.csr" -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
+    -set_serial "0x$(openssl rand -hex 16)" -sha256 -days 397 \
+    -extfile "$dir/server.cnf" -extensions v3_server -out "$dir/cert.pem.new"
+  mv "$dir/key.pem.new" "$dir/key.pem"
+  mv "$dir/cert.pem.new" "$dir/cert.pem"
+  { cert_fingerprint "$dir/cert.pem"; printf '%s\n' "$names"; } >"$dir/generated"
+  rm -f "$dir/server.cnf" "$dir/server.csr"
+}
+
+# Makes or renews what is needed in $1. Runs in a subshell for its umask (private keys).
+setup_tls() (
+  umask 077
+  dir="$1"
+  host="$(hostname)"
+  mkdir -p "$dir"
+
+  if [[ ! -f "$dir/ca.pem" || ! -f "$dir/ca.key" ]] || ! openssl x509 -in "$dir/ca.pem" -noout -checkend 2592000 >/dev/null; then
+    [[ -f "$dir/ca.pem" ]] && echo "Die eigene CA wird neu erzeugt: auf iPad/iPhone neu installieren."
+    make_ca "$dir" "$host"
+    echo "Eigene CA erzeugt: $dir/ca.pem"
+  fi
+
+  names="DNS:localhost"$'\n'"DNS:${host%%.*}.local"$'\n'"IP:127.0.0.1"$'\n'"IP:::1"
+  # The host name only if the CA may vouch for it (it was renamed since the CA was made: delete ca.* to include it).
+  if openssl x509 -in "$dir/ca.pem" -noout -text | sed 's/^ *//' | grep -qxF "DNS:$host"; then
+    names+=$'\n'"DNS:$host"
+  fi
+  for ip in $(hostname -I 2>/dev/null || true); do names+=$'\n'"IP:${ip%%\%*}"; done
+  names="$(LC_ALL=C sort -u <<<"$names")"
+
+  if [[ ! -f "$dir/cert.pem" || ! -f "$dir/generated" ]] \
+     || ! openssl verify -CAfile "$dir/ca.pem" -purpose sslserver "$dir/cert.pem" >/dev/null 2>&1 \
+     || ! openssl x509 -in "$dir/cert.pem" -noout -checkend 2592000 >/dev/null \
+     || [[ -n "$(LC_ALL=C comm -23 <(printf '%s\n' "$names") <(tail -n +2 "$dir/generated" | LC_ALL=C sort -u))" ]]; then
+    make_server_cert "$dir" "$names" "$host"
+    echo "Serverzertifikat erzeugt: $dir/cert.pem"
+  fi
+)
+
 SCHEME=http
 TLS_ARGS=()
 if [[ "${WEB_TRX_TLS:-true}" == "true" ]]; then
   TLS_DIR="$RUN_DIR/tls"
-  if [[ ! -f "$TLS_DIR/cert.pem" ]]; then
-    mkdir -p "$TLS_DIR"
-    SAN="DNS:localhost,DNS:$(hostname),IP:127.0.0.1"
-    for ip in $(hostname -I); do case "$ip" in *:*) ;; *) SAN="$SAN,IP:$ip" ;; esac; done
-    (umask 077 && openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=web-trx" \
-      -addext "subjectAltName=$SAN" -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" 2>/dev/null)
-    echo "Selbstsigniertes Zertifikat erzeugt: $TLS_DIR/cert.pem"
+  if cert_is_ours "$TLS_DIR"; then
+    setup_tls "$TLS_DIR"
+    export WEB_TRX_CA_CERT="${WEB_TRX_CA_CERT:-$TLS_DIR/ca.pem}"
   fi
   TLS_ARGS=(--ssl-keyfile "$TLS_DIR/key.pem" --ssl-certfile "$TLS_DIR/cert.pem")
   export WEB_TRX_COOKIE_SECURE=true
@@ -188,4 +296,7 @@ echo "Web-TRX läuft (PID $PID, Backend: $WEB_TRX_BACKEND)"
 for ip in $(hostname -I 2>/dev/null || true); do
   case "$ip" in 169.254.*|*:*) ;; *) echo "  $SCHEME://$ip:$PORT" ;; esac
 done
+if [[ "$SCHEME" == https && -n "${WEB_TRX_CA_CERT:-}" ]]; then
+  echo "  iPad/iPhone: einmal $SCHEME://<Adresse>:$PORT/ca.crt laden und installieren (README, HTTPS)"
+fi
 echo "  Log: $LOG_FILE"

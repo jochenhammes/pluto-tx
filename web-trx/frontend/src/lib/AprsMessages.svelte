@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import { fmt, t } from "./i18n";
+
   // APRS text messages, heard and sent. An acknowledgement marks the sent message it answers.
   export let messages: AprsMessage[] = [];
   export let myCall = "";
@@ -12,29 +14,27 @@
   export let autoAck = false;
   export let canAutoAck = false;
   export let onAutoAck: (enabled: boolean) => void = () => {};
-
-  const clock = (ms: number): string => new Date(ms).toLocaleTimeString("de-DE");
 </script>
 
 <div class="aprs-messages">
   <div class="head">
-    <strong>Nachrichten</strong>
-    <label class="check" title="Beantwortet Nachrichten an {myCall || 'das eigene Rufzeichen'} automatisch. Sendet dann ohne Klick, nur wenn der Sender auf APRS und auf der Empfangsfrequenz steht. Geht aus, wenn kein Browser mehr verbunden ist.">
+    <strong>{$t("aprs.title")}</strong>
+    <label class="check" title={$t("aprs.auto_ack_help", { call: myCall || $t("aprs.own_call") })}>
       <input type="checkbox" checked={autoAck} disabled={!canAutoAck}
-        on:change={(e) => onAutoAck(e.currentTarget.checked)} /> Automatisch bestätigen
+        on:change={(e) => onAutoAck(e.currentTarget.checked)} /> {$t("aprs.auto_ack")}
     </label>
     {#if notice}<span class="notice">{notice}</span>{/if}
   </div>
   <div class="list">
     {#each [...messages].reverse() as m}
       <div class="row" class:mine={m.addressee === myCall && !!myCall}>
-        <span class="dim">{clock(m.time_ms)}</span>
+        <span class="dim">{$fmt.utc(m.time_ms / 1000)}</span>
         <span class="mono">{m.source} → {m.addressee}</span>
         <span class="text">{m.text}</span>
-        {#if m.direction === "tx"}<span class="dim">{m.acked ? "bestätigt" : m.message_id ? "unbestätigt" : ""}</span>{/if}
+        {#if m.direction === "tx"}<span class="dim">{m.acked ? $t("aprs.acked") : m.message_id ? $t("aprs.unacked") : ""}</span>{/if}
       </div>
     {:else}
-      <div class="dim">Noch keine Nachrichten.</div>
+      <div class="dim">{$t("aprs.empty")}</div>
     {/each}
   </div>
 </div>
@@ -81,5 +81,14 @@
   }
   .dim {
     color: var(--text-dim);
+  }
+  @media (pointer: coarse) {
+    .check {
+      min-height: 44px;
+    }
+    .check input {
+      width: 22px;
+      height: 22px;
+    }
   }
 </style>

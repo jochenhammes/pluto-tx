@@ -1,4 +1,5 @@
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ PLUTO_TX_CONFIG = Path(__file__).resolve().parents[3] / "pluto_tx" / "config.py"
 
 def test_fm_tx_defaults():
     assert modes.normalize_params("tx", "fm", {}) == {
-        "deviation_hz": 2500.0, "preemphasis": True, "ctcss_hz": None,
+        "deviation_hz": 2500.0, "preemphasis": True, "ctcss_hz": None, "dcs": None,
     }
 
 
@@ -29,6 +30,48 @@ def test_fm_tx_wide_deviation_no_preemphasis():
 def test_fm_tx_rejects_invalid_deviation(bad):
     with pytest.raises(ValueError):
         modes.normalize_params("tx", "fm", {"deviation_hz": bad})
+
+
+def test_fm_tx_dcs():
+    assert modes.normalize_params("tx", "fm", {"dcs": "023N"})["dcs"] == "023N"
+    assert modes.normalize_params("tx", "fm", {"dcs": "754I", "ctcss_hz": None})["dcs"] == "754I"
+
+
+@pytest.mark.parametrize("bad", ["023", "024N", "023X", "N", "", 19])
+def test_fm_tx_rejects_bad_dcs(bad):
+    with pytest.raises(ValueError):
+        modes.normalize_params("tx", "fm", {"dcs": bad})
+
+
+def test_fm_tx_takes_ctcss_or_dcs_not_both():
+    with pytest.raises(ValueError):
+        modes.normalize_params("tx", "fm", {"dcs": "023N", "ctcss_hz": 88.5})
+
+
+def test_psk31_params():
+    assert modes.normalize_params("rx", "psk31", {}) == {"tone_hz": 2500.0}
+    assert modes.normalize_params("tx", "psk31", {"text": "CQ", "tone_hz": 1000}) == {"tone_hz": 1000.0, "text": "CQ"}
+    for bad in ({"tone_hz": 200}, {"tone_hz": 2800}, {"text": "x" * 121}, {"baud": 31}):
+        with pytest.raises(ValueError):
+            modes.normalize_params("tx", "psk31", bad)
+    with pytest.raises(ValueError):
+        modes.normalize_params("rx", "psk31", {"text": "CQ"})  # a TX option
+
+
+@pytest.mark.skipif(not PLUTO_TX_CONFIG.exists(), reason="not inside a pluto-tx checkout")
+def test_dcs_and_psk31_tables_match_pluto_tx():
+    spec = importlib.util.spec_from_file_location("pluto_tx_config", PLUTO_TX_CONFIG)
+    cfg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg)
+    assert modes.PSK31_TONE_DEFAULT_HZ == cfg.PSK31_DEFAULT_TONE_HZ
+    assert modes.PSK31_TONE_RANGE_HZ == tuple(cfg.PSK31_TONE_RANGE_HZ)
+    assert modes.PSK31_MAX_TEXT_LEN == cfg.PSK31_MAX_TEXT_LEN
+    # dcs.py needs numpy; the two tables are plain literals, so read them as text
+    source = (PLUTO_TX_CONFIG.parent / "dcs.py").read_text()
+    codes = re.search(r'STANDARD_CODES = tuple\(int\(c, 8\) for c in \((.*?)\)\.split\(\)\)', source, re.DOTALL).group(1)
+    assert modes.DCS_CODES == tuple("".join(re.findall(r'"([^"]*)"', codes)).split())
+    assert modes.DCS_POLARITIES == ("N", "I")
+    assert 'POLARITIES = ("N", "I")' in source
 
 
 def test_fm_tx_ctcss_snaps_to_standard_tone():

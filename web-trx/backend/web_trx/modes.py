@@ -40,6 +40,21 @@ CTCSS_TONES_HZ = (
     206.5, 210.7, 218.1, 225.7, 229.1, 233.6, 241.8, 250.3, 254.1,
 )
 
+# DCS, the digital alternative to CTCSS: code (octal, as written on a radio) plus polarity, e.g. "023N".
+# pluto_tx.dcs.STANDARD_CODES and POLARITIES, checked by tests/test_modes.py.
+_DCS_CODE_LIST = (
+    "023 025 026 031 032 043 047 051 054 065 071 072 073 074 114 115 116 125 131 132 134 143 152 "
+    "155 156 162 165 172 174 205 223 226 243 244 245 251 261 263 265 271 306 311 315 331 343 346 "
+    "351 364 365 371 411 412 413 423 431 432 445 464 465 466 503 506 516 532 546 565 606 612 624 "
+    "627 631 632 654 662 664 703 712 723 731 732 734 743 754")
+DCS_CODES = tuple(_DCS_CODE_LIST.split())
+DCS_POLARITIES = ("N", "I")
+
+# PSK31 (pluto_tx/psk31.py): BPSK31 at an audio tone above the dial, same tone for both directions.
+PSK31_TONE_DEFAULT_HZ = 2500.0
+PSK31_TONE_RANGE_HZ = (300.0, 2700.0)
+PSK31_MAX_TEXT_LEN = 120
+
 RTTY_MARK_HZ_DEFAULT = 2125.0
 RTTY_MARK_HZ_RANGE = (300.0, 2700.0)
 RTTY_SHIFT_HZ_DEFAULT = 170.0
@@ -115,6 +130,11 @@ def client_options() -> dict:
             "preemphasis_default": FM_PREEMPHASIS_DEFAULT,
             "deemphasis_default": FM_DEEMPHASIS_DEFAULT,
             "ctcss_tones_hz": list(CTCSS_TONES_HZ),
+            "dcs_codes": list(DCS_CODES),
+        },
+        "psk31": {
+            "tone_default_hz": PSK31_TONE_DEFAULT_HZ, "tone_range_hz": list(PSK31_TONE_RANGE_HZ),
+            "max_text_len": PSK31_MAX_TEXT_LEN,
         },
         "wfm": {"deemphasis_choices_us": list(WFM_DEEMPHASIS_CHOICES_US), "deemphasis_default_us": WFM_DEEMPHASIS_DEFAULT_US},
         "rtty": {
@@ -161,6 +181,8 @@ def normalize_params(direction: str, mode: str, params: dict) -> dict:
         return {"stereo": _bool(params, "stereo", True), "deemphasis_us": int(deemphasis)}
     if mode == "rtty":
         return _rtty(params, with_text=direction == "tx")
+    if mode == "psk31":
+        return _psk31(params, with_text=direction == "tx")
     if mode == "digitext" and direction == "tx":
         return _digitext(params)
     if mode == "ft8" and direction == "rx":
@@ -201,10 +223,32 @@ def normalize_params(direction: str, mode: str, params: dict) -> dict:
         return _meshcore_tx(params)
     if mode == "aprs" and direction == "tx":
         return _aprs_tx(params)
+    if mode == "dmr":
+        return _dmr_tx(params) if direction == "tx" else {}
     if mode == "rade" and direction == "tx":
         _reject_unknown(params, {"eoo"}, "rade")
         return {"eoo": _bool(params, "eoo", False)}
     return dict(params)
+
+
+DMR_ID_MAX = 0xFFFFFF
+DMR_ALIAS_MAX = 27  # pluto_tx.dmr_codec.ALIAS_MAX, checked by tests/test_modes.py
+
+
+def _dmr_tx(params: dict) -> dict:
+    """Direct mode only. src_id 0: not entered yet, keying is refused (the ID identifies the operator)."""
+    _reject_unknown(params, {"src_id", "dst_id", "private", "color_code", "alias"}, "dmr")
+    out = {}
+    for key, default, low, high in (("src_id", 0, 0, DMR_ID_MAX), ("dst_id", 9, 1, DMR_ID_MAX),
+                                    ("color_code", 1, 0, 15)):
+        value = params.get(key, default)
+        if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+            raise ValueError(f"dmr: {key} must be an integer {low}..{high}")
+        out[key] = value
+    alias = _text(params, DMR_ALIAS_MAX, "dmr", "alias").strip()
+    if not (alias.isascii() and alias.isprintable()):
+        raise ValueError("dmr: alias must be printable ASCII")
+    return {**out, "private": _bool(params, "private", False), "alias": alias}
 
 
 def _jtty_rx(params: dict) -> dict:
@@ -275,6 +319,18 @@ def _rtty(params: dict, with_text: bool) -> dict:
     out = {"mark_hz": mark, "shift_hz": shift, "baud": baud, "reverse": _bool(params, "reverse", False)}
     if with_text:
         out["text"] = _text(params, RTTY_MAX_TEXT_LEN, "rtty")
+    return out
+
+
+def _psk31(params: dict, with_text: bool) -> dict:
+    _reject_unknown(params, {"tone_hz"} | ({"text"} if with_text else set()), "psk31")
+    tone = _number(params, "tone_hz", PSK31_TONE_DEFAULT_HZ, "psk31")
+    lo, hi = PSK31_TONE_RANGE_HZ
+    if not lo <= tone <= hi:
+        raise ValueError(f"psk31: tone_hz must be within {lo:g}..{hi:g} Hz")
+    out = {"tone_hz": tone}
+    if with_text:
+        out["text"] = _text(params, PSK31_MAX_TEXT_LEN, "psk31")
     return out
 
 
@@ -381,7 +437,7 @@ def _choice(params: dict, key: str, default: float, choices: tuple, mode: str) -
 
 
 def _fm_tx(params: dict) -> dict:
-    _reject_unknown(params, {"deviation_hz", "preemphasis", "ctcss_hz"})
+    _reject_unknown(params, {"deviation_hz", "preemphasis", "ctcss_hz", "dcs"})
     deviation = params.get("deviation_hz", FM_DEVIATION_DEFAULT_HZ)
     if not _is_number(deviation) or float(deviation) not in FM_DEVIATION_CHOICES_HZ:
         raise ValueError(f"fm: deviation_hz must be one of {FM_DEVIATION_CHOICES_HZ}, got {deviation!r}")
@@ -394,10 +450,17 @@ def _fm_tx(params: dict) -> dict:
         if match is None:
             raise ValueError(f"fm: {ctcss} Hz is not a standard CTCSS tone")
         ctcss = match
+    dcs = params.get("dcs")
+    if dcs is not None:
+        if not (isinstance(dcs, str) and dcs[:-1] in DCS_CODES and dcs[-1:] in DCS_POLARITIES):
+            raise ValueError(f"fm: dcs must be a standard code with polarity (like 023N) or null, got {dcs!r}")
+        if ctcss is not None:
+            raise ValueError("fm: choose either a CTCSS tone or a DCS code, not both")
     return {
         "deviation_hz": float(deviation),
         "preemphasis": _bool(params, "preemphasis", FM_PREEMPHASIS_DEFAULT),
         "ctcss_hz": ctcss,
+        "dcs": dcs,
     }
 
 

@@ -1,0 +1,14 @@
+{
+  "title": "Station map",
+  "zoom_in": "Zoom in",
+  "zoom_out": "Zoom out",
+  "fit": "Show all",
+  "unplaced": "without position",
+  "where": "Where from?",
+  "big": "Large",
+  "no_locator": "Enter your locator in the settings to see distances.",
+  "legend": "Dot = locator sent or heard before · ≈ = country from the callsign only",
+  "choose": "Choose a mode: ADS-L, ADS-B, APRS or MeshCore.",
+  "adsl_status": "{packets} packets · {errors} CRC errors",
+  "adsb_status": "{messages} messages · {corrected} corrected · {errors} CRC errors"
+}

@@ -29,14 +29,14 @@ AUDIO_CHUNK_S = 0.1
 # tell modes apart -- not a claim that SimBackend demodulates anything.
 WFM_AUDIO_SAMPLE_RATE_HZ = 48000
 WFM_TONES_HZ = (440.0, 660.0)  # left, right: a stereo player is audible as two pitches
-AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "rade": 520.0, "pocsag": 300.0,
-                 "rtty": 2125.0}
+AUDIO_TONE_HZ = {"fm": 600.0, "ssb": 900.0, "lsb": 750.0, "m17": 440.0, "dmr": 480.0, "rade": 520.0, "pocsag": 300.0,
+                 "rtty": 2125.0, "psk31": 2500.0}
 
 # Mirrors the MVP mode set from docs/PROJECT_PLAN.md section 4 (lsb kept
 # alongside ssb the same way pluto-tx exposes both as separate
 # sideband-fixed modes rather than one mode with a sideband flag).
-TX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
-RX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "wfm", "pocsag", "rtty", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
+TX_MODES = ("fm", "ssb", "lsb", "m17", "dmr", "rade", "pocsag", "rtty", "psk31", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
+RX_MODES = ("fm", "ssb", "lsb", "m17", "dmr", "rade", "wfm", "pocsag", "rtty", "psk31", "ft8", "js8", "jtty", "adsl", "adsb", "aprs", "meshcore")
 
 # MeshCore receive: invented nodes and messages built with the real codec from throwaway identities (never the real
 # identity file) and reported by the real state class. The channel key store has the real backend's refusals.
@@ -70,7 +70,7 @@ JS8_SIM_NEIGHBOUR = ("DL1ABC", "JO62")
 FT8_SLOT_S = 15.0
 FT8_DECODE_AT_S = 14.8
 FT8_SIM_STATIONS = (("DL1ABC", "JO62"), ("G4XYZ", "IO91"), ("OK1RR", "JN79"), ("EA3AAA", "JN11"))
-ONE_SHOT_TX_MODES = ("pocsag", "rtty", "digitext", "jtty", "aprs", "meshcore")  # auto-unkey, like GnuRadioBackend
+ONE_SHOT_TX_MODES = ("pocsag", "rtty", "psk31", "digitext", "jtty", "aprs", "meshcore")  # auto-unkey, like GnuRadioBackend
 # FT8 transmit: slot timing as in pluto_tx/config.py; airtime of one frame
 # (79 symbols x 0.16 s) plus pluto-tx' tail.
 FT8_KEY_EARLY_S = 3.0
@@ -239,6 +239,8 @@ class SimBackend(SessionBackend):
                 await self._emit_event("tuned", {"direction": "tx", "freq_hz": st.freq_hz})
         st.mode = mode
         st.mode_params = params
+        if direction == "rx" and mode == "psk31":  # where the AFC listens; in the simulator the signal never drifts
+            await self._emit_event("psk31_status", {"tone_hz": round(params.get("tone_hz", 2500.0))})
 
     async def tune(self, direction: str, freq_hz: float) -> None:
         # Allowed while disconnected too: the frequency is kept and used on
@@ -303,6 +305,8 @@ class SimBackend(SessionBackend):
                     # Loopback: "receive" what was sent, so the RTTY text panel
                     # can be developed without hardware.
                     await self._emit_event("rtty_text", {"text": text + "\n"})
+                elif self.tx.mode == "psk31":
+                    await self._emit_event("psk31_text", {"text": text + "\r"})  # CR ends a line, as on air
             if self.tx.mode in ONE_SHOT_TX_MODES:
                 # One-shot in the real flowgraph too (see pluto-tx
                 # pluto_cli/README.md section 4) -- a fixed short hold stands

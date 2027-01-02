@@ -10,7 +10,7 @@ def test_spectrum_row_roundtrip():
     assert decoded["generation"] == 7
     assert decoded["center_hz"] == 432_500_000.0
     assert decoded["span_hz"] == 2_500_000.0
-    np.testing.assert_allclose(decoded["row"], row, atol=1e-4)
+    np.testing.assert_allclose(decoded["row"], row, atol=protocol.SPECTRUM_DB_STEP / 2 + 1e-3)  # sent as 8 bit
 
 
 def test_tx_audio_roundtrip():

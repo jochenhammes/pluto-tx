@@ -12,25 +12,35 @@ Das Backend importiert den Python-Code direkt aus diesem Checkout. Starten
 und Stoppen geht per `web-trx start|stop`, mit den Skripten unter
 `scripts/` oder mit der Zeile „Web-TRX“ in der TX- und der RX-App.
 
-**Stand:**
-- **Empfang:** FM, SSB (USB/LSB), M17 und WFM-Rundfunk (Stereo) mit Audio im Browser. POCSAG wird dekodiert.
-- **APRS:** Stationen auf der Karte und Nachrichten, nur über Funk.
-- **Wasserfall:** echtes Zoom-FFT, Mittelung, automatischer Pegel.
-- **Senden:** FM, SSB (USB/LSB) und M17 mit Audio aus dem Browser, mit Audio-Aufbereitung und Leistungsregler.
-  - **Quelle wählbar:** jeder Eingang des Browser-Rechners (Mikrofon, Line-in, USB-Soundkarte, virtuelles Kabel;
-    Sprachverarbeitung des Browsers abschaltbar) oder eine Audiodatei, die am Ende von selbst enttastet.
-  - Details: [`docs/BROWSER_AUDIO.md`](docs/BROWSER_AUDIO.md).
-- **POCSAG senden:** eine Nachricht an eine RIC.
-- **JTTY (experimentell):** Tastaturmodus aus WSJT-X, Nachrichten wachsen beim Empfang mit, Senden von Hand.
-- **APRS senden:** Bake oder Nachricht, ein Paket je Klick.
-- **MeshCore:** Nodes auf der Karte, Kanäle und Direktnachrichten, Empfang und Senden von Hand.
-- **Sicherheit:**
-  - NOTAUS;
-  - automatisches Enttasten, wenn das Browser-Audio abreißt;
-  - **Server-Watchdog:** Antwortet der Browser 5 s lang nicht auf den Herzschlag, endet jede Aussendung, auch
-    FT8/JS8/POCSAG und die JS8-Automatik;
-  - PTT wird frei, wenn die Seite den Fokus verliert;
-  - Sende-Zeitbegrenzung, TX-Log.
+## Web-TRX 2.0
+
+Für Desktop, iPad und iPhone, deutsch und englisch.
+
+- **Aufbau:** Frequenzen oben, Wasserfall in der Mitte mit Bandplan (IARU Region 1 / DL), rechts das Panel zur
+  Betriebsart, unten die Sendeleiste. Am Telefon: Sprechen, Mithören, Speicher, Aufnahmen.
+- **Sendeleiste:** zeigt immer einen von vier Zuständen: **SICHER** (kann nicht senden), **BEREIT**, **SCHARF**
+  (eine FT8/JS8-Serie oder die Automatik kann von selbst senden), **SENDET**.
+- **Bedienung:** Leertaste = PTT, Esc = NOTAUS, Pfeil links/rechts = einen Schritt tiefer/höher (mit Umschalt zehn).
+  Klick oder Antippen im Wasserfall stimmt ab; auf Touch-Geräten verschiebt Wischen zur Seite die Frequenz, und
+  auf dem iPad stehen zwei Tasten (‹ ›) neben der Frequenz. Wer in FM, DMR, M17, APRS, POCSAG oder WFM neben
+  ein Signal tippt, landet auf dessen Mitte (nicht bei SSB und den Arten darauf, und nicht mit der Maus). Schritt: 12,5 kHz bei FM, M17, DMR, APRS, POCSAG;
+  100 Hz bei SSB und den Arten darauf; 500 Hz bei FT8/JS8; 100 kHz bei WFM.
+- **Zwei Empfänger** gleichzeitig (etwa Pluto und RTL-SDR), nacheinander oder untereinander angezeigt.
+- **TX folgt RX:** mit der Ablage aus dem Bandplan für Relais; nie in Betriebsarten, die nur empfangen.
+- **Ein HackRF** für beides geht abwechselnd: der Empfang pausiert, solange gesendet wird. FT8 und JS8 brauchen
+  dann einen zweiten Empfänger.
+- **Sprache:** FM (beim Senden mit CTCSS-Ton oder DCS-Code), USB/LSB, M17, **DMR** (Direktmodus, mit Rufliste), RADE; WFM-Rundfunk (Stereo) nur Empfang.
+- **Text und Daten:** FT8, JS8, JTTY, RTTY, PSK31, POCSAG, Waterfall Writer, APRS, MeshCore; ADS-B und ADS-L
+  (nur Empfang). Stationen erscheinen auf der Karte.
+- **Frequenzspeicher** auf dem Server und **Aufnahmen** (von Hand oder je Rauschsperren-Öffnung).
+- **Ton** per WebRTC/Opus, sonst als PCM über den WebSocket. **Datenstufen** Voll, Sparsam, Minimal, von Hand
+  oder automatisch nach Laufzeit und Verlust.
+- **Mehrere Browser:** einer hat den Sender, ein anderer kann ihn übernehmen; NOTAUS geht von überall.
+- **Sicherheit:** NOTAUS; Abtasten, wenn das Mikrofon-Audio abreißt; Antwortet der Browser 5 s lang nicht, endet
+  jede Aussendung; PTT wird frei, wenn die Seite den Fokus verliert; Zeitbegrenzung und TX-Log.
+
+Wie es entstand: [`../docs/webtrx2/PLAN.md`](../docs/webtrx2/PLAN.md), [Entscheidungen](../docs/webtrx2/DECISIONS.md),
+[Messwerte](../docs/webtrx2/STAGE0.md), [Funktionsvergleich mit der alten Oberfläche](../docs/webtrx2/PARITY.md).
 
 Projektplan (Architektur, Betriebsarten, Meilensteine, aktueller Stand):
 [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md).
@@ -70,7 +80,7 @@ Das Skript
 - legt `web-trx/backend/.venv` **mit** `--system-site-packages` an (GNU
   Radio und libiio kommen aus den Systempaketen und lassen sich nicht per
   pip installieren),
-- installiert das Backend (`pip install -e "web-trx/backend[dev]"`),
+- installiert das Backend (`pip install -e "web-trx/backend[dev,rtc]"`; geht `aiortc` nicht, ohne `rtc`),
 - baut das Frontend nach `web-trx/frontend/dist/` (`npm ci`, `npm run build`),
 - prüft per Import, dass GNU Radio, numpy, libiio und das Backend im venv
   zusammenpassen,
@@ -107,7 +117,7 @@ oder in `pluto-tx` / `pluto-advanced-rx` in der Zeile „Web-TRX“ auf
 
 ### 5. Was beim ersten Start passiert
 
-- Ein selbstsigniertes HTTPS-Zertifikat unter `web-trx/run/tls/`, gültig für localhost, den Hostnamen und alle IPv4-Adressen des Rechners.
+- Eine eigene kleine Zertifizierungsstelle (CA) und ein davon signiertes Serverzertifikat unter `web-trx/run/tls/`, siehe [HTTPS](#https-und-die-eigene-ca).
 - Der Server startet im Hintergrund auf Port 8321 und gibt die Adresse(n) aus, z. B. `https://192.168.178.132:8321`.
 - Fehlt das Frontend (`frontend/dist/`), baut `start.sh` es vorher.
 
@@ -117,8 +127,9 @@ aus und speichert es in `web-trx/web-trx.env`. Es bleibt dann über Neustarts gl
 ### 6. Im Browser öffnen
 
 1. Die ausgegebene `https://…:8321`-Adresse öffnen. Die Zertifikatswarnung
-   einmal bestätigen, das Zertifikat ist selbstsigniert. HTTPS ist nötig,
-   weil Browser das Mikrofon nur über HTTPS oder auf `localhost` freigeben.
+   einmal bestätigen (oder [die CA installieren](#https-und-die-eigene-ca), dann
+   kommt keine). HTTPS ist nötig, weil Browser das Mikrofon nur über HTTPS oder
+   auf `localhost` freigeben.
 2. Mit dem Passwort anmelden.
 3. **Empfang:** Gerät wählen (z. B. PlutoSDR oder RTL-SDR), optional „Scan“,
    dann „Verbinden“. Der Empfänger startet im gewählten Modus, der
@@ -283,6 +294,8 @@ Der Modus **MeshCore (LoRa)** setzt die Frequenz aus dem Preset, sie ist in dies
 
 **Pluto als Sender und Empfänger zugleich:** Die eigene Sendung über denselben Pluto wurde in 5 von 6 Fällen dekodiert (zuvor 0 von 3). Dafür läuft der Sender in Datenmodi (MeshCore, APRS, POCSAG, RTTY, FT8, JS8, JTTY, Waterfall Writer) ohne seine Audio-Kette, die den Empfang im selben Prozess Samples kostete. Ein Wechsel zwischen Daten- und Sprachmodus baut den Sender deshalb neu auf und dauert einen Moment. In Sprachmodi (FM, SSB, M17, RADE) läuft die Audio-Kette weiter; dort sind ohne Sendung rund 5–15 % Sample-Verlust am Pluto-RX gemessen. Solange RX und TX am Pluto hängen, läuft der Empfänger auf der Rate des Senders, 2,5 MS/s.
 
+**HackRF als Empfänger:** Web-TRX startet ihn mit 2 MS/s statt mit den 4 MS/s der Apps, bis eine andere Rate gewählt wird. Bei 4 MS/s verlor ein Pluto-Empfänger daneben 5–8 % der Abtastwerte (8 Kerne), bei 2 MS/s unter 1 %.
+
 **Nicht geprüft:** langer Text, private Kanäle und Direktnachrichten über Funk, Flood-Sendungen, HackRF als Sender, HackRF als Empfänger, das zweite Preset.
 
 ### ADS-B mit Live-Karte
@@ -316,6 +329,44 @@ Kollisionsvermeidung.** Protokoll und Messwerte: [`docs/adsl/SPEC.md`](../docs/a
   `WEB_TRX_NO_OPERATOR_S`.
 - **Stand:** über Funk mit eigenen Testpaketen bis zur Karte geprüft (RTL-SDR, 8 von 8). Echter Flugverkehr ist noch
   nicht empfangen worden, und HackRF ist nur synthetisch getestet.
+
+### HTTPS und die eigene CA
+
+`start.sh` legt beim ersten Start eine eigene CA (`run/tls/ca.pem`) und ein
+Serverzertifikat an. Das Serverzertifikat gilt für `localhost`, den
+Rechnernamen, `<name>.local` und alle Adressen des Rechners, höchstens 397
+Tage lang (iOS lehnt längere ab). Läuft es ab oder kommt eine neue Adresse
+dazu (neues Netz, VPN), erneuert es der nächste Start. Die CA bleibt 10 Jahre
+dieselbe, Geräte müssen sie also nur einmal installieren.
+
+**iPad und iPhone** (ohne installierte CA meldet Safari eine unsichere
+Verbindung):
+
+1. In **Safari** `https://<Adresse>:8321/ca.crt` öffnen, die Warnung für
+   diese eine Seite bestätigen und das Laden des Profils erlauben.
+2. **Einstellungen → Profil geladen** (oder Allgemein → VPN und
+   Geräteverwaltung) → „Web-TRX CA (…)“ → **Installieren**.
+3. **Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen**
+   und „Web-TRX CA (…)“ einschalten. Ohne diesen Schritt bleibt die Warnung.
+4. Die Seite neu laden.
+
+Wer der CA vertraut, vertraut dem, der `run/tls/ca.key` hat: die Datei bleibt
+auf dem Server und gehört in keine Weitergabe. Dem Namen nach kann die CA nur
+für diesen Rechner, `.local` und `localhost` bürgen, nicht für Webseiten.
+Wurde der Rechner umbenannt, fehlt der neue Name im Zertifikat, bis
+`run/tls/ca.pem` und `ca.key` gelöscht sind (danach auf den Geräten neu
+installieren). Läuft eine CA aus, erzeugt `start.sh` selbst eine neue.
+
+**Eigenes Zertifikat:** `run/tls/cert.pem` und `run/tls/key.pem` durch die
+eigenen Dateien ersetzen. `start.sh` benutzt sie dann unverändert und
+erneuert sie nicht. Gehört eine eigene CA dazu, liefert
+`WEB_TRX_CA_CERT=/pfad/ca.pem` sie unter `/ca.crt` aus. Im installierten
+Paket liegt `run/` unter `~/.local/state/web-trx/`.
+
+**WebRTC-Audio** (Opus, sparsamer bei schwacher Verbindung) braucht das
+Python-Paket `aiortc`. `./install.sh web-trx` installiert es mit; im
+`.deb` fehlt es, weil Debian und Ubuntu es nicht anbieten. Dann geht das
+Audio unkomprimiert über den WebSocket.
 
 ### Headless-Betrieb (Autostart als systemd-Dienst, optional)
 
@@ -364,6 +415,8 @@ Per Umgebungsvariable oder als `KEY=value`-Zeile in `web-trx.env`:
 | `WEB_TRX_SESSIONS_PATH` | `run/sessions.json` | Anmeldungen überleben Server-Neustarts (nur Token-Hashes) |
 | `WEB_TRX_HOST` / `WEB_TRX_PORT` | `0.0.0.0` / `8321` | Listen-Adresse |
 | `WEB_TRX_TLS` | `true` | `false` = plain HTTP (Mikrofon dann nur auf `localhost`) |
+| `WEB_TRX_CA_CERT` | die eigene CA (`run/tls/ca.pem`) | CA-Zertifikat, das unter `/ca.crt` ausgeliefert wird |
+| `WEB_TRX_RUN_DIR` | `run/` | Ordner für PID, Log, TLS, Einstellungen, Kanalspeicher (`state.json`) und Aufnahmen |
 | `WEB_TRX_TX_TIMEOUT_S` | `180` | Sende-Zeitbegrenzung für Sprach-Durchgänge |
 | `WEB_TRX_RX_LOCAL_AUDIO` | `false` | Demod-Audio zusätzlich auf dem Server-Lautsprecher |
 | `WEB_TRX_BACKEND` | `gnuradio` (in `start.sh`) | `sim` = ohne Hardware (Simulator) |
@@ -412,17 +465,17 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
   für FT8, JS8 und als M17-Vorbelegung. Startwert aus `WEB_TRX_STATION_CALL` /
   `WEB_TRX_STATION_LOCATOR` in `web-trx.env`.
 - Empfang: FM (mit De-Emphasis), SSB (USB/LSB), M17 mit Anzeige des
-  Rufzeichens, WFM-Rundfunk in Stereo (48 kS/s, Stereo-Schalter, De-Emphasis, Pilot-Anzeige; nur Empfang, ab 1 MS/s Abtastrate), RADE (Sync/SNR), RTTY- und POCSAG-Dekodierung im Panel
+  Rufzeichens, WFM-Rundfunk in Stereo (48 kS/s, Stereo-Schalter, De-Emphasis, Pilot-Anzeige; nur Empfang, ab 1 MS/s Abtastrate), RADE (Sync/SNR), RTTY-, PSK31- und POCSAG-Dekodierung im Panel
   „Empfang“; Demod-Audio im Browser.
 - Wasserfall und Spektrum im SDR++-Stil:
   - Klick-zum-Tunen, echtes Zoom-FFT ×1…×64, Mittelung, FFT-Größe.
   - Automatischer Pegel, RX/TX-Marker.
 - Senden:
-  - FM (Hub 2,5/5 kHz, Pre-Emphasis, CTCSS-Standardtöne), SSB (USB/LSB), M17
+  - FM (Hub 2,5/5 kHz, Pre-Emphasis, CTCSS-Standardtöne oder DCS-Codes, N/I), SSB (USB/LSB), M17
     und RADE über das Browser-Mikrofon.
-  - Textmodi mit einem Klick: POCSAG, RTTY und Waterfall Writer (Schrift
-    im Wasserfall).
-  - Audio-Aufbereitung: NF-Pegel, Gate, Kompressor, Limiter, Subton-Pegel.
+  - Textmodi mit einem Klick: POCSAG, RTTY, PSK31 und Waterfall Writer
+    (Schrift im Wasserfall).
+  - Audio-Aufbereitung: NF-Pegel, Gate, Kompressor, Limiter, Subton-Pegel (CTCSS/DCS).
   - Leistungsregler über den ganzen Bereich des Geräts (Pluto bis 0 dB
     Dämpfung), die Leistung wird je Gerät gespeichert. HackRF: zuschaltbarer
     RF-Verstärker (+14 dB), bei jedem neuen Verbinden aus. Nach einem Server-Neustart wird eine höhere gespeicherte
@@ -436,18 +489,17 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
 - Modus-Parameter zentral geprüft in `backend/web_trx/modes.py`.
 
 **Offen**
-- Latenzmessung über einen echten VPN-Link, Opus über langsame Links.
-- Mehrgeräte-Betrieb, TLS-Reverse-Proxy.
-- FT8-Senden im Funkbetrieb testen (F3/F4 in
-  [`docs/FT8_PLAN.md`](docs/FT8_PLAN.md)).
-- JS8 mit echten Gegenstationen auf KW (2 m über Luft ist getestet, J7).
-- Weitere Modi (PSK31, FreeDV, Meshtastic, File Broadcast, …).
+- iPad und iPhone am echten Gerät (Mikrofon, Sperrbildschirm, Unterbrechungen), Zugriff über VPN.
+- DMR, FT8 und JS8 aus dem Browser mit echten Gegenstationen.
+- Der Pluto als Empfänger ist rund 0,25 s träger als der HackRF (großer libiio-Puffer, gegen Aussetzer).
+- Das erste Rig braucht drei bis vier Rechnerkerne, auch ohne zu senden (Werte in STAGE0.md).
+- X6200 mit der neuen Oberfläche an echter Hardware.
 
 ## Struktur
 
 ```
-backend/    FastAPI-Server (Python) -- SessionManager, SimBackend, GnuRadioBackend, Auth, TX-Log, Modus-Parameter
-frontend/   Svelte/TypeScript-SPA -- Login, Wasserfall, RX/TX-Panels, TX-Verlauf, Event-Log
+backend/    FastAPI-Server (Python) -- SessionManager, Rig-Prozesse, SimBackend, GnuRadioBackend, WebRTC, Speicher, Aufnahmen, TX-Log
+frontend/   Svelte/TypeScript-SPA -- Cockpit und Telefon-Ansicht, Wasserfall, Sendeleiste, Panels je Betriebsart, i18n de/en
 scripts/    start.sh / stop.sh / status.sh (manueller Betrieb, auch von den Apps aufgerufen)
 docs/       Projektplan, Debugging-Strategie, FT8-Plan, JS8
 run/        Laufzeitdaten (nicht eingecheckt)
@@ -467,7 +519,7 @@ nie pytest aus der Repo-Wurzel starten.
 
 ```bash
 cd web-trx/backend
-python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e ".[dev]"   # macht sonst ./install.sh web-trx
+python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e ".[dev,rtc]"   # macht sonst ./install.sh web-trx
 .venv/bin/python -m pytest            # Tabellen-Tests prüfen gegen ../../pluto_tx/config.py
 .venv/bin/ruff check web_trx tests
 .venv/bin/uvicorn web_trx.server:create_app --factory --reload --port 8321   # SimBackend

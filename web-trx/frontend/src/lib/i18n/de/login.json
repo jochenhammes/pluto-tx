@@ -1,0 +1,7 @@
+{
+  "hint": "Einzelner Betreiber-Zugang — geteiltes Passwort.",
+  "password": "Passwort",
+  "submit": "Anmelden",
+  "wrong": "Falsches Passwort",
+  "failed": "Anmeldung fehlgeschlagen ({detail})"
+}

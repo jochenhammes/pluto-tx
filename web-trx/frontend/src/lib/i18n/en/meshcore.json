@@ -1,0 +1,16 @@
+{
+  "title": "Messages",
+  "direct": "Direct",
+  "dm": "Direct messages",
+  "dm_help": "Decrypts messages to your own node once their sender is known from an advert. Switching it on for the first time creates the node identity.",
+  "unverified": "Unverified",
+  "unverified_help": "Also shows packets whose content cannot be checked, for example channels without a key.",
+  "channels": "Channels ({n})",
+  "name": "Name",
+  "key": "Key",
+  "key_placeholder": "32 hex characters",
+  "key_hint": "The key stays on the server and is not shown here again.",
+  "own_node": "Own node:",
+  "not_verified": "not verified",
+  "empty": "No messages yet."
+}

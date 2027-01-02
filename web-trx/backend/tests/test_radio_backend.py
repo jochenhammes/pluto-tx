@@ -54,7 +54,7 @@ async def test_unknown_tx_mode_is_refused():
     b.tx.connection = "ip:unused"  # pretend-connected; the mode check happens before any hardware access
     b.tx.device_type = "pluto"
     with pytest.raises(SessionError, match="unsupported"):
-        await b.select_mode("tx", "psk31", {})
+        await b.select_mode("tx", "freedv", {})  # a pluto-tx mode Web-TRX does not offer
 
 
 async def test_mic_audio_is_ignored_while_unkeyed():
@@ -140,7 +140,7 @@ def test_open_connections_are_scheduled_for_restore(tmp_path, monkeypatch):
 
 def test_one_shot_and_voice_modes_are_disjoint_and_cover_all_tx_modes():
     voice = set(radio_backend.TX_MODES) - set(radio_backend.ONE_SHOT_TX_MODES)
-    assert voice == {"fm", "ssb", "lsb", "m17", "rade"}
+    assert voice == {"fm", "ssb", "lsb", "m17", "dmr", "rade"}
     assert set(radio_backend.ONE_SHOT_TX_MODES) <= set(radio_backend.TX_MODES)
 
 
@@ -158,6 +158,30 @@ async def test_rtty_characters_are_batched():
         await b.shutdown()
 
 
+async def test_psk31_characters_are_batched_and_the_afc_tone_is_reported():
+    b, events, *_ = make_backend()
+    b.start_background_tasks()
+    steps = []
+
+    class Rx:
+        psk31_tone_center_hz = 2512.4
+
+        def psk31_afc_step(self):
+            steps.append(1)
+
+    b.rx.tb, b.rx.mode = Rx(), "psk31"
+    try:
+        for ch in "CQ":
+            b._on_psk31_char(ch)
+        await asyncio.sleep(radio_backend.RTTY_FLUSH_S * 2)
+        assert [f["text"] for name, f in events if name == "psk31_text"] == ["CQ"]
+        assert [f["tone_hz"] for name, f in events if name == "psk31_status"] == [2512]
+        assert steps
+    finally:
+        b.rx.tb = None
+        await b.shutdown()
+
+
 async def test_sample_rate_and_ppm_are_validated():
     b, *_ = make_backend()
     b.rx.device_type = "rtlsdr"
@@ -168,6 +192,17 @@ async def test_sample_rate_and_ppm_are_validated():
     await b.set_gain("tx", "freq_correction_ppm", -0.4)
     with pytest.raises(SessionError):
         await b.set_gain("rx", "freq_correction_ppm", 500)
+
+
+async def test_hackrf_receiver_starts_at_2_ms_until_a_rate_is_chosen():
+    b = radio_backend.GnuRadioBackend()
+    b.rx.device_type = "hackrf"
+    assert b._rx_sample_rate("fm") == 2_000_000
+    assert b._rx_sample_rate("adsb") is None  # needs more: the device's own default
+    b.rx.gains["sample_rate"] = 4_000_000
+    assert b._rx_sample_rate("fm") == 4_000_000
+    b.rx.device_type, b.rx.gains = "rtlsdr", {}
+    assert b._rx_sample_rate("fm") is None
 
 
 async def test_rx_gain_is_validated_against_the_device():
@@ -884,6 +919,58 @@ async def test_aprs_web_transmit_produces_a_decodable_signal(monkeypatch):
     assert [f["source"] for f in got] == ["DA2JH"]
 
 
+# -- PSK31 and DCS --
+
+async def test_psk31_sent_by_web_trx_is_read_by_web_trx(tmp_path, monkeypatch):
+    """Both real flowgraphs: what reaches the transmit device is fed to the receiver and decoded."""
+    import numpy as np
+
+    b, events = await _tx_on_fake(tmp_path, monkeypatch)
+    await b.select_mode("tx", "psk31", modes.normalize_params("tx", "psk31", {"text": "CQ DE DA2JH", "tone_hz": 1500}))
+    await b.ptt(True)
+    assert [f["mode"] for n, f in events if n == "tx_text"] == ["psk31"]
+    await asyncio.sleep(b.tx.tb.psk31_duration_s + 0.3)
+    iq = np.array(b.tx.tb.device.sink.data(), dtype=np.complex64)  # 2.5 MS/s
+    await b.disconnect("tx")
+
+    rate = 500_000
+    taps = np.sinc(np.arange(-50, 51) / 5) * np.hamming(101) / 5  # low-pass before taking every 5th sample
+    iq = np.convolve(iq, taps.astype(np.float32), "same")[::5]
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, rate, iq)
+    b.start_background_tasks()
+    try:
+        await b.select_mode("rx", "psk31", modes.normalize_params("rx", "psk31", {"tone_hz": 1500}))
+        text = lambda: "".join(f["text"] for n, f in events if n == "psk31_text")
+        for _ in range(200):
+            if "CQ DE DA2JH" in text():
+                break
+            await asyncio.sleep(0.05)
+        assert "CQ DE DA2JH" in text()
+        tb = b.rx.tb
+        await b.select_mode("rx", "psk31", modes.normalize_params("rx", "psk31", {"tone_hz": 1800}))
+        assert b.rx.tb is tb and tb.psk31_tone_hz == 1800  # retuned in place
+    finally:
+        await b.disconnect("rx")
+        await b.shutdown()
+
+
+async def test_psk31_without_text_is_not_sent(tmp_path, monkeypatch):
+    b, _events = await _tx_on_fake(tmp_path, monkeypatch)
+    await b.select_mode("tx", "psk31", modes.normalize_params("tx", "psk31", {"text": "  "}))
+    with pytest.raises(SessionError, match="text is empty"):
+        await b.ptt(True)
+    await b.disconnect("tx")
+
+
+async def test_dcs_reaches_the_flowgraph_and_ctcss_replaces_it(tmp_path, monkeypatch):
+    b, _events = await _tx_on_fake(tmp_path, monkeypatch)
+    for params, expected in (({"dcs": "754I"}, ("dcs", (0o754, "I"))), ({"ctcss_hz": 88.5}, ("ctcss", 88.5)),
+                             ({"dcs": "023N"}, ("dcs", (0o023, "N"))), ({}, ("off", None))):
+        await b.select_mode("tx", "fm", modes.normalize_params("tx", "fm", params))
+        assert (b.tx.tb._subtone_kind, b.tx.tb._subtone_value if params else None) == expected
+    await b.disconnect("tx")
+
+
 # -- MeshCore --
 
 MESHCORE_KEY = "00112233445566778899aabbccddeeff"
@@ -1262,9 +1349,13 @@ async def test_jtty_goes_through_web_tx_and_web_rx(tmp_path, monkeypatch):
     await rx._emit_jtty_update(tb)
     update = next(f for n, f in rx_events if n == "jtty_update")
     json.dumps(update)
-    await rx.disconnect("rx")
     rows = rx.jtty_snapshot()["messages"]
     assert [(r["text"], r["state"], r["direction"]) for r in rows] == [(text, "complete", "rx")]
+    # a rebuilt receiver has a new codec process that counts its ids from 1 again: it must not overwrite the row
+    await rx.select_mode("rx", "jtty", modes.normalize_params("rx", "jtty", {}))
+    await asyncio.to_thread(rx.rx.tb.wait)
+    await rx.disconnect("rx")
+    assert [r["text"] for r in rx.jtty_snapshot()["messages"]] == [text, text]
     await rx.jtty_clear()
     assert rx.jtty_snapshot()["messages"] == []
 
@@ -1409,3 +1500,26 @@ def test_x6200_lists_only_what_its_audio_can_carry():
     assert "ssb" in modes_by_device["x6200"]
     assert not {"fm", "adsb", "adsl", "m17", "meshcore", "aprs", "pocsag"} & set(modes_by_device["x6200"])
     assert "adsb" in modes_by_device["pluto"]
+
+
+async def test_dmr_receive_reports_the_call_and_opens_the_audio_only_for_voice(tmp_path, monkeypatch):
+    import numpy as np
+    from pluto_advanced_rx import dmr_ctypes
+
+    if not dmr_ctypes.DMR_AVAILABLE:
+        pytest.skip("libplutodmr.so not built (./install.sh dmr)")
+    dmr_tests = _repo_module("test_dmr")  # the repository's DMR signal, as a device tuned for DMR delivers it
+    iq = np.concatenate([dmr_tests.received(False), np.zeros(dmr_tests.RATE // 2, np.complex64)])
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, dmr_tests.RATE, iq)
+    b.start_background_tasks()
+    try:
+        await b.select_mode("rx", "dmr", {})
+        await asyncio.to_thread(b.rx.tb.wait)
+        await _settle(b, events, "dmr_message", 1)
+        messages = [f for n, f in events if n == "dmr_message"]
+        assert messages and "khz" in messages[0]
+        assert b.dmr_snapshot()["messages"] == messages
+        await b.dmr_clear()
+        assert b.dmr_snapshot() == {"messages": []}
+    finally:
+        await b.shutdown()

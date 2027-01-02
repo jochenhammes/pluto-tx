@@ -1,0 +1,11 @@
+{
+  "cw": "Telegraphy (CW)",
+  "ssb": "SSB and other modes",
+  "digital": "Digital modes",
+  "fm": "FM / digital voice simplex",
+  "repeater_in": "Repeater inputs",
+  "repeater_out": "Repeater outputs",
+  "beacon": "Beacons – do not transmit",
+  "sat": "Satellites / space",
+  "all": "All modes"
+}

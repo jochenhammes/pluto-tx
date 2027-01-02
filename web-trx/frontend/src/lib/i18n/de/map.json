@@ -1,0 +1,14 @@
+{
+  "title": "Stationskarte",
+  "zoom_in": "Vergrößern",
+  "zoom_out": "Verkleinern",
+  "fit": "Alle zeigen",
+  "unplaced": "ohne Position",
+  "where": "Woher?",
+  "big": "Groß",
+  "no_locator": "Eigenen Locator in den Einstellungen eintragen, dann zeigt die Karte Entfernungen.",
+  "legend": "Punkt = Locator gesendet oder früher gehört · ≈ = nur Land aus dem Rufzeichen",
+  "choose": "Betriebsart wählen: ADS-L, ADS-B, APRS oder MeshCore.",
+  "adsl_status": "{packets} Pakete · {errors} CRC-Fehler",
+  "adsb_status": "{messages} Nachrichten · {corrected} korrigiert · {errors} CRC-Fehler"
+}

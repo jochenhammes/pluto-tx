@@ -21,6 +21,7 @@ Scope of this first cut (see docs/PROJECT_PLAN.md section 9):
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import json
 import logging
@@ -44,6 +45,7 @@ from pluto_advanced_rx import devices as rx_devices
 from pluto_advanced_rx.adsb_state import AdsbState
 from pluto_advanced_rx.adsl_state import AdslState
 from pluto_advanced_rx.aprs_state import AprsState
+from pluto_advanced_rx.flowgraph import DMR_AVAILABLE as RX_DMR_AVAILABLE
 from pluto_advanced_rx.flowgraph import M17_AVAILABLE as RX_M17_AVAILABLE
 from pluto_advanced_rx.flowgraph import MESHCORE_AVAILABLE as RX_MESHCORE_AVAILABLE
 from pluto_advanced_rx.flowgraph import RADE_AVAILABLE as RX_RADE_AVAILABLE
@@ -55,13 +57,15 @@ from pluto_advanced_rx.js8_decoder import available_backends as js8_rx_backends
 from pluto_advanced_rx.jtty_state import JttyState
 from pluto_advanced_rx.meshcore_state import MeshcoreState
 from pluto_advanced_rx.pocsag_state import PocsagState
-from pluto_tx import adsl_codec, aprs_codec, jtty_codec
+from pluto_tx import adsl_codec, aprs_codec, dmr_codec, jtty_codec
 from pluto_tx import config as tx_config
+from pluto_tx import dcs as tx_dcs
 from pluto_tx import devices as tx_devices
 from pluto_tx import ft8 as tx_ft8
 from pluto_tx import js8 as tx_js8
 from pluto_tx import js8_message as tx_js8_message
 from pluto_tx.config import normalize_uri
+from pluto_tx.flowgraph import DMR_AVAILABLE as TX_DMR_AVAILABLE
 from pluto_tx.flowgraph import FT8_AVAILABLE as TX_FT8_AVAILABLE
 from pluto_tx.flowgraph import M17_AVAILABLE as TX_M17_AVAILABLE
 from pluto_tx.flowgraph import MESHCORE_AVAILABLE as TX_MESHCORE_AVAILABLE
@@ -77,9 +81,18 @@ try:  # needs the `cryptography` package; MeshCore is simply not offered without
 except ImportError:
     meshcore_codec = meshcore_identity = None
 
+from . import half_duplex  # needs pluto_tx on the path, see above
+
 logger = logging.getLogger("web_trx.radio_backend")
 
 SPECTRUM_POLL_HZ = 15.0
+# The probe starts its next row with the first block after its period, so it makes fewer than asked for; the server
+# thins to what each browser's data level wants (25 rows/s in "full").
+SPECTRUM_COMPUTE_HZ = 40.0
+DMR_HALF_HZ = rx_config.DMR_CHANNEL_HZ / 2
+DMR_LOG_LEN = 200           # received calls, names, texts and positions kept for browsers joining later
+DMR_STATUS_S = 1.0
+DMR_SILENCE_HANG_S = 0.5    # the audio stops this long after the last voice call ended
 RIG_FOLLOW_PERIOD_S = 0.5
 PROBE_TIMEOUT_S = 5.0
 SCAN_TIMEOUT_S = 5.0
@@ -87,9 +100,9 @@ SCAN_TIMEOUT_S = 5.0
 # Browser audio: the flowgraph's 48 kHz demod output, decimated by 3.
 AUDIO_DECIMATION = 3
 AUDIO_RATE_HZ = rx_config.AUDIO_RATE // AUDIO_DECIMATION
-AUDIO_CHUNK_SAMPLES = AUDIO_RATE_HZ // 10  # 100 ms per WS frame, same cadence as SimBackend
+AUDIO_CHUNK_SAMPLES = AUDIO_RATE_HZ // 50  # 20 ms: one Opus packet of the browser connection, little delay
 WFM_AUDIO_RATE_HZ = rx_config.AUDIO_RATE  # music: the flowgraph's own 48 kS/s, left and right, no decimation
-WFM_AUDIO_CHUNK_SAMPLES = WFM_AUDIO_RATE_HZ // 10
+WFM_AUDIO_CHUNK_SAMPLES = WFM_AUDIO_RATE_HZ // 50
 WFM_STATUS_S = 1.0
 
 RX_DEMOD_MODES = {
@@ -97,6 +110,7 @@ RX_DEMOD_MODES = {
     "ssb": AdvancedRxFlowgraph.MODE_SSB,
     "lsb": AdvancedRxFlowgraph.MODE_LSB,
     "m17": AdvancedRxFlowgraph.MODE_M17,
+    "dmr": AdvancedRxFlowgraph.MODE_DMR,
     "rade": AdvancedRxFlowgraph.MODE_RADE,
     "wfm": AdvancedRxFlowgraph.MODE_WFM,  # broadcast FM: stereo, 48 kS/s to the browser, its own tuning (flowgraph.lo_offset_hz)
     # Digimodes run as a parallel branch next to a demodulator (one at a
@@ -104,6 +118,7 @@ RX_DEMOD_MODES = {
     # RTTY next to USB so the tones are audible too.
     "pocsag": AdvancedRxFlowgraph.MODE_FM,
     "rtty": AdvancedRxFlowgraph.MODE_SSB,
+    "psk31": AdvancedRxFlowgraph.MODE_SSB,
     "ft8": AdvancedRxFlowgraph.MODE_SSB,
     "js8": AdvancedRxFlowgraph.MODE_SSB,
     "jtty": AdvancedRxFlowgraph.MODE_SSB,
@@ -112,7 +127,11 @@ RX_DEMOD_MODES = {
     "aprs": AdvancedRxFlowgraph.MODE_FM,  # unlike those two audible, like plain FM
     "meshcore": AdvancedRxFlowgraph.MODE_FM,  # data only; LoRa chirps are nothing to listen to
 }
-RX_DIGIMODES = {"pocsag": "pocsag", "rtty": "rtty", "ft8": "ft8", "js8": "js8", "jtty": "jtty", "adsl": "adsl", "adsb": "adsb", "aprs": "aprs", "meshcore": "meshcore"}
+RX_DIGIMODES = {"pocsag": "pocsag", "rtty": "rtty", "psk31": "psk31", "ft8": "ft8", "js8": "js8", "jtty": "jtty", "adsl": "adsl", "adsb": "adsb", "aprs": "aprs", "meshcore": "meshcore"}
+# Where Web-TRX starts a receiver below the device's own default, until the operator picks a rate. A HackRF at its
+# 4 MS/s took 5-8 % of the samples from a Pluto receiver running next to it (second receiver, 8 cores); at 2 MS/s
+# under 1 %.
+WEB_DEFAULT_RX_RATE_HZ = {"hackrf": 2_000_000}
 ADSL_STATUS_S = 1.0
 JTTY_UPDATE_S = 0.5  # a frame takes 1.9 s; the text should show soon after it arrived
 MESHCORE_UPDATE_S = 1.0
@@ -137,10 +156,11 @@ def rx_bands() -> dict[str, list[float]]:
     m17_half = rx_config.M17_DEVIATION_HZ + rx_config.M17_SYMBOL_RATE
     return {
         "fm": [-fm_half, fm_half], "pocsag": [-fm_half, fm_half], "aprs": [-fm_half, fm_half],
-        "ssb": [ssb_lo, ssb_hi], "rtty": [ssb_lo, ssb_hi], "jtty": [ssb_lo, ssb_hi],
+        "ssb": [ssb_lo, ssb_hi], "rtty": [ssb_lo, ssb_hi], "psk31": [ssb_lo, ssb_hi], "jtty": [ssb_lo, ssb_hi],
         "lsb": [-ssb_hi, -ssb_lo],
         "rade": [rx_config.RADE_OFDM_LOW_HZ, rx_config.RADE_OFDM_HIGH_HZ],
         "m17": [-m17_half, m17_half],
+        "dmr": [-DMR_HALF_HZ, DMR_HALF_HZ],
         "wfm": [-rx_config.WFM_BAND_HALF_WIDTH_HZ, rx_config.WFM_BAND_HALF_WIDTH_HZ],
         "adsl": [min(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ - ADSL_CHANNEL_HALF_HZ,
                  max(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ + ADSL_CHANNEL_HALF_HZ],
@@ -148,7 +168,7 @@ def rx_bands() -> dict[str, list[float]]:
         # The narrowest preset: rx_bands() knows modes, not their parameters.
         "meshcore": [-rx_config.MESHCORE_PRESETS[0].bandwidth_hz / 2, rx_config.MESHCORE_PRESETS[0].bandwidth_hz / 2],
     }
-SIDEBAND_RX_MODES = ("ssb", "lsb", "rtty", "ft8", "js8", "jtty")  # squelch probe after the SSB filter
+SIDEBAND_RX_MODES = ("ssb", "lsb", "rtty", "psk31", "ft8", "js8", "jtty")  # squelch probe after the SSB filter
 FT8_STATUS_S = 15.0  # ft8_status at least once per slot, and on every change
 JS8_STATUS_S = 15.0
 RTTY_FLUSH_S = 0.2
@@ -167,9 +187,11 @@ TX_MODES = {
     "ssb": PlutoTxFlowgraph.MODE_SSB,
     "lsb": PlutoTxFlowgraph.MODE_LSB,
     "m17": PlutoTxFlowgraph.MODE_M17,
+    "dmr": PlutoTxFlowgraph.MODE_DMR,
     "rade": PlutoTxFlowgraph.MODE_RADE,
     "pocsag": PlutoTxFlowgraph.MODE_POCSAG,
     "rtty": PlutoTxFlowgraph.MODE_RTTY,
+    "psk31": PlutoTxFlowgraph.MODE_PSK31,
     "digitext": PlutoTxFlowgraph.MODE_DIGITEXT,
     "ft8": PlutoTxFlowgraph.MODE_FT8,
     "js8": PlutoTxFlowgraph.MODE_JS8,
@@ -180,7 +202,7 @@ TX_MODES = {
 # One-shot modes render their whole transmission at key time and unkey on
 # their own (pluto_cli.runtime.run_tx_session); all others take the
 # browser microphone while PTT is held. FT8 is one too, keyed by its series.
-ONE_SHOT_TX_MODES = ("pocsag", "rtty", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
+ONE_SHOT_TX_MODES = ("pocsag", "rtty", "psk31", "digitext", "ft8", "js8", "jtty", "aprs", "meshcore")
 ONE_SHOT_TAIL_S = 0.3
 
 # TX audio processing (FM/SSB/LSB; M17 bypasses this chain in pluto-tx).
@@ -354,12 +376,18 @@ class GnuRadioBackend(SessionBackend):
         self._tx_timeout_s = float(os.environ.get("WEB_TRX_TX_TIMEOUT_S", DEFAULT_TX_TIMEOUT_S))
         self._rx_lock = asyncio.Lock()
         self._tx_lock = asyncio.Lock()
+        # One HackRF for both directions (half_duplex.py): True while the transmitter has it and the receiver is off.
+        self._hd_on_air = False
+        self._ptt_releases = 0  # a release while the HackRF changes hands must not be followed by keying
         self._pocsag_rx_state = PocsagState()
         self._adsl_state = AdslState()  # in memory only; a browser joining later gets it with 'hello'
         self._adsb_state = AdsbState()  # likewise
         self._aprs_state = AprsState()  # likewise
         self._jtty_state = JttyState()  # likewise
         self._meshcore_state = MeshcoreState()  # likewise
+        self._dmr_log: collections.deque = collections.deque(maxlen=DMR_LOG_LEN)  # likewise
+        self._dmr_status_sent: tuple | None = None
+        self._dmr_status_at = self._dmr_voice_at = 0.0
         self._meshcore_state.set_hide_unverified(True)
         self._meshcore_channels: dict[str, str] = {}  # name -> key (hex); stays on this side, see meshcore_snapshot()
         self._meshcore_decrypt_dm = False
@@ -376,6 +404,7 @@ class GnuRadioBackend(SessionBackend):
         self._squelch_open = True
         self._rtty_lock = threading.Lock()
         self._rtty_pending: list[str] = []
+        self._psk31_pending: list[str] = []
         self._ft8_last_slot = 0.0
         # Server-side speaker output of the RX demodulator stays muted unless
         # asked for -- the operator listens in the browser.
@@ -412,6 +441,7 @@ class GnuRadioBackend(SessionBackend):
                         "clock_synced": clock.ntp_synchronized()},
                 "jtty": {"available": jtty_codec.available()},
                 "tx_modes": [m for m in TX_MODES if _tx_mode_available(m)],
+                "tx_timeout_s": self._tx_timeout_s,
                 "rx_device_modes": {t: [m for m in RX_DEMOD_MODES if _rx_mode_available(m) and _device_receives(t, m)] for t in RX_DEVICE_TYPES},
                 "tx_device_modes": {t: [m for m in TX_MODES if _tx_mode_available(m) and _device_sends(t, m)] for t in TX_DEVICE_TYPES}}
 
@@ -425,21 +455,26 @@ class GnuRadioBackend(SessionBackend):
         device_cls = self._device_cls(direction, device_type)
         found, error = await asyncio.to_thread(device_cls.scan_devices_with_timeout, SCAN_TIMEOUT_S)
         if error is not None:
-            raise SessionError(f"scan failed: {error}")
+            raise SessionError(f"scan failed: {error}", code="scan_failed")
         return found
 
     async def connect(self, direction: str, device_type: str, connection: str) -> None:
         device_cls = self._device_cls(direction, device_type)
         connection = _resolve_connection(device_cls, connection)
-        error = await asyncio.to_thread(device_cls.probe_with_timeout, connection, PROBE_TIMEOUT_S)
+        other = self.rx if direction == "tx" else self.tx
+        # Probing opens the HackRF, which would stop the other side's stream. It is there: it is in use.
+        held = half_duplex.same_hackrf(device_type, connection, other.device_type, other.connection)
+        error = None if held else await asyncio.to_thread(device_cls.probe_with_timeout, connection, PROBE_TIMEOUT_S)
         if error is not None:
-            raise SessionError(f"could not connect to {device_cls.display_name} ({connection or 'auto'}): {error}")
+            raise SessionError(f"could not connect to {device_cls.display_name} ({connection or 'auto'}): {error}",
+                               code="connect_failed", device=device_cls.display_name, detail=str(error))
         await self.disconnect(direction)
         st = self._state(direction)
         st.device_type = device_type
         st.connection = connection
         self._save_settings()
         await self._sync_pluto_rate()
+        await self._sync_shared_hackrf()
 
     def _pluto_rate_locked(self) -> int | None:
         """The rate the receiver has to run at, if RX and TX are both a Pluto. The AD9364 has one sample clock and the TX
@@ -470,6 +505,8 @@ class GnuRadioBackend(SessionBackend):
             await self._cancel_js8("disconnect")
             async with self._tx_lock:
                 await self._teardown_tx()
+            if self._hd_on_air:
+                await self._receive_again()
         else:
             async with self._rx_lock:
                 await self._teardown_rx()
@@ -479,17 +516,22 @@ class GnuRadioBackend(SessionBackend):
         st.connection = None
         self._save_settings()
         await self._sync_pluto_rate()
+        await self._sync_shared_hackrf()
 
     async def select_mode(self, direction: str, mode: str, params: dict) -> None:
         st = self._state(direction)
         if st.connection is None:
-            raise SessionError(f"{direction}: not connected")
+            raise SessionError(f"{direction}: not connected", code="not_connected", direction=direction)
         if direction == "rx":
             tb = st.tb
             if mode == "wfm" and st.mode == "wfm" and tb is not None and tb.wfm is not None:
                 # Stereo and de-emphasis only change constants and taps: no rebuild, no gap in the audio.
                 await asyncio.to_thread(tb.set_wfm_stereo, bool(params.get("stereo", True)))
                 await asyncio.to_thread(tb.set_wfm_deemphasis, int(params.get("deemphasis_us", rx_config.WFM_DEEMPHASIS_DEFAULT_US)))
+                st.mode_params = dict(params)
+            elif mode == "psk31" and st.mode == "psk31" and tb is not None:
+                # Retune the tone filter in place: no gap, and the AFC starts over from the new tone.
+                await asyncio.to_thread(tb.set_psk31_tone_hz, params["tone_hz"])
                 st.mode_params = dict(params)
             else:
                 await self._select_rx_mode(mode, params)
@@ -502,7 +544,7 @@ class GnuRadioBackend(SessionBackend):
         if direction == "tx" and st.tb is not None and st.mode == "meshcore":
             raise SessionError("tx: MeshCore's frequency comes from its preset")
         if direction == "tx" and self.keyed:
-            raise SessionError("tx: cannot retune while keyed")
+            raise SessionError("tx: cannot retune while keyed", code="keyed")
         if direction == "rx" and st.connection is not None and _fixed_tune_hz(st.mode, st.mode_params) is not None:
             raise SessionError(f"rx: {st.mode.upper()} tunes itself, the frequency can't be changed in this mode")
         if direction == "rx" and st.connection is None and self._freq_before_fixed is not None:
@@ -692,6 +734,7 @@ class GnuRadioBackend(SessionBackend):
             else:
                 await self._key()
         else:
+            self._ptt_releases += 1
             await self._cancel_ft8(reason)
             await self._cancel_js8(reason)
             self._cancel_tx_tasks()
@@ -722,9 +765,27 @@ class GnuRadioBackend(SessionBackend):
                 await asyncio.to_thread(tb.shutdown_safe)
             except Exception:  # E-STOP must not raise
                 logger.exception("shutdown_safe() failed during E-STOP")
+        if self._hd_on_air:
+            self._from_gr_thread(self._receive_again())  # not awaited: E-STOP never waits
         await self._emit_event("estop", {})
         if was_keyed:
             await self._emit_event("unkeyed", {"mode": mode})
+
+    async def make_safe(self, device_type: str, connection: str) -> None:
+        """After the process that held the transmitter ended while keyed: force its safe state. The Pluto directly
+        over libiio; other devices by opening and safely closing them."""
+        def safe() -> None:
+            if device_type == "pluto":
+                from pluto_tx.safety import PlutoSafety
+
+                PlutoSafety(connection or tx_config.DEFAULT_URI).force_safe_state()
+                return
+            tb = PlutoTxFlowgraph(device_type=device_type, connection=connection, frequency=self.tx.freq_hz,
+                                  mode=PlutoTxFlowgraph.MODE_NFM, source=PlutoTxFlowgraph.SRC_MIC)
+            tb.shutdown_safe()
+
+        await asyncio.to_thread(safe)
+        logger.warning("%s (%s) put into its safe state", device_type, connection or "auto")
 
     async def submit_tx_audio(self, frame: AudioFrame) -> None:
         if not (self.keyed or self._keying) or self.tx.mode in (None, *ONE_SHOT_TX_MODES):
@@ -749,7 +810,8 @@ class GnuRadioBackend(SessionBackend):
         tx["settings"] = self._tx_settings()
         return {
             "tx": tx,
-            "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked()},
+            "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked(),
+                   "paused": self._hd_on_air},
         }
 
     async def shutdown(self) -> None:
@@ -831,8 +893,12 @@ class GnuRadioBackend(SessionBackend):
             raise SessionError(f"unsupported rx mode '{mode}'")
         if not _rx_mode_available(mode):
             script = "lora" if mode == "meshcore" else mode
-            raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{script}.sh)")
+            raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{script}.sh)",
+                               code="not_available", mode=mode)
         st = self.rx
+        if self._hd_on_air:  # applied when the receiver gets the HackRF back
+            st.mode, st.mode_params = mode, dict(params)
+            return
         async with self._rx_lock:
             # active_digimode is fixed at construction (pluto_cli/rx.py), so a
             # mode change is a rebuild, exactly like the CLI's one-flowgraph-
@@ -883,6 +949,8 @@ class GnuRadioBackend(SessionBackend):
         st = self.rx
         gain_mode, manual_gain_db, gain_values = _rx_gain_build_args(
             rx_devices.DEVICE_REGISTRY[st.device_type], st.gains)
+        if mode == "jtty":
+            self._jtty_state.new_generation()  # the new codec process counts its message ids from 1 again
         tb = AdvancedRxFlowgraph(
             device_type=st.device_type, uri=st.connection, frequency=st.freq_hz,
             gain_mode=gain_mode, manual_gain_db=manual_gain_db, gain_values=gain_values,
@@ -905,6 +973,9 @@ class GnuRadioBackend(SessionBackend):
             on_meshcore_packet=self._meshcore_state.on_frame,
             meshcore_preset_index=params.get("preset", 0),
             on_m17_fields=self._on_m17_fields,
+            on_dmr_event=self._on_dmr_event,
+            on_psk31_char=self._on_psk31_char,
+            psk31_tone_hz=params.get("tone_hz", rx_config.PSK31_DEFAULT_TONE_HZ),
             on_rtty_char=self._on_rtty_char,
             rtty_mark_hz=params.get("mark_hz", rx_config.RTTY_MARK_HZ_DEFAULT),
             rtty_shift_hz=params.get("shift_hz", rx_config.RTTY_SHIFT_HZ_DEFAULT),
@@ -940,6 +1011,10 @@ class GnuRadioBackend(SessionBackend):
             tb.connect(tb.wfm.channel if tb.wfm is not None else tb.ssb_filter if mode in SIDEBAND_RX_MODES else tb.fm_channel_filter, probe)
             tb.web_trx_level_probe = probe
             tb.set_fft_size(int(st.gains.get("fft_size", DEFAULT_FFT_SIZE)))
+            tb.fft_probe.set_compute_rate(SPECTRUM_COMPUTE_HZ)
+            # The probe makes at most one row per call. A HackRF's blocks of 131072 samples would be only 15 rows/s at
+            # 2 MS/s, so it gets them in pieces of one row's length.
+            tb.fft_probe.set_max_noutput_items(int(tb.sample_rate / SPECTRUM_COMPUTE_HZ))
             for name in ("fft_zoom", "fft_avg"):
                 if name in st.gains and not (name == "fft_zoom" and rx_config.fixed_tune_frequency(mode) is not None):  # its own view
                     _apply_rx_gain(tb, name, st.gains[name])
@@ -959,7 +1034,9 @@ class GnuRadioBackend(SessionBackend):
         rate = self.rx.gains.get("sample_rate")
         choices = rx_devices.DEVICE_REGISTRY[self.rx.device_type].sample_rate_hz_choices
         if rate is None or int(rate) not in choices:
-            return None
+            rate = WEB_DEFAULT_RX_RATE_HZ.get(self.rx.device_type)
+            if rate is None:
+                return None
         return None if int(rate) < rx_config.fixed_tune_min_rate(mode) else int(rate)
 
     async def _teardown_rx(self) -> None:
@@ -1032,7 +1109,10 @@ class GnuRadioBackend(SessionBackend):
             level_db = 10.0 * np.log10(max(probe.level(), 1e-20))
             threshold = float(self.rx.gains.get("squelch_db", SQUELCH_OFF_DB))
             now = time.monotonic()
-            if threshold <= SQUELCH_OFF_DB or level_db >= threshold:
+            if self.rx.mode == "dmr" and tb.dmr_decoder is not None:
+                await self._poll_dmr(tb, now)
+                closed_since = 0.0
+            elif threshold <= SQUELCH_OFF_DB or level_db >= threshold:
                 self._squelch_open, closed_since = True, 0.0
             elif level_db < threshold - SQUELCH_HYSTERESIS_DB:
                 closed_since = closed_since or now
@@ -1297,6 +1377,10 @@ class GnuRadioBackend(SessionBackend):
             "crc_failures": detector.crc_failures, "positions_rejected": rejected,
         })
 
+    def _on_psk31_char(self, char: str) -> None:
+        with self._rtty_lock:
+            self._psk31_pending.append(char)
+
     def _on_rtty_char(self, char: str) -> None:
         with self._rtty_lock:  # GNU Radio thread; flushed by _rx_aux_loop
             self._rtty_pending.append(char)
@@ -1304,8 +1388,10 @@ class GnuRadioBackend(SessionBackend):
     async def _rx_aux_loop(self) -> None:
         """Periodic RX housekeeping pluto-tx's GUI does from a Qt timer
         (pluto_cli.runtime.run_rx_session does it in a sleep loop): RTTY
-        AFC steps (nothing inside the flowgraph calls them), batched RTTY
-        text, RADE sync/SNR status."""
+        and PSK31 AFC steps (nothing inside the flowgraph calls them),
+        batched RTTY and PSK31 text, RADE sync/SNR status."""
+        last_psk31_afc = 0.0
+        last_psk31_tone = None
         last_afc = last_rade = last_ft8 = last_js8 = last_adsl = last_adsb = last_aprs = last_meshcore = last_jtty = 0.0
         last_rade_state = last_ft8_state = last_js8_state = None
         while True:
@@ -1313,6 +1399,7 @@ class GnuRadioBackend(SessionBackend):
             tb, mode = self.rx.tb, self.rx.mode
             with self._rtty_lock:
                 text, self._rtty_pending = "".join(self._rtty_pending), []
+                psk31_text, self._psk31_pending = "".join(self._psk31_pending), []
             if tb is None:
                 continue
             now = time.monotonic()
@@ -1322,6 +1409,18 @@ class GnuRadioBackend(SessionBackend):
                 if mode == "rtty" and now - last_afc >= rx_config.RTTY_AFC_POLL_INTERVAL_S:
                     last_afc = now
                     await asyncio.to_thread(tb.rtty_afc_step)
+                if mode == "psk31":
+                    if psk31_text:
+                        await self._emit_event("psk31_text", {"text": psk31_text})
+                    if now - last_psk31_afc >= rx_config.PSK31_AFC_POLL_INTERVAL_S:
+                        last_psk31_afc = now
+                        await asyncio.to_thread(tb.psk31_afc_step)
+                    tone = round(tb.psk31_tone_center_hz)  # where the AFC has followed the signal to
+                    if tone != last_psk31_tone:
+                        last_psk31_tone = tone
+                        await self._emit_event("psk31_status", {"tone_hz": tone})
+                else:
+                    last_psk31_tone = None
                 if mode == "meshcore" and now - last_meshcore >= MESHCORE_UPDATE_S:
                     last_meshcore = now
                     await self._emit_meshcore_update(tb)
@@ -1409,6 +1508,32 @@ class GnuRadioBackend(SessionBackend):
         if auto is not None and self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(auto.on_decodes, slot_start, submode, decodes)
 
+    def _on_dmr_event(self, entry: dict) -> None:
+        """One received call, talker alias, text message or position (pluto_advanced_rx.dmr_ctypes.read_events()), on the
+        GNU Radio thread."""
+        row = _json_safe({**entry, "utc": time.time()})
+        self._dmr_log.append(row)
+        self._from_gr_thread(self._emit_event("dmr_message", row))
+
+    def dmr_snapshot(self) -> dict:
+        return {"messages": list(self._dmr_log)}
+
+    async def dmr_clear(self) -> None:
+        self._dmr_log.clear()
+
+    async def _poll_dmr(self, tb, now: float) -> None:
+        """The state of the timeslots (who calls whom, repeater or direct mode, frequency offset): when it changes,
+        and once a second while something is on the channel. Also opens and closes the audio like a squelch."""
+        slots = list(tb.dmr_decoder.status)
+        if any(slot.get("from") is not None for slot in slots):
+            self._dmr_voice_at = now
+        self._squelch_open = now - self._dmr_voice_at < DMR_SILENCE_HANG_S
+        key = tuple((s.get("slot"), s.get("from"), s.get("to"), s.get("color_code"), s.get("repeater"),
+                     s.get("encrypted")) for s in slots)
+        if key != self._dmr_status_sent or (slots and now - self._dmr_status_at >= DMR_STATUS_S):
+            self._dmr_status_sent, self._dmr_status_at = key, now
+            await self._emit_event("dmr_status", {"slots": _json_safe(slots)})
+
     def _on_m17_fields(self, fields: dict) -> None:
         self._from_gr_thread(self._emit_event("m17_fields", _json_safe(fields)))
 
@@ -1427,9 +1552,10 @@ class GnuRadioBackend(SessionBackend):
             cls = tx_devices.DEVICE_REGISTRY[self.tx.device_type]
             raise SessionError(f"{cls.display_name} cannot send {mode.upper()}: {cls.supported_modes_reason}")
         if not _tx_mode_available(mode):
-            raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{mode}.sh)")
+            raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{mode}.sh)",
+                               code="not_available", mode=mode)
         if self.keyed:
-            raise SessionError("tx: cannot change mode while keyed")
+            raise SessionError("tx: cannot change mode while keyed", code="keyed")
         if self._ft8_armed():
             raise SessionError("tx: FT8 series is armed -- cancel it first")
         await self._cancel_js8("mode_change")  # a mode change ends a running JS8 message
@@ -1463,7 +1589,8 @@ class GnuRadioBackend(SessionBackend):
                 # Live switch, no rebuild -- the same path pluto-tx's own GUI uses.
                 await asyncio.to_thread(st.tb.set_mode, TX_MODES[mode])
             try:
-                await asyncio.to_thread(_apply_tx_params, st.tb, mode, params)
+                await asyncio.to_thread(_apply_tx_params, st.tb, mode, params,
+                                        params.get("alias") or self.station.get("call", ""))
             except (TypeError, ValueError) as e:
                 raise SessionError(f"tx: invalid {mode} parameters: {e}") from e
             st.mode = mode
@@ -1477,10 +1604,17 @@ class GnuRadioBackend(SessionBackend):
             return _BrowserMicSource(self._mic_buffer, MIC_SOUND_CARD_BLOCK_S, MIC_SOUND_CARD_LEAD_S)
         return _BrowserMicSource(self._mic_buffer)
 
-    def _build_tx(self, mode: str, params: dict | None = None):
+    def _shared_hackrf(self) -> bool:
+        return half_duplex.same_hackrf(self.rx.device_type, self.rx.connection, self.tx.device_type, self.tx.connection)
+
+    def _build_tx(self, mode: str, params: dict | None = None, parked: bool | None = None):
         st = self.tx
+        if parked is None:
+            parked = self._shared_hackrf() and not self._hd_on_air
+        if parked:
+            half_duplex.register()
         tb = PlutoTxFlowgraph(
-            device_type=st.device_type, connection=st.connection, frequency=st.freq_hz,
+            device_type=half_duplex.PARKED_TYPE if parked else st.device_type, connection=st.connection, frequency=st.freq_hz,
             mode=TX_MODES[mode], source=PlutoTxFlowgraph.SRC_MIC,
             meshcore_preset_index=(params or {}).get("preset", 0) if mode == "meshcore" else 0,
         )
@@ -1529,6 +1663,86 @@ class GnuRadioBackend(SessionBackend):
         if tb is not None:
             await asyncio.to_thread(tb.shutdown_safe)
 
+    async def _rebuild_tx(self, parked: bool) -> None:
+        """The same mode and settings on the other kind of device; used to hand a shared HackRF over."""
+        async with self._tx_lock:
+            await self._open_tx(parked, await self._close_tx())
+
+    async def _sync_shared_hackrf(self) -> None:
+        """After a connection changed: the transmitter must not hold a HackRF the receiver needs, and the other way
+        round it gets the real one back."""
+        tb = self.tx.tb
+        if tb is None or self._hd_on_air or self.keyed:
+            return
+        parked = self._shared_hackrf()
+        if isinstance(tb.device, half_duplex.ParkedHackRF) != parked:
+            await self._rebuild_tx(parked)
+
+    async def _close_tx(self) -> dict | None:
+        """_tx_lock held: release the TX device, keeping what a new flowgraph needs (None: there was none)."""
+        tb, self.tx.tb = self.tx.tb, None
+        if tb is None:
+            return None
+        secondary = dict(tb.web_trx_secondary_power)  # the RF amp stays as chosen across a swap
+        await asyncio.to_thread(tb.shutdown_safe)
+        return secondary
+
+    async def _open_tx(self, parked: bool, secondary: dict | None) -> None:
+        """_tx_lock held."""
+        mode, params = self.tx.mode, dict(self.tx.mode_params)
+        if secondary is None or not mode:
+            return
+        tb = await asyncio.to_thread(self._build_tx, mode, params, parked)
+        try:
+            await asyncio.to_thread(_apply_tx_params, tb, mode, params,
+                                    params.get("alias") or self.station.get("call", ""))
+            for name, value in secondary.items():
+                await asyncio.to_thread(tb.set_secondary_power, name, value)
+                tb.web_trx_secondary_power[name] = value
+        except Exception:
+            await asyncio.to_thread(tb.shutdown_safe)
+            raise
+        if self.tx.mode != mode:  # E-STOP while the device changed hands
+            await asyncio.to_thread(tb.shutdown_safe)
+            return
+        self.tx.tb = tb
+
+    async def _transmit_instead(self) -> None:
+        """Half duplex, _tx_lock held: the receiver lets go of the HackRF, the transmitter opens it."""
+        if self._hd_on_air:
+            return
+        self._hd_on_air = True
+        async with self._rx_lock:
+            await self._teardown_rx()
+        await self._emit_event("rx_paused", {"paused": True})
+        await self._open_tx(False, await self._close_tx())
+
+    async def _receive_again(self) -> None:
+        """Half duplex: back to receive. Safe to call at any time."""
+        async with self._tx_lock:
+            if not self._hd_on_air or self.keyed:
+                return
+            secondary = await self._close_tx()  # first: the HackRF must be free for the receiver
+            self._hd_on_air = False
+            if self.rx.connection is not None and self.rx.mode:
+                try:
+                    await self._select_rx_mode(self.rx.mode, self.rx.mode_params)
+                except SessionError:
+                    logger.exception("the receiver did not come back after the transmission")
+            await self._open_tx(self._shared_hackrf(), secondary)
+            await self._emit_event("rx_paused", {"paused": False})
+
+    def _check_series_possible(self) -> None:
+        if self._shared_hackrf():
+            raise SessionError("tx: a series needs to receive between its slots, which one HackRF for both directions "
+                               "can't do -- use a second receiver", code="half_duplex")
+
+    def _check_dmr_channel(self) -> None:
+        """DMR is only sent in direct mode; the receiver knows whether a repeater is on the channel."""
+        decoder = getattr(self.rx.tb, "dmr_decoder", None)
+        if self.rx.mode == "dmr" and decoder is not None and any(s.get("repeater") for s in decoder.status):
+            raise SessionError("dmr: a repeater is on the channel; only direct mode can be sent", code="dmr_repeater")
+
     def _cancel_tx_tasks(self) -> None:
         for task in (self._unkey_task, self._watchdog_task):
             if task is not None:
@@ -1536,13 +1750,31 @@ class GnuRadioBackend(SessionBackend):
         self._unkey_task = self._watchdog_task = None
 
     async def _key(self) -> None:
+        try:
+            await self._key_now()
+        finally:
+            if self._hd_on_air and not self.keyed:  # refused, failed or released before it was on the air
+                self._keying = False
+                await asyncio.shield(self._receive_again())
+
+    async def _key_now(self) -> None:
         async with self._tx_lock:
             tb = self.tx.tb
             mode = self.tx.mode
             if tb is None or mode is None:
-                raise SessionError("tx: not connected or no mode selected")
+                raise SessionError("tx: not connected or no mode selected", code="not_connected", direction="tx")
             if self.keyed:
                 return
+            if mode == "dmr":
+                self._check_dmr_channel()  # before a shared HackRF's receiver goes away
+            if self._shared_hackrf():
+                releases = self._ptt_releases
+                self._mic_buffer.clear()
+                self._keying = True  # keep what the microphone delivers while the HackRF changes hands
+                await self._transmit_instead()
+                tb = self.tx.tb
+                if self._ptt_releases != releases or tb is None or self.tx.mode != mode:
+                    return
             if mode == "aprs":  # the station data can change after select_mode
                 await asyncio.to_thread(tb.set_aprs, **_aprs_settings(self.station, self.tx.mode_params, self._aprs_ack,
                                                                       self._aprs_message_number + 1))
@@ -1555,7 +1787,8 @@ class GnuRadioBackend(SessionBackend):
             problem = _tx_problem(tb, mode)
             if problem:
                 raise SessionError(f"{mode}: {problem}")
-            self._mic_buffer.clear()
+            if not self._hd_on_air:  # else it was cleared before the swap and already holds the first words
+                self._mic_buffer.clear()
             self._over_stats = _new_over_stats()
             # Accept mic audio while the device is still keying up (Pluto: LO
             # relock), so the first syllable isn't dropped.
@@ -1597,7 +1830,7 @@ class GnuRadioBackend(SessionBackend):
             self._unkey_task = asyncio.create_task(self._auto_unkey_after(tb.pocsag_hold_s))
         elif mode in ONE_SHOT_TX_MODES:
             # The rendered duration is only known after key_ptt() (it renders there).
-            duration_s = tb.rtty_duration_s if mode == "rtty" else tb.digitext_duration_s
+            duration_s = {"rtty": tb.rtty_duration_s, "psk31": tb.psk31_duration_s}.get(mode, tb.digitext_duration_s)
             await self._emit_event("tx_text", {
                 "mode": mode, "text": self.tx.mode_params.get("text", ""), "duration_s": round(duration_s, 2),
             })
@@ -1618,12 +1851,13 @@ class GnuRadioBackend(SessionBackend):
             await series.cancel(reason, device_safe=device_safe)
 
     async def _arm_ft8(self) -> None:
+        self._check_series_possible()
         if self._ft8_armed():
             return
         async with self._tx_lock:
             tb = self.tx.tb
             if tb is None or self.tx.mode != "ft8":
-                raise SessionError("tx: not connected or no mode selected")
+                raise SessionError("tx: not connected or no mode selected", code="not_connected", direction="tx")
             if self.keyed:
                 return
             params = dict(self.tx.mode_params)
@@ -1734,10 +1968,11 @@ class GnuRadioBackend(SessionBackend):
         """Arm one JS8 message (its frames in consecutive periods) -> False if one is already armed."""
         if self._js8_armed():
             return False  # at most one message at a time
+        self._check_series_possible()
         async with self._tx_lock:
             tb = self.tx.tb
             if tb is None or self.tx.mode != "js8":
-                raise SessionError("tx: not connected or no mode selected")
+                raise SessionError("tx: not connected or no mode selected", code="not_connected", direction="tx")
             if self.keyed:
                 return False
             submode = tx_js8.submode_from_name(params["submode"])
@@ -1832,6 +2067,12 @@ class GnuRadioBackend(SessionBackend):
             return
 
     async def _unkey(self) -> None:
+        await self._unkey_now()
+        if self._hd_on_air and not self.keyed:
+            # Shielded: a second "PTT off" cancels the task this may run in.
+            await asyncio.shield(self._receive_again())
+
+    async def _unkey_now(self) -> None:
         async with self._tx_lock:
             if not self.keyed:
                 return
@@ -1839,7 +2080,14 @@ class GnuRadioBackend(SessionBackend):
             tb = self.tx.tb
             if tb is not None:
                 await asyncio.to_thread(tb.unkey_ptt)
-                if self.tx.mode == "m17":
+                if self.tx.mode == "dmr":
+                    # The end of the superframe and the terminator, then RF down -- pluto_cli.runtime._tail_wait_tx().
+                    deadline = time.monotonic() + tx_config.DMR_TAIL_TIMEOUT_S
+                    while not tb.dmr_done and time.monotonic() < deadline:
+                        await asyncio.sleep(0.02)
+                    await asyncio.sleep(tx_config.DMR_DRAIN_S)
+                    await asyncio.to_thread(tb.finish_unkey_dmr)
+                elif self.tx.mode == "m17":
                     # EOT tail, then RF down -- pluto_cli.runtime._tail_wait_tx().
                     await asyncio.sleep(tx_config.M17_EOT_HOLD_S)
                     await asyncio.to_thread(tb.finish_unkey_m17)
@@ -1929,7 +2177,7 @@ def _rx_mode_available(mode: str) -> bool:
         return JS8_AVAILABLE and bool(js8_rx_backends())
     if mode == "jtty":
         return jtty_codec.available()
-    return {"m17": RX_M17_AVAILABLE, "rade": RX_RADE_AVAILABLE}.get(mode, True)
+    return {"m17": RX_M17_AVAILABLE, "rade": RX_RADE_AVAILABLE, "dmr": RX_DMR_AVAILABLE}.get(mode, True)
 
 
 def _device_receives(device_type: str, mode: str) -> bool:
@@ -1942,7 +2190,7 @@ def _device_sends(device_type: str, mode: str) -> bool:
 
 
 def _tx_mode_available(mode: str) -> bool:
-    return {"m17": TX_M17_AVAILABLE, "rade": TX_RADE_AVAILABLE, "ft8": TX_FT8_AVAILABLE,
+    return {"m17": TX_M17_AVAILABLE, "rade": TX_RADE_AVAILABLE, "dmr": TX_DMR_AVAILABLE, "ft8": TX_FT8_AVAILABLE,
             "js8": JS8_AVAILABLE, "meshcore": TX_MESHCORE_AVAILABLE, "jtty": jtty_codec.available()}.get(mode, True)
 
 
@@ -2097,7 +2345,7 @@ def _aprs_settings(station_data: dict, params: dict, ack: tuple[str, str] | None
     return {**settings, "kind": params["kind"], "to": params["to"], "text": params["text"], "message_id": str(number)}
 
 
-def _apply_tx_params(tb, mode: str, params: dict) -> None:
+def _apply_tx_params(tb, mode: str, params: dict, alias: str = "") -> None:
     # params are already validated/normalised by modes.normalize_params().
     if mode == "meshcore":
         tb.set_meshcore_preset(params["preset"])  # the rest is set at key time, see _meshcore_settings()
@@ -2112,6 +2360,9 @@ def _apply_tx_params(tb, mode: str, params: dict) -> None:
         tb.set_rtty_shift_hz(params["shift_hz"])
         tb.set_rtty_baud_rate(params["baud"])
         tb.set_rtty_reverse(params["reverse"])
+    elif mode == "psk31":
+        tb.set_psk31_text(params.get("text", ""))
+        tb.set_psk31_tone_hz(params["tone_hz"])
     elif mode == "digitext":
         from pluto_tx import digitext
 
@@ -2126,9 +2377,11 @@ def _apply_tx_params(tb, mode: str, params: dict) -> None:
         # Already validated/normalised by modes.normalize_params().
         tb.set_fm_deviation(params.get("deviation_hz", tx_config.FM_DEVIATION_HZ))
         tb.set_fm_preemphasis(params.get("preemphasis", tx_config.FM_PREEMPH_DEFAULT))
-        ctcss = params.get("ctcss_hz")
+        ctcss, dcs = params.get("ctcss_hz"), params.get("dcs")
         if ctcss:
             tb.set_subtone("ctcss", float(ctcss))
+        elif dcs:
+            tb.set_subtone("dcs", tx_dcs.parse_code(dcs))
         else:
             tb.set_subtone("off")
     elif mode == "ft8":
@@ -2140,6 +2393,8 @@ def _apply_tx_params(tb, mode: str, params: dict) -> None:
         # The frames are built when the message is armed (_arm_js8), from the station data.
         tb.set_js8_tone_hz(params["offset_hz"])
         tb.ft8_drift_comp_enabled = bool(params["drift_comp"])
+    elif mode == "dmr":
+        tb.set_dmr_call(params["src_id"], params["dst_id"], params["color_code"], not params["private"], alias)
     elif mode == "m17":
         if "src_callsign" in params:
             tb.set_m17_src_callsign(str(params["src_callsign"]).strip().upper())
@@ -2161,7 +2416,9 @@ def _tx_problem(tb, mode: str) -> str | None:
         return tb.js8_problem()
     if mode == "m17" and not tb.m17_src_callsign:
         return "source callsign is empty"
-    if mode in ("rtty", "digitext") and not (tb.rtty_text if mode == "rtty" else tb.digitext_text).strip():
+    if mode == "dmr" and not tb.dmr_encoder.transmitter.ready:
+        return dmr_codec.NO_ID
+    if mode in ("rtty", "psk31", "digitext") and not getattr(tb, f"{mode}_text").strip():
         return "text is empty"
     return None
 

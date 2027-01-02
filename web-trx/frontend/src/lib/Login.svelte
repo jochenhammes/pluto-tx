@@ -1,5 +1,6 @@
 <script lang="ts">
   import { login } from "./auth";
+  import { t } from "./i18n";
 
   export let onSuccess: () => void;
 
@@ -14,7 +15,7 @@
       await login(password);
       onSuccess();
     } catch (err) {
-      error = (err as Error).message;
+      error = (err as Error).message === "wrong_password" ? $t("login.wrong") : $t("login.failed", { detail: (err as Error).message });
     } finally {
       busy = false;
     }
@@ -24,13 +25,13 @@
 <div class="login-wrap">
   <form class="panel login-panel" on:submit|preventDefault={submit}>
     <h1>Web-TRX</h1>
-    <p class="hint">Einzelner Betreiber-Zugang -- geteiltes Passwort.</p>
+    <p class="hint">{$t("login.hint")}</p>
     <div class="field">
-      <label for="password">Passwort</label>
+      <label for="password">{$t("login.password")}</label>
       <input id="password" type="password" bind:value={password} autocomplete="current-password" />
     </div>
     {#if error}<div class="error">{error}</div>{/if}
-    <button class="primary" type="submit" disabled={busy || !password}>Anmelden</button>
+    <button class="primary" type="submit" disabled={busy || !password}>{$t("login.submit")}</button>
   </form>
 </div>
 

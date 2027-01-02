@@ -1,0 +1,11 @@
+{
+  "cw": "Telegrafie (CW)",
+  "ssb": "SSB und andere Sendearten",
+  "digital": "Digitale Betriebsarten",
+  "fm": "FM / Digitalsprache simplex",
+  "repeater_in": "Relais-Eingaben",
+  "repeater_out": "Relais-Ausgaben",
+  "beacon": "Baken – nicht senden",
+  "sat": "Satelliten / Weltraumfunk",
+  "all": "Alle Sendearten"
+}
