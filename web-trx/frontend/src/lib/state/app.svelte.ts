@@ -359,7 +359,7 @@ export class App {
         rx.gains[`stage:${e.name}`] = e.value;
         break;
       case "tx_power":
-        tx.power = e as unknown as TxPower;
+        tx.power = e.available === false ? null : (e as unknown as TxPower); // false: no power control (AIOC)
         break;
       case "tx_settings":
         tx.settings = e.settings as TxSettings;
@@ -637,7 +637,7 @@ export class App {
   /** Arrow keys and tune buttons: `steps` raster points up or down, see tuning.ts. */
   stepTune(n: number, steps: number): void {
     const rx = this.rx[n];
-    if (rx.fixedTune && rx.connected) return; // the mode tunes itself
+    if ((rx.fixedTune && rx.connected) || rx.handTuned) return; // the mode tunes itself, or the operator does
     this.tuneRx(n, stepped(rx.freqHz, tuneStepHz(rx.mode), steps));
   }
   sendRxMode(n: number): void {
@@ -813,6 +813,8 @@ export class App {
         if (this.coupling.rx === n) this.followTx(m.mode);
       }
       this.tuneRx(n, m.freq_hz);
+      // a radio tuned by hand does not follow a memory: say what to set
+      if (rx.handTuned) this.notify(tr("view.radio_set", { mhz: fmtNow().mhz(m.freq_hz, 4) }), "info");
     } else {
       this.setMode(n, m.mode);
     }

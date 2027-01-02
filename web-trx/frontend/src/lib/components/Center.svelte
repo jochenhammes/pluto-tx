@@ -8,6 +8,7 @@
   import Toolbar from "./Toolbar.svelte";
   import MemoryBar from "./MemoryBar.svelte";
   import SpectrumView from "./SpectrumView.svelte";
+  import RadioView from "./RadioView.svelte";
   import TrafficCenter from "../views/TrafficCenter.svelte";
   import Ft8Map from "../views/Ft8Map.svelte";
 
@@ -38,7 +39,7 @@
         <div class="rx-head"><b>RX {n}</b> <span class="dim">{modeName(app.rx[n].mode)}</span></div>
         <Toolbar {n} />
       {/if}
-      <SpectrumView {n} />
+      {#if app.rx[n].handTuned}<RadioView {n} />{:else}<SpectrumView {n} />{/if}
     {/each}
   {/if}
 </main>

@@ -47,10 +47,11 @@
           {#if rx.squelchDb > SQUELCH_OFF}<span class="mark" style="left: {((rx.squelchDb + 120) / 120) * 100}%"></span>{/if}</span>
         <span class="mono">{rx.levelDb === null ? "—" : `${$fmt.num(rx.levelDb, 0)} dB`}</span>
       </div>
+      {#if rx.handTuned}<span class="dim">{$t("view.radio_squelch_hint")}</span>{/if}
     </Popover>
   {/if}
 
-  {#if gain && rx.connected}
+  {#if gain && rx.connected && !rx.handTuned}
     <Popover title={$t("rx.gain")}>
       {#snippet label()}{$t("rx.gain")}{gain!.agc_modes.length ? `: ${$t(`rx.agc_${gainMode}`)}` : ""}{/snippet}
       {#if gain.agc_modes.length}
@@ -95,37 +96,39 @@
       </div>
     </Popover>
   {/if}
-  <Popover title={$t("rx.zoom")} align="right">
-    {#snippet label()}{$t("rx.zoom")} ×{zoom}{/snippet}
-    <Slider label={$t("rx.zoom")} value={display.zoomIndex} min={0} max={zoomSteps.length - 1} text={`×${zoom}`}
-      oninput={(v) => (display.zoomIndex = v)} onchange={(v) => app.setZoom(n, v)} />
-  </Popover>
-  {#if rx.features.fft_sizes}
-    <Popover title={$t("rx.fft")} align="right">
-      {#snippet label()}FFT {fftSize}{/snippet}
-      <div class="chips">
-        {#each rx.features.fft_sizes ?? [] as s}
-          <button class="chip" class:on={s === fftSize} onclick={() => app.setRxGain(n, "fft_size", s)}>{s}</button>
-        {/each}
-      </div>
+  {#if !rx.handTuned}
+    <Popover title={$t("rx.zoom")} align="right">
+      {#snippet label()}{$t("rx.zoom")} ×{zoom}{/snippet}
+      <Slider label={$t("rx.zoom")} value={display.zoomIndex} min={0} max={zoomSteps.length - 1} text={`×${zoom}`}
+        oninput={(v) => (display.zoomIndex = v)} onchange={(v) => app.setZoom(n, v)} />
+    </Popover>
+    {#if rx.features.fft_sizes}
+      <Popover title={$t("rx.fft")} align="right">
+        {#snippet label()}FFT {fftSize}{/snippet}
+        <div class="chips">
+          {#each rx.features.fft_sizes ?? [] as s}
+            <button class="chip" class:on={s === fftSize} onclick={() => app.setRxGain(n, "fft_size", s)}>{s}</button>
+          {/each}
+        </div>
+      </Popover>
+    {/if}
+    {#if rx.features.fft_avg_max}
+      <Popover title={$t("rx.averaging")} align="right">
+        {#snippet label()}{$t("rx.averaging")} {fftAvg === 1 ? $t("common.off") : fftAvg}{/snippet}
+        <Slider label={$t("rx.averaging")} value={fftAvg} min={1} max={rx.features.fft_avg_max ?? 1}
+          text={fftAvg === 1 ? $t("common.off") : String(fftAvg)}
+          oninput={(v) => (rx.gains.fft_avg = v)} onchange={(v) => app.setRxGain(n, "fft_avg", v)} />
+      </Popover>
+    {/if}
+    <Popover title={$t("rx.level_range")} align="right">
+      {#snippet label()}{display.auto ? $t("rx.level_auto") : $t("rx.level_manual")}{/snippet}
+      <label class="check"><input type="checkbox" bind:checked={display.auto} /> {$t("rx.level_auto")}</label>
+      <Slider label={$t("rx.floor")} value={display.floorDb} min={-140} max={0} text={`${display.floorDb} dB`}
+        oninput={(v) => { display.auto = false; display.floorDb = v; }} />
+      <Slider label={$t("rx.ceiling")} value={display.ceilingDb} min={-100} max={40} text={`${display.ceilingDb} dB`}
+        oninput={(v) => { display.auto = false; display.ceilingDb = v; }} />
     </Popover>
   {/if}
-  {#if rx.features.fft_avg_max}
-    <Popover title={$t("rx.averaging")} align="right">
-      {#snippet label()}{$t("rx.averaging")} {fftAvg === 1 ? $t("common.off") : fftAvg}{/snippet}
-      <Slider label={$t("rx.averaging")} value={fftAvg} min={1} max={rx.features.fft_avg_max ?? 1}
-        text={fftAvg === 1 ? $t("common.off") : String(fftAvg)}
-        oninput={(v) => (rx.gains.fft_avg = v)} onchange={(v) => app.setRxGain(n, "fft_avg", v)} />
-    </Popover>
-  {/if}
-  <Popover title={$t("rx.level_range")} align="right">
-    {#snippet label()}{display.auto ? $t("rx.level_auto") : $t("rx.level_manual")}{/snippet}
-    <label class="check"><input type="checkbox" bind:checked={display.auto} /> {$t("rx.level_auto")}</label>
-    <Slider label={$t("rx.floor")} value={display.floorDb} min={-140} max={0} text={`${display.floorDb} dB`}
-      oninput={(v) => { display.auto = false; display.floorDb = v; }} />
-    <Slider label={$t("rx.ceiling")} value={display.ceilingDb} min={-100} max={40} text={`${display.ceilingDb} dB`}
-      oninput={(v) => { display.auto = false; display.ceilingDb = v; }} />
-  </Popover>
 </div>
 
 <style>

@@ -18,5 +18,6 @@
   "scan_failed": "Gerätesuche fehlgeschlagen: {message}",
   "half_duplex": "Ein HackRF kann nicht zwischen den Zeitschlitzen empfangen — für FT8/JS8 einen zweiten Empfänger verwenden",
   "tx_busy": "Der Sender sendet gerade — erst die Aussendung beenden",
-  "tx_owned_elsewhere": "Ein anderer Browser hat den Sender"
+  "tx_owned_elsewhere": "Ein anderer Browser hat den Sender",
+  "adapter_lost": "AIOC nicht mehr erreichbar (abgezogen?): PTT losgelassen, Verbindung getrennt"
 }

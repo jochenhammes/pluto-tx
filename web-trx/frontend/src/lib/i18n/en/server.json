@@ -18,5 +18,6 @@
   "scan_failed": "Device scan failed: {message}",
   "half_duplex": "One HackRF cannot receive between the slots — use a second receiver for FT8/JS8",
   "tx_busy": "The transmitter is sending — stop the transmission first",
-  "tx_owned_elsewhere": "Another browser has the transmitter"
+  "tx_owned_elsewhere": "Another browser has the transmitter",
+  "adapter_lost": "AIOC no longer reachable (unplugged?): PTT released, disconnected"
 }

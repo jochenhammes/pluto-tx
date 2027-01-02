@@ -34,16 +34,16 @@
   <h1>pluto-tx</h1>
 
   <div class="freq-block">
-    <div class="freq-label rx-label">RX {rx.n} <span class="dim">{modeName(rx.mode)}</span></div>
+    <div class="freq-label rx-label">RX {rx.n} <span class="dim">{modeName(rx.mode)}{rx.handTuned ? ` · ${$t("view.on_radio")}` : ""}</span></div>
     <FreqDisplay value={rx.freqHz} onCommit={(hz) => app.tuneRx(rx.n, hz)} disabled={rx.fixedTune && rx.connected}
       hint={rx.fixedTune && rx.connected ? $t("rx.fixed_tune") : ""} />
   </div>
-  {#if touch.matches}<div class="tune-slot"><TuneButtons n={rx.n} /></div>{/if}
+  {#if touch.matches && !rx.handTuned}<div class="tune-slot"><TuneButtons n={rx.n} /></div>{/if}
 
   <Coupling />
 
   <div class="freq-block">
-    <div class="freq-label tx-label">TX <span class="dim">{modeName(app.tx.mode)}</span></div>
+    <div class="freq-label tx-label">TX <span class="dim">{modeName(app.tx.mode)}{app.tx.handTuned ? ` · ${$t("view.on_radio")}` : ""}</span></div>
     <FreqDisplay value={app.tx.freqHz} onCommit={(hz) => app.tuneTx(hz)} disabled={txLocked} />
   </div>
 

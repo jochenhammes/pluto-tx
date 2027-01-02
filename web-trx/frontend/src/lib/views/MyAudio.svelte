@@ -83,7 +83,7 @@
     {/if}
     <label class="check"><input type="checkbox" checked={settings.limiter_enabled} disabled={!app.txControls}
       onchange={(e) => set("limiter_enabled", e.currentTarget.checked)} /> {$t("audio.limiter")}</label>
-    {#if app.tx.mode === "fm"}
+    {#if app.tx.mode === "fm" && !app.tx.handTuned}
       <Slider label={$t("audio.subtone_level")} value={settings.subtone_level_pct} min={5} max={25}
         text={`${settings.subtone_level_pct} %`} disabled={!app.txControls} onchange={(v) => set("subtone_level_pct", v)} />
     {/if}

@@ -12,5 +12,16 @@
   "tab_memories": "Speicher",
   "tab_rec": "Aufnahmen",
   "tab_more": "Mehr",
-  "options": "Optionen"
+  "options": "Optionen",
+  "device_aioc": "AIOC (Funkgerät)",
+  "on_radio": "am Funkgerät",
+  "radio_freq": "Frequenz am Funkgerät",
+  "radio_freq_hint": "Abgestimmt wird am Funkgerät selbst. Hier steht nur, worauf es eingestellt ist – für Log und Bandplan.",
+  "radio_band_unknown": "Außerhalb der Bänder im Bandplan",
+  "radio_set": "Am Funkgerät {mhz} MHz einstellen",
+  "radio_squelch_hint": "Richtet sich nach dem Tonpegel. Normal aus lassen und die Rauschsperre des Funkgeräts benutzen.",
+  "radio_tx_settings": "Hub, CTCSS/DCS und Vorverzerrung macht das Funkgerät: dort einstellen.",
+  "radio_coupling": "Funkgerät und SDR haben getrennte Frequenzen: keine Kopplung.",
+  "radio_coupling_short": "ruht (Funkgerät)",
+  "power_on_radio": "Leistung am Funkgerät"
 }

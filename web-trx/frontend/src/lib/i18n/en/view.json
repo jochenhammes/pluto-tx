@@ -12,5 +12,16 @@
   "tab_memories": "Memories",
   "tab_rec": "Recordings",
   "tab_more": "More",
-  "options": "Options"
+  "options": "Options",
+  "device_aioc": "AIOC (radio)",
+  "on_radio": "on the radio",
+  "radio_freq": "Frequency on the radio",
+  "radio_freq_hint": "The radio is tuned on the radio itself. This only records what it is set to, for the log and the band plan.",
+  "radio_band_unknown": "Outside the bands of the band plan",
+  "radio_set": "Set the radio to {mhz} MHz",
+  "radio_squelch_hint": "Works on the audio level. Normally leave it off and use the radio's own squelch.",
+  "radio_tx_settings": "Deviation, CTCSS/DCS and pre-emphasis are the radio's: set them there.",
+  "radio_coupling": "A radio and an SDR keep separate frequencies: no coupling.",
+  "radio_coupling_short": "paused (radio)",
+  "power_on_radio": "Power set on the radio"
 }

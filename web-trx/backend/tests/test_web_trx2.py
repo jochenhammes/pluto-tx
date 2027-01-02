@@ -517,3 +517,33 @@ async def test_webrtc_carries_receive_audio_and_the_microphone():
             reader.cancel()
         await peer.close()
         await browser.close()
+
+
+# -- a radio that is tuned by hand (AIOC) -------------------------------------------------------------------------
+
+def test_a_radio_keeps_its_own_frequency_and_couples_only_with_a_radio(monkeypatch):
+    monkeypatch.setenv("WEB_TRX_SIM_AIOC", "1")
+    backend = SimBackend()
+    with TestClient(app_for(backend)) as client:
+        login(client)
+        with client.websocket_connect("/ws") as ws:
+            hello = next_event(ws, "hello")
+            assert ["aioc", "AIOC (Funkgerät)"] in hello["device_types"]["tx"]
+            assert hello["features"]["tx_device_caps"]["aioc"] == {"frequency_range_hz": None, "power": False}
+            connect(ws, "tx")  # an SDR as transmitter, a radio as receiver
+            ws.send_json({"request": "tune", "direction": "tx", "freq_hz": 2_400_100_000})
+            next_event(ws, "tuned", direction="tx", freq_hz=2_400_100_000)
+            ws.send_json({"request": "connect", "direction": "rx", "device_type": "aioc"})
+            next_event(ws, "connected", direction="rx")
+            ws.send_json({"request": "couple", "coupled": True, "rx": 1, "offset_hz": 0})
+            ws.send_json({"request": "tune", "direction": "rx", "freq_hz": 145_600_000})
+            next_event(ws, "tuned", direction="rx", freq_hz=145_600_000)
+            time.sleep(0.3)
+            assert backend.snapshot()["tx"]["freq_hz"] == 2_400_100_000  # the SDR did not follow the radio's dial
+            ws.send_json({"request": "connect", "direction": "tx", "device_type": "aioc"})
+            next_event(ws, "tuned", direction="tx", freq_hz=145_600_000)  # now both are the radio: they couple
+            ws.send_json({"request": "select_mode", "direction": "tx", "mode": "fm", "params": {"ctcss_hz": 88.5}})
+            next_event(ws, "mode", direction="tx", mode="fm")
+            assert backend.snapshot()["tx"]["mode_params"] == {}
+            ws.send_json({"request": "select_mode", "direction": "tx", "mode": "ssb", "params": {}})
+            next_event(ws, "error", request="select_mode")

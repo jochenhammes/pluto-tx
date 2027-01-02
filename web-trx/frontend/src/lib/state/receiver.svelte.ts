@@ -101,6 +101,10 @@ export class Receiver {
   get connected(): boolean {
     return this.connection !== null;
   }
+  /** A radio tuned by hand (AIOC): no waterfall and no tuning from here; freqHz is only what the operator noted. */
+  get handTuned(): boolean {
+    return this.connected && this.features.rx_device_caps?.[this.deviceType]?.frequency_range_hz === null;
+  }
   get fixedTune(): boolean {
     return FIXED_TUNE_MODES.includes(this.mode);
   }

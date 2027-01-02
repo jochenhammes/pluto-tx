@@ -26,6 +26,9 @@
 
   let locked = $derived(isTx ? !app.txControls || app.tx.busy : !app.ready);
   let rx = $derived(app.rx[n]);
+  // a radio tuned by hand has no oscillator to correct
+  let caps = $derived(isTx ? side.features.tx_device_caps : side.features.rx_device_caps);
+  let handTuned = $derived(caps?.[type]?.frequency_range_hz === null);
   let directSampling = $derived(!isTx && (rx.features.rx_direct_sampling ?? []).includes(rx.deviceType));
 </script>
 
@@ -33,7 +36,7 @@
   <div class="field">
     <label for="type-{direction}-{n}">{$t("rx.device")}</label>
     <select id="type-{direction}-{n}" bind:value={type} disabled={side.connected || locked}>
-      {#each side.deviceTypes as [v, l]}<option value={v}>{l}</option>{/each}
+      {#each side.deviceTypes as [v, l]}<option value={v}>{v === "aioc" ? $t("view.device_aioc") : l}</option>{/each}
     </select>
   </div>
 </div>
@@ -59,11 +62,13 @@
   {:else}
     <button class="primary" disabled={locked || !type} onclick={() => app.connectDevice(direction, n, type, connection.trim())}>{$t("common.connect")}</button>
   {/if}
-  <div class="field">
-    <label for="ppm-{direction}-{n}" title={$t("rx.ppm_hint")}>{$t("rx.ppm")}</label>
-    <input id="ppm-{direction}-{n}" type="number" step="0.1" value={side.ppm} disabled={isTx ? locked || app.tx.keyed : !app.ready}
-      onchange={(e) => isTx ? app.setTxGain("freq_correction_ppm", Number(e.currentTarget.value)) : app.setRxGain(n, "freq_correction_ppm", Number(e.currentTarget.value))} />
-  </div>
+  {#if !handTuned}
+    <div class="field">
+      <label for="ppm-{direction}-{n}" title={$t("rx.ppm_hint")}>{$t("rx.ppm")}</label>
+      <input id="ppm-{direction}-{n}" type="number" step="0.1" value={side.ppm} disabled={isTx ? locked || app.tx.keyed : !app.ready}
+        onchange={(e) => isTx ? app.setTxGain("freq_correction_ppm", Number(e.currentTarget.value)) : app.setRxGain(n, "freq_correction_ppm", Number(e.currentTarget.value))} />
+    </div>
+  {/if}
   {#if directSampling}
     <div class="field">
       <label for="ds-{n}" title={$t("rx.direct_hint")}>Direct Sampling</label>

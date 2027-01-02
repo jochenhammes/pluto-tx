@@ -93,6 +93,10 @@ def sim_plan_transmission(now: float, parity: str = "any") -> tuple[float, float
     start = slot + FT8_START_IN_SLOT_S
     return max(now, start - FT8_KEY_EARLY_S), start
 DEVICE_TYPES = ("sim",)
+# WEB_TRX_SIM_AIOC=1 adds a simulated AIOC: a radio that is tuned by hand, FM only, no waterfall, no power control --
+# enough to develop the browser's handling of such a device without one.
+SIM_AIOC_LABEL = "AIOC (Funkgerät)"
+SIM_RADIO_FREQ_HZ = 145_500_000.0
 
 
 @dataclass
@@ -103,6 +107,8 @@ class _DirectionState:
     mode_params: dict = field(default_factory=dict)
     freq_hz: float = 432_500_000.0
     gains: dict = field(default_factory=dict)
+    radio_freq: bool = False
+    other_freq_hz: float | None = None
 
 
 class SimBackend(SessionBackend):
@@ -164,11 +170,26 @@ class SimBackend(SessionBackend):
             return self.rx
         raise SessionError(f"unknown direction '{direction}'")
 
+    def _device_types(self) -> tuple:
+        return (*DEVICE_TYPES, "aioc") if os.environ.get("WEB_TRX_SIM_AIOC") == "1" else DEVICE_TYPES
+
     def device_types(self) -> dict[str, list[list[str]]]:
-        return {"rx": [["sim", "Simulator"]], "tx": [["sim", "Simulator"]]}
+        labels = {"sim": "Simulator", "aioc": SIM_AIOC_LABEL}
+        types = [[t, labels[t]] for t in self._device_types()]
+        return {"rx": types, "tx": [list(t) for t in types]}
+
+    def _aioc_features(self) -> dict:
+        if "aioc" not in self._device_types():
+            return {}
+        return {"rx_device_modes": {"sim": list(RX_MODES), "aioc": ["fm"]},
+                "tx_device_modes": {"sim": list(TX_MODES), "aioc": ["fm"]},
+                "rx_device_caps": {"aioc": {"frequency_range_hz": None}},
+                "tx_device_caps": {"aioc": {"frequency_range_hz": None, "power": False}},
+                "rx_sample_rates": {"aioc": []},
+                "rx_gain": {"aioc": {"agc_modes": [], "default_gain_mode": None, "stages": []}}}
 
     def features(self) -> dict:
-        return {"rx_modes": list(RX_MODES), "tx_modes": list(TX_MODES),
+        return {**self._aioc_features(), "rx_modes": list(RX_MODES), "tx_modes": list(TX_MODES),
                 "map_tile_url": os.environ.get("WEB_TRX_MAP_TILE_URL", ""),
                 "meshcore": {"presets": [{"name": n, "frequency_hz": f, "phy_verified": v} for n, f, v in MESHCORE_PRESETS]},
                 "ft8": {"tx": "ft8" in TX_MODES, "rx_backends": ["sim"], "clock_synced": True},
@@ -176,16 +197,24 @@ class SimBackend(SessionBackend):
                         "jsc": _js8_modules()[1].jsc_available(), "clock_synced": True}}
 
     async def scan(self, direction: str, device_type: str) -> dict[str, str]:
-        if device_type not in DEVICE_TYPES:
+        if device_type not in self._device_types():
             raise SessionError(f"unknown device type '{device_type}'")
+        if device_type == "aioc":
+            return {"sim:aioc": "Simulated AIOC (no hardware)"}
         return {"sim:0": "Simulated SDR (no hardware)"}
 
     async def connect(self, direction: str, device_type: str, connection: str) -> None:
-        if device_type not in DEVICE_TYPES:
+        if device_type not in self._device_types():
             raise SessionError(f"unknown device type '{device_type}'")
         st = self._state(direction)
         st.device_type = device_type
-        st.connection = connection or "sim:0"
+        st.connection = connection or ("sim:aioc" if device_type == "aioc" else "sim:0")
+        radio = device_type == "aioc"
+        if radio != st.radio_freq:  # like GnuRadioBackend: a radio's dial and an SDR's tuning are kept apart
+            default = SIM_RADIO_FREQ_HZ if radio else 432_500_000.0
+            st.freq_hz, st.other_freq_hz = st.other_freq_hz or default, st.freq_hz
+            st.radio_freq = radio
+            await self._emit_event("tuned", {"direction": direction, "freq_hz": st.freq_hz})
 
     async def disconnect(self, direction: str) -> None:
         if direction == "tx":
@@ -203,6 +232,9 @@ class SimBackend(SessionBackend):
         if st.connection is None:
             raise SessionError(f"{direction}: not connected")
         allowed = TX_MODES if direction == "tx" else RX_MODES
+        if st.device_type == "aioc":
+            allowed = ("fm",)
+            params = {} if direction == "tx" else params
         if mode not in allowed:
             raise SessionError(f"unsupported {direction} mode '{mode}'")
         if direction == "tx" and self._ft8_armed():
@@ -258,7 +290,7 @@ class SimBackend(SessionBackend):
             self._view_center_hz = None
 
     async def set_view_center(self, center_hz: float | None) -> tuple[float | None, float]:
-        if self.rx.connection is None or self.rx.mode in FIXED_TUNE_HZ:
+        if self.rx.connection is None or self.rx.mode in FIXED_TUNE_HZ or self.rx.radio_freq:
             return None, 0.0
         if center_hz is not None:
             center_hz = max(self.rx.freq_hz - DEFAULT_SPAN_HZ, min(self.rx.freq_hz + DEFAULT_SPAN_HZ, center_hz))
@@ -1030,7 +1062,7 @@ class SimBackend(SessionBackend):
         period_s = 1.0 / SPECTRUM_RATE_HZ
         while True:
             await asyncio.sleep(period_s)
-            if self.rx.connection is None:
+            if self.rx.connection is None or self.rx.radio_freq:
                 continue
             self._generation += 1
             await self._on_spectrum(SpectrumFrame(
@@ -1050,6 +1082,11 @@ class SimBackend(SessionBackend):
             await asyncio.sleep(AUDIO_CHUNK_S)
             if self.rx.connection is None or self.rx.mode is None or self.rx.mode in FIXED_TUNE_HZ:
                 continue
+            if self.rx.radio_freq:
+                if self.keyed and self.tx.device_type == "aioc":  # muted while its PTT is down
+                    continue
+                # no squelch and no channel in the simulator, but the meter needs a level
+                await self._emit_event("rx_level", {"level_db": -20.0, "squelch_open": True})
             if self.rx.mode == "wfm":
                 m = int(WFM_AUDIO_SAMPLE_RATE_HZ * AUDIO_CHUNK_S)
                 t = (np.arange(m) + self._audio_phase) / WFM_AUDIO_SAMPLE_RATE_HZ
@@ -1092,6 +1129,7 @@ def _snapshot_direction(st: _DirectionState, keyed: bool) -> dict:
         "mode": st.mode,
         "mode_params": dict(st.mode_params),
         "freq_hz": st.freq_hz,
+        "radio_freq": st.radio_freq,
         "gains": dict(st.gains),
         "keyed": keyed,
     }

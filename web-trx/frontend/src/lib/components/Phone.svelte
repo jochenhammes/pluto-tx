@@ -7,6 +7,7 @@
   import FreqDisplay from "./FreqDisplay.svelte";
   import Toolbar from "./Toolbar.svelte";
   import SpectrumView from "./SpectrumView.svelte";
+  import RadioView from "./RadioView.svelte";
   import MemoryBar from "./MemoryBar.svelte";
   import TxBar from "./TxBar.svelte";
   import TxPower from "./TxPower.svelte";
@@ -47,13 +48,17 @@
 
   <div class="content">
     {#if tab === "talk" || tab === "listen"}
-      <div class="level">
-        <span class="meter"><span class:open={rx.squelchOpen} style="width: {levelPct}%"></span></span>
-        <span class="mono dim">{rx.levelDb === null ? "—" : `${$fmt.num(rx.levelDb, 0)} dB`}</span>
-      </div>
+      {#if !rx.handTuned}
+        <div class="level">
+          <span class="meter"><span class:open={rx.squelchOpen} style="width: {levelPct}%"></span></span>
+          <span class="mono dim">{rx.levelDb === null ? "—" : `${$fmt.num(rx.levelDb, 0)} dB`}</span>
+        </div>
+      {/if}
       {#if tab === "talk"}<DvHint />{/if}
       {#if tab === "listen"}<Toolbar n={rx.n} />{/if}
-      <div class="fall" class:tall={tab === "listen"}><SpectrumView n={rx.n} /></div>
+      <div class="fall" class:tall={tab === "listen" && !rx.handTuned}>
+        {#if rx.handTuned}<RadioView n={rx.n} />{:else}<SpectrumView n={rx.n} />{/if}
+      </div>
       <MemoryBar />
       {#if tab === "talk"}
         <div class="controls">

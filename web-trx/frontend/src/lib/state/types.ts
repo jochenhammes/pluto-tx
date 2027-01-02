@@ -18,6 +18,9 @@ export interface Features {
   rx_sample_rates?: Record<string, number[]>;
   rx_gain?: Record<string, RxGainInfo>;
   rx_direct_sampling?: string[];
+  /** What a device can do at all. frequency_range_hz null: the program cannot tune it (a radio tuned by hand). */
+  rx_device_caps?: Record<string, { frequency_range_hz: [number, number] | null }>;
+  tx_device_caps?: Record<string, { frequency_range_hz: [number, number] | null; power: boolean }>;
   rx_bands?: Record<string, [number, number]>;
   tx_timeout_s?: number;
   meshcore?: { presets: { name: string; frequency_hz: number; phy_verified: boolean }[] };

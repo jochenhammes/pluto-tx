@@ -80,6 +80,10 @@ export class Transmitter {
   get connected(): boolean {
     return this.connection !== null;
   }
+  /** A radio tuned by hand (AIOC), see Receiver.handTuned. */
+  get handTuned(): boolean {
+    return this.connected && this.features.tx_device_caps?.[this.deviceType]?.frequency_range_hz === null;
+  }
   get modes(): string[] {
     return this.features.tx_device_modes?.[this.deviceType] ?? this.features.tx_modes ?? DEFAULT_MODES;
   }

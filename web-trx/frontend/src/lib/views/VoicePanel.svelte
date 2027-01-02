@@ -39,7 +39,9 @@
   {#if rx.mode === "wfm" && isTxRx}<span class="dim">{$t("tx.rx_only_mode")}</span>{/if}
 
   {#if rx.mode === "fm"}
-    {#if isTxRx}
+    {#if isTxRx && tx.handTuned}
+      <span class="dim">{$t("view.radio_tx_settings")}</span>
+    {:else if isTxRx}
       <div class="row">
         <div class="field">
           <label for="dev">{$t("tx.deviation")}</label>
@@ -69,8 +71,10 @@
       <label class="check"><input type="checkbox" bind:checked={tx.params.fm.preemphasis} disabled={locked} onchange={commit} />
         {$t("tx.preemphasis")}</label>
     {/if}
-    <label class="check"><input type="checkbox" bind:checked={rx.params.fm.deemphasis} disabled={!rx.connected} onchange={rxCommit} />
-      {$t("rx.deemphasis")}</label>
+    {#if !rx.handTuned}
+      <label class="check"><input type="checkbox" bind:checked={rx.params.fm.deemphasis} disabled={!rx.connected} onchange={rxCommit} />
+        {$t("rx.deemphasis")}</label>
+    {/if}
   {:else if rx.mode === "m17"}
     {#if isTxRx}
       <div class="row">

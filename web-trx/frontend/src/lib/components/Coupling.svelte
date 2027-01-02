@@ -10,7 +10,10 @@
   let offsetMhz = $derived(app.coupling.offset_hz / 1e6);
   // the server does not follow into receive-only frequencies (session.py NO_COUPLING_RX_MODES)
   let paused = $derived(["adsb", "adsl", "wfm", "meshcore"].includes(rx.mode) && app.tx.mode !== "meshcore");
+  // a radio's noted frequency and an SDR's tuning are different things: the server does not couple them
+  let mixed = $derived(rx.connected && app.tx.connected && rx.handTuned !== app.tx.handTuned);
   let summary = $derived(!app.coupling.coupled ? $t("tx.free")
+    : mixed ? $t("view.radio_coupling_short")
     : paused ? $t("tx.coupling_paused")
     : Math.abs(app.coupling.offset_hz) < 1 ? $t("tx.simplex")
     : $t("tx.offset_short", { offset: signed(offsetMhz) }));
@@ -63,6 +66,7 @@
       onchange={(e) => app.couple({ coupled: e.currentTarget.checked })} />
     {$t("tx.follows", { rx: app.coupling.rx })}
   </label>
+  {#if mixed}<span class="dim">{$t("view.radio_coupling")}</span>{/if}
   <div class="field">
     <label for="offset">{$t("tx.offset_mhz")}</label>
     <input id="offset" type="text" inputmode="decimal" disabled={!app.txControls || !app.coupling.coupled}
@@ -77,7 +81,7 @@
       </button>
     {/if}
   </div>
-  <button disabled={!app.coupling.coupled || Math.abs(app.coupling.offset_hz) < 1 || app.tx.busy || !app.txControls}
+  <button disabled={!app.coupling.coupled || Math.abs(app.coupling.offset_hz) < 1 || app.tx.busy || !app.txControls || rx.handTuned}
     onpointerdown={listenDown} class:on={listening !== null}>{$t("tx.listen_input")}</button>
   {#if app.rx[2].exists}
     <div class="chips">

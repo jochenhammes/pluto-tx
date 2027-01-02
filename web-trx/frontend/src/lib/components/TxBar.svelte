@@ -77,6 +77,7 @@
         <span class="dim small">
           {#if tx.features.tx_timeout_s}{$t("tx.time_limit", { seconds: tx.features.tx_timeout_s })}{/if}
           {#if tx.latencyMs !== null}<br />{$t("tx.keyed_after", { ms: tx.latencyMs })}{/if}
+          {#if tx.handTuned}<br />{$t("view.power_on_radio")}{/if}
         </span>
       {:else}
         <span class="dim small">{modeName(tx.mode)} · {$fmt.mhz(tx.freqHz, 4)} MHz</span>
