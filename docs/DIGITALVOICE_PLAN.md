@@ -55,9 +55,11 @@ Die Prozessorlast des Pluto-Empfangs ist bei D-STAR und C4FM dieselbe wie bei FM
 bei 10 dB scheiterten 6, davon 5 mit `O` während der Aussendung; alle gelungenen ohne. Die Pluto-Quelle verliert also
 Abtastwerte. Ein Verlust kostete 33 bis 133 von 292 Sprachblöcken, oft kam der Ruf ein zweites Mal. Das lag zum großen
 Teil am Empfänger, der das Synchronwort nur am erwarteten Platz suchte. Er findet es jetzt im ganzen Rahmen wieder
-(D-STAR und C4FM): mit herausgeschnittenen Stücken von 10 bis 600 ms gehen zusätzlich höchstens 0,3 s verloren, meist
-unter 0,1 s, und der Ruf erscheint einmal. Das ist nachgestellt, noch nicht über Funk geprüft. Die Verluste selbst
-bleiben, ebenso ein Fehlschlag ohne `O`, dessen Ursache offen ist.
+(D-STAR und C4FM). Nachgestellt gingen dadurch höchstens 0,3 s zusätzlich verloren; **über Funk waren es mehr:** bis
+0,75 s bei einem `O`, bis 3,4 s bei mehreren. Der Ruf erscheint seitdem einmal. Verluste gab es nur, während der HackRF
+am selben Rechner sendete, also unter Last. Ungewählte Dekoder bekommen deshalb kein Signal mehr, und die dauernd
+laufenden Blöcke arbeiten in größeren Stücken (`config.RF_PIECE_ITEMS`); ob damit auch unter HackRF-Last nichts
+verloren geht, ist für den zweiten Punkt noch nicht über Funk geprüft. Offen bleibt ein Fehlschlag ohne `O`.
 
 **Erkennung über Funk** (Stand wie ce5fe89):
 
@@ -70,7 +72,7 @@ bleiben, ebenso ein Fehlschlag ohne `O`, dessen Ursache offen ist.
 | Web-TRX ohne Senden | D-STAR und C4FM wählbar, Felder da, Hinweis und „Umschalten“ gehen |
 | Web-TRX, HackRF-Empfang | bei 2 von 15 Durchgängen ging der Kopf verloren („D-STAR ?“ mit Text) |
 
-**Offen:** die Aussetzer über Funk nachprüfen; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+**Offen:** die Aussetzer mit den größeren Stücken über Funk nachprüfen; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
 Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
 
 ## Auftrag und Freigaben

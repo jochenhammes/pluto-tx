@@ -8,6 +8,7 @@ import numpy as np
 from gnuradio import blocks
 
 RATE = 1_000_000
+AUDIO_FROM, AUDIO_LEN = 72_000, 48_000  # audio samples at 48 kHz
 
 
 def rx_audio(demod_mode, tone_hz, amplitude):
@@ -26,7 +27,9 @@ def rx_audio(demod_mode, tone_hz, amplitude):
     rx.stop()
     rx.wait()
     audio = np.array(sink.data(), dtype=np.float32)
-    return audio[len(audio) // 2:]                                # after the AGC settled
+    # One second after the AGC settled: a fixed piece, so that the measurement does not depend on how much of the end
+    # of this finite signal made it through the flowgraph.
+    return audio[AUDIO_FROM:AUDIO_FROM + AUDIO_LEN]
 
 
 class SsbAgcTests(unittest.TestCase):
