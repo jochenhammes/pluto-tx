@@ -1198,7 +1198,7 @@ class SimBackend(SessionBackend):
         Only meant to give the waterfall widget something plausible-looking
         to render while developing against SimBackend."""
         row = -95.0 + self._rng.normal(0.0, 2.5, FFT_SIZE).astype(np.float32)
-        shift = int(round((self._spectrum_center_hz() - self.rx.freq_hz) / (DEFAULT_SPAN_HZ / FFT_SIZE)))
+        shift = round((self._spectrum_center_hz() - self.rx.freq_hz) / (DEFAULT_SPAN_HZ / FFT_SIZE))
         for rel_bin, height in ((-600, 18.0), (-150, 10.0), (300, 14.0), (700, 8.0)):
             idx = FFT_SIZE // 2 + rel_bin - shift
             if 0 <= idx < FFT_SIZE:

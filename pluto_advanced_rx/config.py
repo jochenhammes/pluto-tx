@@ -77,6 +77,13 @@ DMR_LO_OFFSET_HZ = 250_000.0
 # frequency may end up, as a share of the sample rate -- further out the device's filter would cut into the channel --,
 # and how close to the middle, where a device with an LO offset has its LO leakage.
 VIEW_REACH = 0.4
+# Each GNU Radio block has its own thread. Woken for every small piece that arrives they spend more on waking up than on
+# the signal, so the busy ones wait for a piece: these many items at most, and no longer than this. Measured on the FM
+# receive chain at 2.5 MS/s: about half the processor time.
+RF_PIECE_ITEMS = 8192
+RF_PIECE_S = 0.003
+IF_PIECE_S = 0.010
+DECODER_PIECE_ITEMS = 4096  # the Python decoders, which see slow streams
 VIEW_LO_CLEAR_HZ = 25_000.0
 FM_DEVIATION_HZ = 2500.0  # matches pluto_tx's narrowband voice FM default
 SSB_AUDIO_BAND_HZ = (300.0, 2700.0, 300.0)  # (f_lo, f_hi, trans_width), USB

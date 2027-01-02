@@ -300,7 +300,9 @@ class AdvancedRxFlowgraph(gr.top_block):
         # branch point wide enough for this mode.
         self.filebroadcast_deframer = None  # stays None for audio-only devices -- see gui.py's own None-check
         # Also off for ADS-L, the one mode that may well run for hours on a small machine: saves 20-30 % of a core (measured).
-        if not self.device.is_audio_only() and active_digimode not in ("adsl", "adsb") and demod_mode != self.MODE_WFM:
+        # Only built where somebody takes the frames (Web-TRX does not): it runs in every mode.
+        if (on_filebroadcast_frame is not None and not self.device.is_audio_only()
+                and active_digimode not in ("adsl", "adsb") and demod_mode != self.MODE_WFM):
             g_fb = math.gcd(int(self.sample_rate), int(config.FILEBROADCAST_WORKING_RATE_HZ))
             fb_interp = int(config.FILEBROADCAST_WORKING_RATE_HZ) // g_fb
             fb_decim = int(self.sample_rate) // g_fb
@@ -335,7 +337,7 @@ class AdvancedRxFlowgraph(gr.top_block):
             )
             self.connect(self.filebroadcast_rx_resampler, self.filebroadcast_demod)
             self.filebroadcast_deframer = FileBroadcastDeframer(
-                on_filebroadcast_frame or (lambda frame: None), config.FILEBROADCAST_CHUNK_SIZE,
+                on_filebroadcast_frame, config.FILEBROADCAST_CHUNK_SIZE,
             )
             self.connect(self.filebroadcast_demod, self.filebroadcast_deframer)
 
@@ -521,6 +523,9 @@ class AdvancedRxFlowgraph(gr.top_block):
         # if_filter output. Runs THROUGH nf_gain/rx_mute afterward, same as
         # FM/SSB -- pure output volume/mute, none of TX's pre-modulator
         # dynamics-risk reasoning applies on the RX side.
+        # A gate ahead of every branch that serves one mode only: outside it the branch gets no input at all, so it costs
+        # nothing. self.mode_gates: mode -> gate (RADE, M17 and the digital voice modes).
+        self.mode_gates = {}
         if RADE_AVAILABLE:
             g_rade = math.gcd(int(self.if_rate), _rade_ctypes.RADE_MODEM_SAMPLE_RATE)
             self.rade_rx_resampler = filter.rational_resampler_ccf(
@@ -528,7 +533,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                 decimation=int(self.if_rate) // g_rade,
                 taps=[], fractional_bw=0.4,
             )
-            self.connect(self.if_filter, self.rade_rx_resampler)
+            self.connect(self.if_filter, self._mode_gate(self.MODE_RADE), self.rade_rx_resampler)
             self.rade_decoder = RadeDecoder(auto_tune=rade_auto_tune)
             self.connect(self.rade_rx_resampler, self.rade_decoder)
             self.rade_short_to_float = blocks.short_to_float(1, 32767.0)
@@ -563,7 +568,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                 decimation=int(self.if_rate) // g_m17,
                 taps=[], fractional_bw=0.4,
             )
-            self.connect(self.if_filter, self.m17_rx_resampler)
+            self.connect(self.if_filter, self._mode_gate(self.MODE_M17), self.m17_rx_resampler)
             self.m17_quad_demod = analog.quadrature_demod_cf(
                 config.M17_BASEBAND_RATE / (2 * math.pi * config.M17_DEVIATION_HZ)
             )
@@ -614,31 +619,26 @@ class AdvancedRxFlowgraph(gr.top_block):
         # --- Digital voice branches (optional, see DMR_AVAILABLE above). Tap if_filter like RADE and M17; each decoder
         # has its own channel filter and FM discriminator and puts out 48 kHz speech (== config.AUDIO_RATE). A
         # decoder only works while its mode is selected (set_demod_mode()). self.dv_decoders: mode -> decoder block.
-        # A gate ahead of every branch: one that is not wanted gets no input at all. A Python block costs processor time
-        # whenever something arrives, also when it only puts out silence (some 14 % of a core each on a Pluto).
         self.dmr_decoder = self.dstar_decoder = self.c4fm_decoder = None
-        self.dv_decoders, self.dv_gates = {}, {}
+        self.dv_decoders = {}
         khz = self.nominal_freq_hz / 1e3
         if DMR_AVAILABLE:
             self.dmr_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dmr_ctypes.SAMPLE_RATE)
             self.dmr_decoder = DmrDecoder(on_dmr_event, khz=khz, active=demod_mode == self.MODE_DMR)
-            self.dv_gates[self.MODE_DMR] = gate = blocks.copy(gr.sizeof_gr_complex)
-            gate.set_enabled(demod_mode == self.MODE_DMR)
-            self.connect(self.if_filter, gate, self.dmr_rx_resampler, self.dmr_decoder)
+            self.connect(self.if_filter, self._mode_gate(self.MODE_DMR), self.dmr_rx_resampler,
+                         self.dmr_decoder)
             self.dv_decoders[self.MODE_DMR] = self.dmr_decoder
         if DSTAR_AVAILABLE:
             self.dstar_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
             self.dstar_decoder = DvDecoder(DstarReceiver(), on_dstar_event, khz=khz, active=demod_mode == self.MODE_DSTAR)
-            self.dv_gates[self.MODE_DSTAR] = gate = blocks.copy(gr.sizeof_gr_complex)
-            gate.set_enabled(demod_mode == self.MODE_DSTAR)
-            self.connect(self.if_filter, gate, self.dstar_rx_resampler, self.dstar_decoder)
+            self.connect(self.if_filter, self._mode_gate(self.MODE_DSTAR), self.dstar_rx_resampler,
+                         self.dstar_decoder)
             self.dv_decoders[self.MODE_DSTAR] = self.dstar_decoder
         if C4FM_AVAILABLE:
             self.c4fm_rx_resampler = filter.mmse_resampler_cc(0.0, self.if_rate / dv_rx.SAMPLE_RATE)
             self.c4fm_decoder = DvDecoder(YsfReceiver(), on_c4fm_event, khz=khz, active=demod_mode == self.MODE_C4FM)
-            self.dv_gates[self.MODE_C4FM] = gate = blocks.copy(gr.sizeof_gr_complex)
-            gate.set_enabled(demod_mode == self.MODE_C4FM)
-            self.connect(self.if_filter, gate, self.c4fm_rx_resampler, self.c4fm_decoder)
+            self.connect(self.if_filter, self._mode_gate(self.MODE_C4FM), self.c4fm_rx_resampler,
+                         self.c4fm_decoder)
             self.dv_decoders[self.MODE_C4FM] = self.c4fm_decoder
 
         # Which digital voice mode is on the channel (dv_detect.py), if somebody wants to know: in plain FM and the
@@ -1114,6 +1114,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.connect(self.rx_mute, (self.audio_sink, 0))
         if self.rx_mute_right is not None:
             self.connect(self.rx_mute_right, (self.audio_sink, 1))
+        self._batch_work()
 
     @classmethod
     def _lo_offset_for(cls, device_class, sample_rate, demod_mode, digimode):
@@ -1322,6 +1323,26 @@ class AdvancedRxFlowgraph(gr.top_block):
             producers[self.MODE_WFM] = self.wfm.left  # the right channel follows on its own path, see rx_mute_right
         return producers
 
+    def _mode_gate(self, mode):
+        """-> a block that passes the signal on while `mode` is selected (set_demod_mode())."""
+        self.mode_gates[mode] = gate = blocks.copy(gr.sizeof_gr_complex)
+        gate.set_enabled(self.demod_mode == mode)
+        return gate
+
+    def _batch_work(self):
+        """Lets the busy blocks wait for a worthwhile piece, see config.RF_PIECE_ITEMS."""
+        def piece(rate, seconds, items=config.RF_PIECE_ITEMS):
+            return max(1, min(items, int(rate * seconds)))
+
+        self.fft_probe.set_output_multiple(piece(self.sample_rate, config.RF_PIECE_S))
+        if self.lo_rotator is not None:
+            self.lo_rotator.set_output_multiple(piece(self.sample_rate, config.RF_PIECE_S))
+        if self.if_filter is not None:
+            self.if_filter.set_output_multiple(piece(self.if_rate, config.IF_PIECE_S))
+        for decoder in (self.dv_detect, self.filebroadcast_deframer):
+            if decoder is not None:
+                decoder.set_output_multiple(config.DECODER_PIECE_ITEMS)
+
     def _null_sink_for_audio(self, producer):
         if producer is self.demod_selector:
             return self._null_sink_selector
@@ -1361,7 +1382,10 @@ class AdvancedRxFlowgraph(gr.top_block):
 
         for decoder_mode, decoder in self.dv_decoders.items():
             decoder.set_active(mode == decoder_mode)
-            self.dv_gates[decoder_mode].set_enabled(mode == decoder_mode)
+        if mode == self.MODE_RADE and prev_mode != mode:
+            self.rade_decoder.restart()  # it has not heard anything since the mode was left: search afresh
+        for gate_mode, gate in self.mode_gates.items():
+            gate.set_enabled(mode == gate_mode)
         if self.dv_detect is not None:
             self.dv_detect.set_active(mode in self.DV_DETECT_MODES)
             self.dv_detect_gate.set_enabled(mode in self.DV_DETECT_MODES)
