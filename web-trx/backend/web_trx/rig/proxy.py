@@ -250,6 +250,9 @@ class RigBackend(SessionBackend):
     async def tune(self, direction, freq_hz):
         await self._call("tune", direction, freq_hz)
 
+    async def set_view_center(self, center_hz):
+        return tuple(await self._call("set_view_center", center_hz))
+
     async def set_gain(self, direction, name, value):
         await self._call("set_gain", direction, name, value)
 

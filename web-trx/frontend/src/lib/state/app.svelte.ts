@@ -286,6 +286,7 @@ export class App {
         if (e.direction === "tx") tx.connection ??= "";
         else {
           rx.connection ??= "";
+          rx.viewCenterHz = null;
           rx.error = "";
         }
         if (this.pendingSelect.delete(key)) {
@@ -309,7 +310,14 @@ export class App {
         break;
       case "tuned":
         if (e.direction === "tx") tx.freqHz = Number(e.freq_hz);
-        else rx.freqHz = Number(e.freq_hz);
+        else {
+          rx.freqHz = Number(e.freq_hz);
+          rx.viewCenterHz = null;
+        }
+        break;
+      case "view_center":
+        rx.viewCenterHz = e.center_hz === null ? null : Number(e.center_hz);
+        if (e.reach_hz) rx.viewReachHz = Number(e.reach_hz);
         break;
       case "mode":
         if (e.direction === "tx") {
@@ -618,7 +626,13 @@ export class App {
   tuneRx(n: number, hz: number): void {
     const rx = this.rx[n];
     rx.freqHz = hz;
+    rx.viewCenterHz = null; // the newly tuned frequency is in the middle again
     this.client.request("tune", { direction: "rx", rx: n, freq_hz: hz }); // without a device: for the next connect
+  }
+  /** Shows the spectrum around hz while the receiver stays where it is; null: around its frequency again. */
+  setViewCenter(n: number, hz: number | null): void {
+    this.rx[n].viewCenterHz = hz;
+    this.client.request("view_center", { direction: "rx", rx: n, center_hz: hz });
   }
   /** Arrow keys and tune buttons: `steps` raster points up or down, see tuning.ts. */
   stepTune(n: number, steps: number): void {

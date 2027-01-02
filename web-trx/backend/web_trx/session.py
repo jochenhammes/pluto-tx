@@ -138,6 +138,11 @@ class SessionBackend(abc.ABC):
         """Puts a transmit device into its safe state without a flowgraph of this backend holding it (after the
         process that held it ended while keyed). Backends without hardware have nothing to do."""
 
+    async def set_view_center(self, center_hz: float | None) -> tuple[float | None, float]:
+        """Shows the receive spectrum around center_hz without retuning the receiver (None: around its frequency again).
+        -> (the middle now shown or None, how far it can be from the frequency)"""
+        return None, 0.0
+
     async def dmr_clear(self) -> None:
         raise SessionError("DMR is not available")
 
@@ -272,7 +277,7 @@ class SessionManager:
         "ptt_on", "ptt_off", "estop", "set_station", "js8_auto", "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options", "meshcore_channel_set",
         "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "dv_clear", "hb_ack",
         "tx_take", "couple", "rx_add", "rx_remove", "memory_save", "memory_delete", "record", "clip_delete",
-        "set_level", "view", "rtc_offer", "rtc_close", "ping",
+        "set_level", "view", "view_center", "rtc_offer", "rtc_close", "ping",
     )
     TX_ALWAYS = ("ptt_on", "js8_auto", "aprs_auto_ack", "couple")
     # JS8 automation actions that only read: every page asks for them on load, which must not claim the transmitter.
@@ -658,6 +663,10 @@ class SessionManager:
             if params["direction"] == "tx":
                 self._note_tx_offset(freq_hz)
             await self._emit_event("tuned", _tag(number, {"direction": params["direction"], "freq_hz": params["freq_hz"]}))
+        elif request == "view_center":  # the waterfall dragged sideways: the receiver stays on its frequency
+            center = params.get("center_hz")
+            center, reach = await b.set_view_center(None if center is None else float(center))
+            await self._emit_event("view_center", _tag(number, {"center_hz": center, "reach_hz": reach}))
         elif request == "set_gain":
             value = params["value"]  # a number, or a string for choices like the RX AGC mode
             await b.set_gain(params["direction"], params["name"], value if isinstance(value, str) else float(value))
