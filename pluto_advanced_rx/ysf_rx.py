@@ -96,6 +96,12 @@ class YsfReceiver(dv_rx.DvReceiver):
         window = correlate(self.samples[:_SYNC_SPAN + 2 * _MARGIN], _SYNC) * sign
         best = int(np.argmax(window))
         found = window[best] > 0.75
+        if not found:
+            if 2 * _FRAME > len(self.samples):  # a frame may start anywhere within the next one
+                return False
+            moved = self._sync_elsewhere(sign)
+            if moved is not None:
+                best, found = moved, True
         if found:
             at = best
             gain, call["offset"] = levels(self.samples[at:at + _SYNC_SPAN:SPS], _SYNC)
@@ -140,6 +146,21 @@ class YsfReceiver(dv_rx.DvReceiver):
         else:
             self.drop(at + _FRAME - _MARGIN)
         return True
+
+    def _sync_elsewhere(self, sign: float):
+        """The sync word, with a FICH that checks out, anywhere in the next frame's length: samples were lost, e.g. by
+        an overrun of the receiver's buffer. -> where it starts, or None."""
+        corr = correlate(self.samples[:_FRAME + _SYNC_SPAN - 1], _SYNC) * sign
+        for i in np.flatnonzero(corr > 0.85):
+            i = int(i) + int(np.argmax(corr[i:i + SPS]))
+            gain, offset = levels(self.samples[i:i + _SYNC_SPAN:SPS], _SYNC)
+            fich_end = i + (ysf.PAYLOAD_AT // 2) * SPS
+            if not _MIN_GAIN < abs(gain) < _MAX_GAIN:
+                continue
+            symbols = (self.samples[i + (ysf.FICH_AT // 2) * SPS:fich_end:SPS] - offset) / gain
+            if ysf.fich_decode(ysf.soft_bits(symbols)) is not None:
+                return i
+        return None
 
     def _route(self):
         """-> (to, via). In a call by radio ID the destination field holds numbers, not a name."""

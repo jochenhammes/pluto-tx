@@ -19,10 +19,12 @@ _FRAME = dstar.FRAME_BITS * SPS
 _SUPERFRAME = dstar.SUPERFRAME * _FRAME
 _SYNC_AT = dstar.VOICE_BITS * SPS  # the slow data within a frame
 _MARGIN = 6                        # samples searched around where a sync word is expected
+_AHEAD = _SYNC_AT + _FRAME + len(_DATA) * SPS  # what a frame needs: room to find the data sync anywhere in it
 # Noise is told from a signal by how unequal the sizes of the symbols are (their variance over the square of their
 # mean): a signal gives about 0.2, a poor recording up to 0.35, noise 0.43, whatever the level. Averaged over these many frames:
 _NOISE_FRAMES = 12                 # 240 ms
-_NOISE_END = 0.38                  # more than this over all of them ends a call
+_NOISE_END = 0.38                  # more than this over all of them, for longer than a superframe, ends a call: after a gap
+                                   # in the samples the call has to live until the next data sync
 _NOISE_MUTE = 0.42                 # more than this over the last three: no speech from it
 
 # The position of a D-PRS or NMEA GGA/RMC line, degrees and minutes with their hemisphere.
@@ -122,7 +124,7 @@ class DstarReceiver(dv_rx.DvReceiver):
     def _begin(self, first_frame: int, gain: float, offset: float):
         self.drop(first_frame - _MARGIN)
         self._searched = 0
-        self._call = {"gain": gain, "offset": offset, "frame": 0, "misses": 0, "noise": [], "muted": 0,
+        self._call = {"gain": gain, "offset": offset, "frame": 0, "misses": 0, "noise": [], "noisy": 0, "muted": 0,
                       "header": None, "text": "", "heard": {}, "sure": {}, "pair": None, "copy": b"", "gps": "",
                       "place": None, "reported": None}
         if self._decoder:
@@ -148,9 +150,14 @@ class DstarReceiver(dv_rx.DvReceiver):
         if len(end) and (end * sign).max() > 0.85:
             self._end(at + len(_END) * SPS)
             return True
-        if at + _FRAME + _MARGIN > len(self.samples):
+        if _AHEAD > len(self.samples):
             return False
         number = call["frame"] % dstar.SUPERFRAME
+        moved = self._sync_elsewhere(number)
+        if moved is not None:
+            at, number = moved, 0
+            call["frame"], call["misses"], call["noise"], call["noisy"] = 0, 0, [], 0
+            call["gain"], call["offset"] = levels(self.samples[at + _SYNC_AT:at + _SYNC_AT + len(_DATA) * SPS:SPS], _DATA)
         if number == 0:
             first = at + _SYNC_AT - _MARGIN
             window = correlate(self.samples[first:first + (len(_DATA) - 1) * SPS + 1 + 2 * _MARGIN], _DATA) * sign
@@ -175,7 +182,9 @@ class DstarReceiver(dv_rx.DvReceiver):
         quality = float(np.var(size) / np.mean(size) ** 2) if np.mean(size) > 0.2 else 1.0
         call["noise"] = (call["noise"] + [quality])[-_NOISE_FRAMES:]
         noise = float(np.mean(call["noise"][-3:])) > _NOISE_MUTE
-        if len(call["noise"]) == _NOISE_FRAMES and float(np.mean(call["noise"])) > _NOISE_END:
+        bad = len(call["noise"]) == _NOISE_FRAMES and float(np.mean(call["noise"])) > _NOISE_END
+        call["noisy"] = call["noisy"] + 1 if bad else 0
+        if call["noisy"] > dstar.SUPERFRAME:
             self._end(at + _FRAME)
             return True
         if call["muted"]:
@@ -190,6 +199,19 @@ class DstarReceiver(dv_rx.DvReceiver):
         self._update_status()
         self.drop(at + _FRAME - _MARGIN)
         return True
+
+    def _sync_elsewhere(self, number: int):
+        """A data sync where none belongs means that samples were lost, e.g. by an overrun of the receiver's buffer.
+        -> where its frame starts, or None."""
+        window = correlate(self.samples[_SYNC_AT:_SYNC_AT + _FRAME + (len(_DATA) - 1) * SPS], _DATA)
+        window = window * corr_sign(self._call["gain"])
+        best = int(np.argmax(window))
+        # Speech bits must not pass for it: only a sync word without a single wrong bit.
+        if window[best] <= 0.92 or (number == 0 and abs(best - _MARGIN) <= _MARGIN):
+            return None
+        best += int(np.argmax(window[best:best + SPS]))
+        gain = levels(self.samples[best + _SYNC_AT:best + _SYNC_AT + len(_DATA) * SPS:SPS], _DATA)[0]
+        return best if 0.5 < gain / self._call["gain"] < 2.0 else None
 
     # --- slow data -------------------------------------------------------------------------------------------------
     def _slow_data(self, number: int, three: bytes):

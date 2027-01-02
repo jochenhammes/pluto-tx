@@ -121,6 +121,17 @@ class LoopTests(unittest.TestCase):
         receive(rx, channel(np.concatenate((self.iq[:RATE], np.zeros(RATE, np.complex64))), snr_db=20, tail=0.0))
         self.assertEqual(rx.read_status(), [])
 
+    def test_lost_samples(self):
+        """A receiver's buffer overrun takes a piece out of the signal: the call goes on, once."""
+        iq = transmit(ysf.YsfTransmitter(my="N0CALL"), 4.0)
+        whole = np.count_nonzero(np.abs(receive(YsfReceiver(), channel(iq, snr_db=20))[0]) > 0.01) / RATE
+        for gap in (0.01, 0.033, 0.26):
+            with self.subTest(gap=gap):
+                cut = np.concatenate((iq[:int(1.5 * RATE)], iq[int((1.5 + gap) * RATE):]))
+                audio, events, _ = receive(YsfReceiver(), channel(cut, snr_db=20))
+                self.assertEqual([e["info"] for e in events], ["C4FM N0CALL → ALL"])
+                self.assertLess(whole - gap - np.count_nonzero(np.abs(audio) > 0.01) / RATE, 0.4)
+
     def test_voice_wide_is_named_and_not_played(self):
         modulator = dv_tx.Modulator(dv_tx.rrc_pulse(), ysf.UNIT_HZ)
         frames = [ysf.frame(ysf.Fich(dt=ysf.DT_VOICE_FR, fn=n), bits(720, n)) for n in range(6)]

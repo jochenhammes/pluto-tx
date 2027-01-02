@@ -171,6 +171,17 @@ class LoopTests(unittest.TestCase):
         _, events, _ = receive(DstarReceiver(), channel(transmit(dstar.DstarTransmitter(my="N0CALL", text="Kurz"), 0.6)))
         self.assertIn("Kurz", [e["text"] for e in events])
 
+    def test_lost_samples(self):
+        """A receiver's buffer overrun takes a piece out of the signal: the call goes on, once."""
+        iq = transmit(dstar.DstarTransmitter(my="N0CALL"), 4.0)
+        whole = np.count_nonzero(np.abs(receive(DstarReceiver(), channel(iq, snr_db=20))[0]) > 0.01) / RATE
+        for gap in (0.01, 0.033, 0.26):
+            with self.subTest(gap=gap):
+                cut = np.concatenate((iq[:int(1.5 * RATE)], iq[int((1.5 + gap) * RATE):]))
+                audio, events, _ = receive(DstarReceiver(), channel(cut, snr_db=20))
+                self.assertEqual([e["info"] for e in events], ["D-STAR N0CALL → CQCQCQ"])
+                self.assertLess(whole - gap - np.count_nonzero(np.abs(audio) > 0.01) / RATE, 0.4)
+
     def test_one_call_after_the_other(self):
         rx = DstarReceiver()
         second = transmit(dstar.DstarTransmitter(my="N1CALL", ur="N0CALL"), 1.0)
