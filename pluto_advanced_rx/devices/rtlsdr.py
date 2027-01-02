@@ -74,6 +74,9 @@ class RtlSdrDevice(RxDevice):
     supports_direct_sampling = True
     direct_sampling_range_hz = DIRECT_SAMPLING_RANGE_HZ
 
+    # Network jitter buffer of an rtl_tcp source. It assumes a consumer that takes the samples in real time (a sound card).
+    tcp_jitter_buffer = True
+
     def __init__(self, connection, frequency_hz, sample_rate_hz, bandwidth_hz, buffer_size=None):
         super().__init__(connection, frequency_hz, sample_rate_hz, bandwidth_hz, buffer_size)
         self._source = None
@@ -90,7 +93,8 @@ class RtlSdrDevice(RxDevice):
     def build_source(self):
         if self._tcp is not None:
             # remote dongle behind a standard rtl_tcp server -- no Soapy involved
-            self._source = rtl_tcp.RtlTcpSource(*self._tcp, sample_rate_hz=self.sample_rate_hz)
+            self._source = rtl_tcp.RtlTcpSource(*self._tcp, sample_rate_hz=self.sample_rate_hz,
+                                                jitter_buffer=self.tcp_jitter_buffer)
             self._source.set_direct_sampling(self._direct_sampling)
             self._source.set_frequency(int(self._hw_frequency(self.frequency_hz)))
             self._source.set_gain_mode(False)

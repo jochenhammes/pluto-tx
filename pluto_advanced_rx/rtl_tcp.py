@@ -136,7 +136,8 @@ class RtlTcpClient:
     BACKOFF_S = 1.0
     RECV_BYTES = 262144
 
-    def __init__(self, host, port, sample_rate_hz=2_400_000):
+    def __init__(self, host, port, sample_rate_hz=2_400_000, jitter_buffer=True):
+        self._jitter_buffer = jitter_buffer
         self.host = host
         self.port = port
         self._default_rate = sample_rate_hz
@@ -206,7 +207,10 @@ class RtlTcpClient:
         deadline = time.monotonic() + timeout_s
         with self._cond:
             while True:
-                if self._playing:
+                if not self._jitter_buffer:  # hand on what is there, as it comes
+                    if self._buffered > 0:
+                        break
+                elif self._playing:
                     if self._buffered > 0:
                         break
                     self._playing = False  # ran dry: refill to the target instead of trickling
@@ -309,9 +313,9 @@ class RtlTcpClient:
 class RtlTcpSource(gr.sync_block):
     """complex64 source fed by an RtlTcpClient (u8 I/Q -> (x - 127.5) / 127.5)."""
 
-    def __init__(self, host, port, sample_rate_hz=2_400_000):
+    def __init__(self, host, port, sample_rate_hz=2_400_000, jitter_buffer=True):
         gr.sync_block.__init__(self, name="rtl_tcp_source", in_sig=None, out_sig=[np.complex64])
-        self.client = RtlTcpClient(host, port, sample_rate_hz)
+        self.client = RtlTcpClient(host, port, sample_rate_hz, jitter_buffer)
         self._carry = b""
         self.set_sample_rate(sample_rate_hz)
 

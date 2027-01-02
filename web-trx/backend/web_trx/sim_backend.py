@@ -212,7 +212,7 @@ class SimBackend(SessionBackend):
             f["tx_device_modes"]["espdr"] = [m for m in TX_MODES if m in SIM_ESPDR_TX_MODES]
             f["rx_device_caps"]["espdr"] = {"frequency_range_hz": SIM_ESPDR_RANGE_HZ}
             f["tx_device_caps"]["espdr"] = {"frequency_range_hz": SIM_ESPDR_RANGE_HZ, "power": True, "prepare": True}
-            f["rx_sample_rates"]["espdr"] = [1_024_000]
+            f["rx_sample_rates"]["espdr"] = [1_000_000]
             f["rx_gain"]["espdr"] = {"agc_modes": [], "default_gain_mode": None, "stages": []}
         return f
 

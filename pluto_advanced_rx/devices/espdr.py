@@ -1,7 +1,7 @@
 """The ESP32-S3 as a receiver on 13 cm, for Web-TRX.
 
 The chip runs espdr's receiver firmware, and espdr.rtltcp.Bridge (the library behind `espdr-rx`) makes an rtl_tcp server
-of it. `EspdrBridge` runs that server inside this process on a free local port, `EspdrRxDevice` is the client: the
+of it. `EspdrBridge` runs that server in a process of its own on a free local port, `EspdrRxDevice` is the client: the
 rtl_tcp source the RTL-SDR device already uses, with the ESP32-S3's limits.
 
 The board is narrow: 250 kS/s from the radio, of which +-100 kHz are usable; the server interpolates that to the rate
@@ -13,17 +13,19 @@ then talks on the native one). Nothing is written to the flash.
 Connection string as for transmitting (pluto_tx/devices/espdr.py): "" (find the board) or "NATIVE_PORT,BRIDGE_PORT"."""
 import logging
 import os
-import socket
+import subprocess
+import sys
 import threading
 
-from espdr import board, nb, rtltcp
+from espdr import board, rtltcp
 
 from .base import GainStage
 from .rtlsdr import RtlSdrDevice
 
 log = logging.getLogger(__name__)
 
-SAMPLE_RATE_HZ = 1_024_000
+_TOP = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # where espdr/ is
+SAMPLE_RATE_HZ = 1_000_000          # four times the radio's rate: the server's cheapest interpolation
 USABLE_BANDWIDTH_HZ = 200_000
 START_GAIN = 60                    # espdr-rx's default: the chip's gain selector, 0..127
 DEFAULT_GAIN = 30.0                # of the 0..49.6 that rtl_tcp has, which the server maps to the selector 30..80
@@ -38,71 +40,62 @@ def parse_connection(connection):
 
 
 class EspdrBridge:
-    """One board receiving: its receiver firmware and the rtl_tcp server for it. start() and stop() block."""
+    """One board receiving: its receiver firmware and the server for it (pluto_advanced_rx/espdr_server.py, a process of
+    its own). start() and stop() block."""
+
+    extra_args = ()              # the tests: ("--sim", HZ)
 
     def __init__(self, connection):
         self._native_hint, self._bridge_port = parse_connection(connection)
         self._lock = threading.Lock()
         self._stopped = False
-        self._server = None
-        self._thread = None
-        self._link = None
+        self._process = None
         self._native = None
         self.address = None          # "127.0.0.1:PORT" once started
 
     def start(self):
         """Loads the receiver firmware if another one runs (raises espdr.board.BoardError) and starts the server."""
         native = board.ensure(board.RX, port=self._native_hint, bridge=self._bridge_port, load="auto", log=log.info)
+        command = [sys.executable, "-u", "-m", "pluto_advanced_rx.espdr_server", "--native", self._native_hint or "",
+                   "--found", native or "", "--gain", str(START_GAIN), *self.extra_args]
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in [_TOP, os.environ.get("PYTHONPATH")] if p))
         with self._lock:
             if self._stopped:          # disconnected while the firmware was loading
                 return
             self._native = native
-            self._server = rtltcp.Bridge(self._open_link, ("127.0.0.1", 0), ppm=0.0, gain=START_GAIN)
-            self.address = f"127.0.0.1:{self._server.address[1]}"
-            self._thread = threading.Thread(target=self._server.run, name="espdr-rx", daemon=True)
-            self._thread.start()
-
-    def _open_link(self):
-        link = nb.open_link(board.find_native(self._native_hint) or self._native)   # the name can change if the board resets
-        nb.check_firmware(link)
-        self._link = link
-        return link
+            self._process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True)
+        word, _, address = self._process.stdout.readline().strip().partition(" ") if self._process else ("", "", "")
+        if word != "ADDRESS" and not self._stopped:
+            self.stop()
+            raise board.BoardError("the ESP32 receiver server did not start (see the log)")
+        self.address = address or None
 
     def lost(self):
         """The reason why the board is gone, or None."""
-        thread = self._thread
-        if thread is None:
+        process = self._process
+        if process is None:
             return None
-        if not thread.is_alive():
-            return "the receiver server ended"
-        if not os.path.exists(self._native):
+        if process.poll() is not None:
+            return f"the receiver server ended (exit code {process.returncode})"
+        if self._native and not os.path.exists(self._native):
             return f"{self._native} is gone"
         return None
 
     def stop(self):
-        """Ends the server and closes the board's port. Safe to call more than once and while start() runs."""
+        """Ends the server, which closes the board's port. Safe to call more than once and while start() runs."""
         with self._lock:
             self._stopped = True
-            server, thread, self._server, self._thread = self._server, self._thread, None, None
+            process, self._process = self._process, None
             self.address = None
-        if server is None:
+        if process is None:
             return
-        server.quit = True
-        session = server.session
-        if session is not None:
-            session.close()
         try:
-            server.srv.shutdown(socket.SHUT_RDWR)   # close() alone leaves it listening while the server waits in accept()
-        except OSError:
-            pass
-        server.srv.close()
-        thread.join(5.0)
-        link, self._link = self._link, None
-        if link is not None:
-            try:
-                link.ser.close()
-            except Exception:          # noqa: BLE001 - the board may be unplugged
-                pass
+            process.stdin.close()      # its sign to stop
+            process.wait(6.0)
+        except (OSError, subprocess.TimeoutExpired):
+            process.kill()
+            process.wait()
+        process.stdout.close()
 
 
 class EspdrRxDevice(RtlSdrDevice):
@@ -116,6 +109,9 @@ class EspdrRxDevice(RtlSdrDevice):
     default_sample_rate_hz = SAMPLE_RATE_HZ
     usable_bandwidth_hz = USABLE_BANDWIDTH_HZ
     supported_rx_modes = NARROW_MODES
+    # The server is on this machine. Web-TRX takes the samples as fast as they come (no sound card here), and a jitter
+    # buffer then only turns the stream into bursts: it runs empty at once and fills up again, for seconds.
+    tcp_jitter_buffer = False
     # The chip's gain steps are not calibrated: no unit.
     gain_stages = (GainStage(name="TUNER", label="Gain", kind="continuous_db", min_value=0.0, max_value=49.6, step=0.0,
                              unit="", default_value=DEFAULT_GAIN, controls_agc=False),)

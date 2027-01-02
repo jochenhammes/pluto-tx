@@ -20,7 +20,7 @@ esp32 = radio_backend.esp32  # only after radio_backend, which puts pluto-tx on 
 if not esp32.AVAILABLE:
     pytest.skip("the espdr package is not available", allow_module_level=True)
 
-from espdr import board, nb, rtltcp, sim
+from espdr import board, nb, sim
 from espdr import config as espdr_config
 from pluto_tx.devices import espdr as espdr_tx
 
@@ -40,7 +40,6 @@ class Chip:
         self.delay = 0.0
         self.fail = None
         self.tx = []          # SimTx instances
-        self.rx = []
 
     def ensure(self, kind, port=None, bridge=None, load="auto", native=False, image=None, log=print, need=0):
         time.sleep(self.delay)
@@ -56,8 +55,7 @@ class Chip:
         if self.firmware == board.TX:
             self.tx.append(sim.SimTx(speed=1.0))
             return nb.Link(self.tx[-1])
-        self.rx.append(rtltcp.SimEsp(rf_hz=2_320_220_000))
-        return nb.Link(self.rx[-1])
+        raise AssertionError("only the receiver server opens the receiver")
 
 
 @pytest.fixture
@@ -78,6 +76,8 @@ def chip(monkeypatch, tmp_path):
             device._link = chip.open_link(device._native)
 
     monkeypatch.setattr(espdr_tx.EspdrDevice, "_open_link", open_tx)
+    # the receiver server is a process of its own: it plays the board itself
+    monkeypatch.setattr(radio_backend.esp32.EspdrBridge, "extra_args", ("--sim", "2320220000"))
     monkeypatch.setattr(espdr_config, "licence_accepted", lambda: True)
     monkeypatch.setattr(espdr_config, "board_model", lambda bridge=None: None)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
@@ -159,7 +159,7 @@ def test_offered_for_both_directions_with_its_own_modes():
     assert features["tx_device_caps"]["espdr"] == {"frequency_range_hz": [2_320_000_000, 2_450_000_000], "power": True,
                                                    "prepare": True}
     assert features["tx_device_caps"]["pluto"]["prepare"] is False
-    assert features["rx_sample_rates"]["espdr"] == [1_024_000]
+    assert features["rx_sample_rates"]["espdr"] == [1_000_000]
     for mode in ("ft8", "js8", "jtty", "aprs", "digitext", "meshtastic"):
         assert mode not in features["tx_device_modes"]["espdr"]
     assert {"fm", "ssb", "lsb", "psk31", "rtty"} <= set(features["tx_device_modes"]["espdr"])
@@ -206,9 +206,9 @@ async def test_connecting_the_receiver_loads_its_firmware_without_blocking_the_r
 async def test_after_disconnect_nothing_keeps_running(chip):
     b, _events, _spectrum, _audio = make_backend()
     await receiving(b)
-    server, thread, port = b._espdr_rx._server, b._espdr_rx._thread, int(b._espdr_rx.address.rsplit(":", 1)[1])
+    server, port = b._espdr_rx._process, int(b._espdr_rx.address.rsplit(":", 1)[1])
     await b.disconnect("rx")
-    assert b._espdr_rx is None and not thread.is_alive() and server.quit
+    assert b._espdr_rx is None and server.returncode == 0
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", port)
 
@@ -221,7 +221,6 @@ async def test_disconnecting_while_the_firmware_loads_starts_no_server(chip):
     await b.disconnect("rx")
     await asyncio.sleep(0.8)
     assert b._espdr_rx is None and b.rx.tb is None and b._espdr_switching is None
-    assert chip.rx == []
     assert "disconnected" not in names(events)  # the session announces the operator's own disconnect
 
 
@@ -275,10 +274,10 @@ async def test_prepare_send_and_return_with_one_board(chip):
     b, events, _spectrum, _audio = make_backend()
     await receiving(b)
     await transmitter(b)
-    receiver_thread = b._espdr_rx._thread
+    receiver = b._espdr_rx._process
     await prepared(b)
     assert chip.loads == [board.RX, board.TX]
-    assert b.rx.tb is None and not receiver_thread.is_alive()
+    assert b.rx.tb is None and receiver.poll() is not None
     assert b.snapshot()["rx"]["paused"] is True
     assert ("rx_paused", {"paused": True}) in events
 
@@ -434,3 +433,44 @@ async def test_the_simulator_prepares_like_the_real_one(monkeypatch):
     await until(lambda: b._espdr_switching is None)
     assert not b._espdr_ready and not b.keyed and "paused" not in b.snapshot()["rx"]
     await b.shutdown()
+
+
+def test_the_radio_process_knows_every_call_the_server_makes_to_it():
+    import inspect
+    import re
+
+    from web_trx.rig import proxy, worker
+
+    called = set(re.findall(r'_call\("(\w+)"', inspect.getsource(proxy)))
+    assert "tx_prepare" in called and called <= set(worker.CALLS)
+
+
+async def test_the_receiver_server_goes_when_its_parent_does(chip):
+    from pluto_advanced_rx.devices.espdr import EspdrBridge
+
+    bridge = EspdrBridge("")
+    bridge.start()
+    process = bridge._process
+    assert bridge.lost() is None and bridge.address
+    process.stdin.close()  # what a crash of the parent does to the pipe
+    await until(lambda: process.poll() is not None)
+    assert "ended" in bridge.lost()
+    bridge.stop()
+
+
+async def test_the_audio_comes_steadily(chip):
+    """The samples arrive in real time; they must go on to the browser like that, not in bursts of seconds."""
+    b, _events, _spectrum, _audio = make_backend()
+    stamps = []
+
+    async def on_audio(frame):
+        stamps.append((time.monotonic(), len(frame.pcm16) // 2))
+
+    b._on_audio = on_audio
+    await receiving(b)
+    await until(lambda: stamps)
+    await asyncio.sleep(1.0)
+    stamps.clear()
+    await asyncio.sleep(3.0)
+    gaps = np.diff([t for t, _ in stamps])
+    assert gaps.max() < 0.3, gaps.max()  # (the simulated chip itself is a bit slower than a real one: no rate check)

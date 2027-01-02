@@ -28,7 +28,7 @@ AUDIO_BACKLOG = 100     # chunks (2 s)
 CALLS = ("scan", "connect", "disconnect", "select_mode", "tune", "set_gain", "ptt", "estop", "shutdown",
          "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options",
          "meshcore_channel_set", "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "set_view_center", "js8_automation_request",
-         "hello_state", "make_safe")
+         "hello_state", "make_safe", "tx_prepare")
 CASTS = ("set_station", "operator_activity", "operator_gone", "submit_tx_audio")
 
 
