@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # The corresponding sources for a release (GPL): pluto-tx itself at HEAD and
 # every bundled component at its pinned commit (packaging/components.lock),
-# gr-m17 with its submodules, plus the Opus snapshot rade_c builds with and
+# gr-m17 with its submodules, plus the Opus release rade_c builds with and
 # the WSJT-X source tarball wsjt-codec comes from, and FFTW, which that
 # release bundles as binaries it built itself.
 #
 # Usage: packaging/make-sources.sh <version> [<out-dir>]   -> <out-dir>/sources-<version>.tar.xz
 #
 # Uses the clones in packaging/.cache/<target>/src (from build-deb.sh) when
-# present, otherwise clones. The Opus model tarball (176 MB, BSD-3-Clause,
-# no source obligation) is not included; its URL and SHA-256 are listed in
-# SOURCES.txt.
+# present, otherwise clones. The Opus release tarball includes the neural model
+# data the vocoder is built with.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,12 +70,14 @@ echo "$WSJT_CODEC_SRC_SHA256  $TOP/wsjtx/$CODEC_SRC" | sha256sum -c -
 wget -q --timeout=60 -O "$TOP/wsjtx/fftw-$FFTW_VERSION.tar.gz" "https://www.fftw.org/fftw-$FFTW_VERSION.tar.gz"
 echo "$FFTW_SHA256  $TOP/wsjtx/fftw-$FFTW_VERSION.tar.gz" | sha256sum -c -
 
-OPUS_URL="$(sed -n 's/^set(OPUS_URL \(.*\))$/\1/p' "$TOP/rade_c/cmake/BuildOpus.cmake" | head -1)"
-OPUS_ZIP="$(ls "$HERE"/.cache/*/downloads/"$(basename "$OPUS_URL")" 2>/dev/null | head -1 || true)"
-[[ -n "$OPUS_ZIP" ]] || { OPUS_ZIP="$WORK/$(basename "$OPUS_URL")"; wget -q --timeout=30 -O "$OPUS_ZIP" "$OPUS_URL"; }
+OPUS_VERSION="$(sed -n 's/^set(RADE_OPUS_VERSION \(.*\))$/\1/p' "$TOP/rade_c/cmake/BuildOpus.cmake")"
+OPUS_SHA256="$(sed -n 's/^set(RADE_OPUS_SHA256 \(.*\))$/\1/p' "$TOP/rade_c/cmake/BuildOpus.cmake")"
+OPUS_URL="https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz"
+OPUS_TARBALL="$(ls "$HERE"/.cache/*/downloads/"opus-$OPUS_VERSION.tar.gz" 2>/dev/null | head -1 || true)"
+[[ -n "$OPUS_TARBALL" ]] || { OPUS_TARBALL="$WORK/opus-$OPUS_VERSION.tar.gz"; wget -q --timeout=30 -O "$OPUS_TARBALL" "$OPUS_URL"; }
+echo "$OPUS_SHA256  $OPUS_TARBALL" | sha256sum -c -
 mkdir -p "$TOP/rade_c-opus"
-cp "$OPUS_ZIP" "$TOP/rade_c-opus/"
-MODEL="$(ls "$HERE"/.cache/*/downloads/opus_data-*.tar.gz 2>/dev/null | head -1 || true)"
+cp "$OPUS_TARBALL" "$TOP/rade_c-opus/"
 
 {
     echo "Corresponding sources of pluto-tx $VERSION"
@@ -90,11 +91,7 @@ MODEL="$(ls "$HERE"/.cache/*/downloads/opus_data-*.tar.gz 2>/dev/null | head -1 
     echo "esp32-sdr-trx $ESPDR_COMMIT  $ESPDR_REPO (the firmware images in pluto-tx/espdr/images; make -C firmware images with ESP-IDF v5.5.5, https://github.com/espressif/esp-idf)"
     echo "wsjt-codec   $WSJT_CODEC_COMMIT  https://github.com/WSJTX/wsjtx ($WSJT_CODEC_TAG, its release binaries; wsjtx/$CODEC_SRC is that release's source tarball)"
     echo "FFTW         $FFTW_VERSION  https://www.fftw.org/ (bundled with wsjt-codec, version read from its binary; wsjtx/fftw-$FFTW_VERSION.tar.gz)"
-    echo "Opus         $(basename "$OPUS_ZIP")  $OPUS_URL (patched by rade_c, src/opus-nnet.*.diff)"
-    if [[ -n "$MODEL" ]]; then
-        echo "Opus model   $(basename "$MODEL")  sha256 $(sha256sum "$MODEL" | cut -d' ' -f1)"
-        echo "             downloaded by Opus' autogen.sh from https://media.xiph.org/opus/models/, not included"
-    fi
+    echo "Opus         opus-$OPUS_VERSION.tar.gz  $OPUS_URL (patched by rade_c, cmake/PatchOpus.cmake)"
     echo
     echo "Build: packaging/build-deb.sh in pluto-tx/ (see packaging/README.md)."
 } > "$TOP/SOURCES.txt"

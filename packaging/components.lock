@@ -10,7 +10,7 @@ GR_LORA_SDR_REPO=https://github.com/tapparelj/gr-lora_sdr.git
 GR_LORA_SDR_COMMIT=862746dd1cf635c9c8a4bfbaa2c3a0ec3a5306c9
 
 RADE_C_REPO=https://github.com/freedv/rade_c.git
-RADE_C_COMMIT=0d5c5f7c27e650e3ca8d9e0f7d4781f2e73ee2b0
+RADE_C_COMMIT=9d7a950dd6139d3a054a57a98aa19fae52471f6c
 
 FT8_LIB_REPO=https://github.com/kgoba/ft8_lib.git
 FT8_LIB_COMMIT=9fec6ca39886edbf96f4f5e71edc76da5074e871

@@ -77,7 +77,7 @@ except ImportError:
     _meshcore_codec = None
 MESHCORE_AVAILABLE = _LORA_CORE_AVAILABLE and _meshcore_codec is not None  # needs `cryptography`, not `meshtastic`
 
-# RADE V1 is optional, same reasoning as pluto_tx: from-source build (see
+# RADE V2 is optional, same reasoning as pluto_tx: from-source build (see
 # ./install.sh rade), not something every user has.
 from . import rade_ctypes as _rade_ctypes
 from .rade import RadeDecoder
@@ -153,7 +153,7 @@ class AdvancedRxFlowgraph(gr.top_block):
                  on_js8_decodes=None, js8_submodes=config.JS8_DEFAULT_SUBMODES,
                  js8_backend=config.JS8_DECODER_BACKEND, on_adsl_packet=None, on_adsb_message=None, on_aprs_frame=None,
                  on_jtty_update=None, jtty_rxfreq_hz=config.JTTY_RX_FREQ_HZ, jtty_tolerance_hz=config.JTTY_RX_TOLERANCE_HZ,
-                 wfm_stereo=True, wfm_deemphasis_us=config.WFM_DEEMPHASIS_DEFAULT_US, rade_auto_tune=False):
+                 wfm_stereo=True, wfm_deemphasis_us=config.WFM_DEEMPHASIS_DEFAULT_US, rade_auto_tune=True):
         """uri doubles as the generic "connection" string for every backend
         (a libiio URI for Pluto, a serial/Soapy-args string for HackRF) --
         default is None, NOT config.DEFAULT_URI: that Pluto-specific default
@@ -504,7 +504,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.connect(self.ssb_resampler, (self.demod_selector, self.MODE_SSB))
         self.connect(self.baseband_resampler, (self.demod_selector, 2))
 
-        # --- RADE V1 branch (optional, only if librade.so + lpcnet_demo are
+        # --- RADE V2 branch (optional, only if librade.so + lpcnet_demo are
         # both available -- see RADE_AVAILABLE above). Taps if_filter's
         # output (already decimated to the fixed DEMOD_IF_RATE, e.g.
         # 50kHz), NOT pluto_source directly -- a real bug caught this

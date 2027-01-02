@@ -1,35 +1,28 @@
-"""RadeDecoder: a custom gr.basic_block wrapping the two-stage RADE V1 RX
-pipeline (librade.so's rade_rx() IQ->features, then lpcnet_demo
-features->speech) verified end-to-end offline this session (Phase F/H of
-the RADE integration plan): complex64 IQ in (8kHz) -> int16 speech out
-(16kHz).
+"""RadeDecoder: a custom gr.basic_block wrapping the two-stage RADE V2 RX pipeline (librade.so's rade_rx()
+IQ->features, then lpcnet_demo features->speech): complex64 IQ in (8kHz) -> int16 speech out (16kHz).
 
-Unlike RadeEncoder (pluto_tx/rade.py) this block has NO fixed
-relative_rate: rade_nin(), the exact IQ sample count the NEXT rade_rx()
-call needs, is NOT constant -- it varies with acquisition state (confirmed
-on real data this session: nin_max()=1120 while unsynced/searching,
-narrows once locked) -- rade_api.h's own documented contract, re-queried
-fresh via forecast() on every call rather than assumed fixed. Consequently
-this processes at most ONE rade_rx() call per general_work() invocation
-(GNU Radio's scheduler simply calls back again immediately if more input
-is available, which is normal/expected for a variable-rate block).
+Unlike RadeEncoder (pluto_tx/rade.py) this block has NO fixed relative_rate: rade_nin(), the exact IQ sample count the
+NEXT rade_rx() call needs, is not constant -- it follows the transmitter's sample clock -- and is queried afresh every
+time, so at most ONE rade_rx() call is made per general_work(). A second source of irregular output: lpcnet_demo's
+"-fargan-synthesis" mode consumes its first 5 feature frames as warm-up with no PCM output at all (see
+lpcnet_subprocess.py). _pcm_queue absorbs both.
 
-A second, independent source of irregular output cadence: lpcnet_demo's
-"-fargan-synthesis" mode consumes its first 5 feature frames as FARGAN
-warm-up context with NO PCM output at all (see lpcnet_subprocess.py's
-module docstring) -- so even a single successful, in-sync rade_rx() call
-does not necessarily yield PCM output on the frame it was decoded from.
-_pcm_queue below absorbs this mismatch between "IQ consumed this call" and
-"PCM produced this call", something a fixed relative_rate could not
-express -- exactly the kind of block gr.basic_block (as opposed to
-gr.sync_block) exists for.
+What the V2 modem needs around it (all measured in software against rade_c 2.0):
 
-Exposes synced/freq_offset_hz/snr_db (updated every call rade_rx()
-actually ran) for the GUI's status display.
+- A sensible level. It has its own AGC for +-20dB; far below that it still reports sync, with noise for speech. The
+  input is brought to its nominal level first (LevelControl).
+- The signal within +-31Hz of where it belongs. With auto_tune the block finds the signal in the spectrum (BandFinder)
+  and shifts it there.
+- A check of the sync. 125Hz (250, 375, ...) beside the signal the modem reports sync, with a good SNR, and decodes
+  nonsense. Where the sync says the signal is, the spectrum has to show one, centred there; else it is not a lock and
+  no audio comes out.
+- The modem's own tuning hint. Between 31 and 94Hz off it does not sync on purpose (it would do so a carrier off) and
+  says after 1.5s which way the signal lies. A step of one carrier spacing then brings it into range.
+- The last few Hz. The spectrum places the signal only to some 30Hz, and near the edge of its range the modem loses
+  sync again in the middle of an over. Half a second into a sync the shift is moved by what the modem itself measures.
 
-The modem only looks +-50Hz around its centre for a signal, and reports "synced" for some that lie well
-outside it, with unusable output. With auto_tune the block shifts its input until it has a real lock, see
-AcquisitionSweep; `locked` and `offset_hz` say what was found.
+Exposes synced/freq_offset_hz/snr_db (synced only for a real lock), and for auto-tune users `locked` and `offset_hz`,
+where the locked signal is relative to the tuned frequency.
 """
 import threading
 
@@ -39,30 +32,119 @@ from gnuradio import gr
 from . import rade_ctypes as rade
 from .lpcnet_subprocess import LpcnetDemoProcess, MODE_FARGAN_SYNTHESIS, NB_TOTAL_FEATURES
 
-LPCNET_FRAMES_PER_RADE_FRAME = 12  # rade_n_features_in_out() (432) / NB_TOTAL_FEATURES (36)
+SIGNAL_CENTER_HZ = 1505.0  # the middle of a V2 signal's spectrum at the modem's input
+SIGNAL_WIDTH_HZ = 750.0    # the band it fills (about 1.1 to 1.9 kHz)
+INPUT_RMS = 0.7            # the modem's nominal level
 
 
-# The modem's SNR estimate starts at 0.0 on the first synced frame; from there it rises on a real signal and falls
-# on a false sync (measured in software). So a very weak real signal, reading below this, cannot be told from a false
-# one: auto_tune does not settle on it.
-LOCK_MIN_SNR_DB = 0.5
+class LevelControl:
+    """Brings the input to the modem's nominal level: slowly down and up, at once when something much stronger starts."""
+
+    def __init__(self):
+        self.power = None
+
+    def apply(self, iq):
+        now = float(np.mean(iq.real ** 2 + iq.imag ** 2))
+        if self.power is None or now > 4 * self.power:
+            self.power = now
+        else:
+            self.power += 0.1 * (now - self.power)
+        if self.power <= 0:
+            return iq
+        return (iq * (INPUT_RMS / np.sqrt(self.power))).astype(np.complex64)
 
 
-class AcquisitionSweep:
-    """Where to shift the input so that the modem finds the signal. Counted in received samples, not in wall time."""
+class BandFinder:
+    """Where in the input a signal as wide as a RADE V2 one is, from the spectrum of the last half second."""
 
-    # Each step covers the modem's own +-50Hz around it, so these reach from -350 to +350Hz.
-    SHIFTS_HZ = (0.0, 100.0, -100.0, 200.0, -200.0, 300.0, -300.0)
-    DWELL_S = 1.5   # per step; a real signal locks within that
-    HOLD_S = 10.0   # after a lock is lost, wait here for the next over before sweeping again
+    SEARCH_HZ = 600.0       # how far from its place a signal is looked for
+    MIN_CONTRAST_DB = 3.0   # the band has to stand out by this much; a signal at the modem's limit gives about 5
+    N_FFT = 512
 
     def __init__(self, rate=rade.RADE_MODEM_SAMPLE_RATE):
         self.rate = rate
+        self.block = rate // 2
+        self._window = np.hanning(self.N_FFT)
+        self._freqs = np.fft.fftshift(np.fft.fftfreq(self.N_FFT, 1.0 / rate))
+        self.reset()
+
+    def reset(self):
+        self._pending = np.empty(0, dtype=np.complex64)
+        self.center_hz = None  # None: no signal found in the last block
+        self._spectrum = None  # (power, floor) of the last block
+
+    def feed(self, iq):
+        """-> True if center_hz was measured anew."""
+        self._pending = np.concatenate([self._pending, iq])
+        if len(self._pending) < self.block:
+            return False
+        block, self._pending = self._pending[-self.block:], np.empty(0, dtype=np.complex64)
+        self.center_hz = self.find(block)
+        return True
+
+    def find(self, iq):
+        """-> the middle of the signal in Hz, or None."""
+        frames = np.lib.stride_tricks.sliding_window_view(iq, self.N_FFT)[::self.N_FFT // 2]
+        power = np.fft.fftshift(np.mean(np.abs(np.fft.fft(frames * self._window, axis=1)) ** 2, axis=0))
+        floor = float(np.percentile(power[np.abs(self._freqs) < 3000], 25))
+        if floor <= 0:
+            floor = float(power.max()) * 1e-6
+        if floor <= 0:
+            self._spectrum = None
+            return None
+        self._spectrum = power, floor
+        width = int(round(SIGNAL_WIDTH_HZ * self.N_FFT / self.rate))
+        band = np.convolve(power, np.ones(width) / width, mode="same")
+        searched = np.flatnonzero(np.abs(self._freqs - SIGNAL_CENTER_HZ) <= self.SEARCH_HZ)
+        peak = searched[np.argmax(band[searched])]
+        center = self.center_near(float(self._freqs[peak]))
+        # (the centre of mass may walk out of the range searched, to a carrier or a neighbour: that is not ours)
+        if center is None or abs(center - SIGNAL_CENTER_HZ) > self.SEARCH_HZ + 50:
+            return None
+        return center
+
+    def center_near(self, hint_hz):
+        """-> the middle of the signal found around hint_hz in the last block, or None if there is none there."""
+        if self._spectrum is None:
+            return None
+        power, floor = self._spectrum
+        inside = np.abs(self._freqs - hint_hz) <= SIGNAL_WIDTH_HZ / 2
+        if not inside.any() or 10 * np.log10(max(float(power[inside].mean()), floor) / floor) < self.MIN_CONTRAST_DB:
+            return None
+        center = hint_hz
+        excess = np.maximum(power - 2 * floor, 0)
+        for _ in range(4):  # the centre of mass, followed until it sits on the signal
+            near = np.abs(self._freqs - center) <= SIGNAL_WIDTH_HZ * 0.75
+            total = excess[near].sum()
+            if total <= 0:
+                return None
+            center = float((self._freqs[near] * excess[near]).sum() / total)
+        return center
+
+    @property
+    def measured(self):
+        return self._spectrum is not None
+
+
+class Tuner:
+    """Shifts the input so that the modem finds the signal, and says whether a sync is a real one."""
+
+    RETUNE_HZ = 25.0     # the shift follows the spectrum only beyond this; the modem itself takes +-31
+    DISAGREE_HZ = 70.0   # between the modem's offset and the spectrum's; the false syncs are 125 apart
+    FINE_HZ = 20.0       # a sync further off than this is not safe: on air it was lost mid-over at 26, held at 20
+    FINE_AFTER = 25      # calls in sync (0.5s) before the modem's frequency measurement is used
+    FINE_SETTLE = 150    # and this many more after a correction: the measurement lags behind the shift
+    TRUSTED_BLOCKS = 4   # for 2s after a sync the spectrum moves the shift only on a clearer disagreement
+    HINT_HZ = 62.5       # the modem's carrier spacing: takes its hint's range of 31..94Hz into the +-31 it can hold
+
+    def __init__(self, auto_tune, rate=rade.RADE_MODEM_SAMPLE_RATE):
+        self.auto_tune = auto_tune
+        self.rate = rate
+        self.band = BandFinder(rate)
         self.shift_hz = 0.0
-        self._index = 0
         self._phase = 0.0
-        self._waited = 0
-        self._patience = self.DWELL_S
+        self._held = 0
+        self._trusted = 0
 
     def rotate(self, iq):
         """`iq` shifted up by shift_hz, with the phase running on from call to call."""
@@ -71,23 +153,56 @@ class AcquisitionSweep:
         self._phase = (self._phase + step * len(iq)) % (2 * np.pi)
         return out
 
-    def update(self, samples, locked):
-        """Reports what the last `samples` gave.
-        -> True if shift_hz changed, after which the modem has to start anew."""
+    def plausible(self, freq_offset_hz):
+        """False if the spectrum shows no signal, or one somewhere else, where the modem's sync says it is."""
+        if not self.band.measured:  # the first half second: nothing to compare with yet
+            return True
+        claimed = SIGNAL_CENTER_HZ + freq_offset_hz - self.shift_hz
+        seen = self.band.center_near(claimed)
+        return seen is not None and abs(seen - claimed) <= self.DISAGREE_HZ
+
+    def follow(self, locked, freq_offset_hz):
+        """To be called after every call of the modem. Moves the shift once a sync has been held for a while near the
+        edge of the modem's range. Only in steps: a shift that creeps costs the modem its sync again and again. Until
+        the modem has synced anew (or for a few seconds) its measurement is still the one from before the step."""
+        self._held = self._held + 1 if locked else 0
+        if self._held < self.FINE_AFTER or not self.auto_tune or abs(freq_offset_hz) <= self.FINE_HZ:
+            return
+        self.shift_hz -= freq_offset_hz
+        self._held = -self.FINE_SETTLE
+        self._trusted = self.TRUSTED_BLOCKS
+
+    def hint(self, mistune):
+        """`mistune` is the modem's: +1 signal too high, -1 too low. -> True if the shift changed, after which the modem
+        has to start anew (its evidence is from before the step)."""
+        if not mistune or not self.auto_tune or self.band.center_hz is None:  # nothing to be seen: nothing to follow
+            return False
+        self.shift_hz -= mistune * self.HINT_HZ
+        self._trusted = self.TRUSTED_BLOCKS
+        return True
+
+    def update(self, iq, locked):
+        """`iq` is the input before the shift. -> True if the shift changed, after which the modem has to start anew."""
+        if not self.band.feed(iq):
+            return False
         if locked:
-            self._waited, self._patience = 0, self.HOLD_S
+            self._trusted = self.TRUSTED_BLOCKS
             return False
-        self._waited += samples
-        if self._waited < self._patience * self.rate:
+        limit = self.RETUNE_HZ
+        if self._trusted:
+            self._trusted -= 1
+            limit = 2 * self.RETUNE_HZ
+        if not self.auto_tune or self.band.center_hz is None:
             return False
-        self._waited, self._patience = 0, self.DWELL_S
-        self._index = (self._index + 1) % len(self.SHIFTS_HZ)
-        self.shift_hz = self.SHIFTS_HZ[self._index]
+        wanted = SIGNAL_CENTER_HZ - self.band.center_hz
+        if abs(wanted - self.shift_hz) <= limit:
+            return False
+        self.shift_hz = wanted
         return True
 
 
 class RadeDecoder(gr.basic_block):
-    def __init__(self, auto_tune=False):
+    def __init__(self, auto_tune=True):
         gr.basic_block.__init__(
             self, name="rade_decoder",
             in_sig=[np.complex64], out_sig=[np.int16],
@@ -97,14 +212,15 @@ class RadeDecoder(gr.basic_block):
         self._lpcnet = LpcnetDemoProcess(MODE_FARGAN_SYNTHESIS)
         self._pcm_queue = np.empty(0, dtype=np.int16)  # decoded audio not yet emitted downstream
 
-        self._sweep = AcquisitionSweep() if auto_tune else None
+        self._auto_tune = auto_tune
+        self._level = LevelControl()
+        self._tuner = Tuner(auto_tune)
         self._restart = False
-        self.synced = False
-        self.locked = False  # synced, and not one of the false syncs
+        self.synced = False   # a real lock, not one of the false syncs
+        self.locked = False   # the same; kept for the auto-tune users
         self.offset_hz = 0.0  # where the locked signal is, relative to the tuned frequency
         self.freq_offset_hz = 0.0
         self.snr_db = 0.0
-        self.last_eoo_bits = None  # set whenever rade_rx() reports has_eoo -- EOO decoding itself is Phase I2
 
     def forecast(self, noutput_items, ninputs):
         return [self._session.nin()] * ninputs
@@ -116,33 +232,32 @@ class RadeDecoder(gr.basic_block):
         with self._lock:
             if self._restart:
                 self._restart = False
+                self._tuner = Tuner(self._auto_tune)
                 self._new_session()
             needed = self._session.nin()
             if len(in0) < needed:
                 self.consume_each(0)
                 return 0
 
-            shift = self._sweep.shift_hz if self._sweep else 0.0
-            iq = self._sweep.rotate(in0[:needed]) if self._sweep else in0[:needed]
-            features_out, has_eoo, eoo_bits = self._session.rx(iq)
+            raw = np.array(in0[:needed], dtype=np.complex64)
+            shift = self._tuner.shift_hz
+            features_out, _has_eoo = self._session.rx(self._tuner.rotate(self._level.apply(raw)))
             self.consume_each(needed)
 
-            self.synced = self._session.sync()
+            synced = self._session.sync()
+            offset = self._session.freq_offset() if synced else 0.0
+            self.synced = self.locked = synced and self._tuner.plausible(offset)
             if self.synced:
-                self.freq_offset_hz = self._session.freq_offset()
+                self.freq_offset_hz = offset - shift
+                self.offset_hz = offset - shift
                 self.snr_db = self._session.snr_db()
-            self.locked = self.synced and self.snr_db >= LOCK_MIN_SNR_DB
-            if self.locked:
-                self.offset_hz = self.freq_offset_hz - shift
-            if self._sweep and self._sweep.update(needed, self.locked):
+            self._tuner.follow(self.synced, offset)
+            if self._tuner.update(raw, self.locked) or (not synced and self._tuner.hint(self._session.mistune())):
                 self._new_session()  # a receiver stuck in a false sync would not search again
-            if has_eoo:
-                self.last_eoo_bits = eoo_bits
 
-            if features_out is not None:
-                for j in range(LPCNET_FRAMES_PER_RADE_FRAME):
-                    sub = features_out[j * NB_TOTAL_FEATURES:(j + 1) * NB_TOTAL_FEATURES]
-                    pcm_frame = self._lpcnet.synthesize_frame(sub)
+            if features_out is not None and self.synced:
+                for frame in features_out.reshape(-1, NB_TOTAL_FEATURES):
+                    pcm_frame = self._lpcnet.synthesize_frame(frame)
                     if pcm_frame is not None:
                         self._pcm_queue = np.concatenate([self._pcm_queue, pcm_frame])
 
@@ -158,7 +273,7 @@ class RadeDecoder(gr.basic_block):
         self.synced = self.locked = False
 
     def restart(self):
-        """Search afresh, after the receiver was retuned: one that holds a false sync would keep it."""
+        """Search afresh, after the receiver was retuned."""
         self._restart = True
 
     def close(self):

@@ -105,7 +105,7 @@ from . import freedv_ctypes as _freedv_ctypes
 from .freedv import FreeDVEncoder
 FREEDV_AVAILABLE = _freedv_ctypes.FREEDV_AVAILABLE
 
-# RADE V1 is also optional, same reasoning as M17: from-source build (see
+# RADE V2 is also optional, same reasoning as M17: from-source build (see
 # ./install.sh rade), not something every user has.
 from . import rade_ctypes as _rade_ctypes
 from .rade import RadeEncoder
@@ -566,7 +566,7 @@ class PlutoTxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
 
-        # --- RADE V1 branch (optional, only if librade.so + lpcnet_demo are
+        # --- RADE V2 branch (optional, only if librade.so + lpcnet_demo are
         # both available -- see RADE_AVAILABLE above). Also bypasses the NF
         # dynamics chain, same reasoning as M17/FreeDV: RadeEncoder's own
         # FARGAN/OFDM pipeline has its own internal level handling: an
