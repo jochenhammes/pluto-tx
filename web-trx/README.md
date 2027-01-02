@@ -42,6 +42,7 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
   oder automatisch nach Laufzeit und Verlust.
 - **Mehrere Browser:** einer hat den Sender, ein anderer kann ihn übernehmen; NOTAUS geht von überall.
 - **AIOC (Funkgerät):** FM-Sprache über ein Handfunkgerät am AIOC-Adapter, senden und empfangen (siehe unten).
+- **ESP32-S3 (13 cm):** ein Board als schmalbandiger Empfänger und Sender im 13-cm-Band (siehe unten).
 - **Sicherheit:** NOTAUS; Abtasten, wenn das Mikrofon-Audio abreißt; Antwortet der Browser 5 s lang nicht, endet
   jede Aussendung; PTT wird frei, wenn die Seite den Fokus verliert; Zeitbegrenzung und TX-Log.
 
@@ -302,6 +303,33 @@ und Soundkarte); bei keinem oder mehreren mit „Suchen“ wählen. Der Benutzer
 Pegel und das Abfallen der PTT beim Abziehen oder Abstürzen. Vor dem ersten Betrieb an einer Dummy-Last prüfen.
 Zum Entwickeln ohne Adapter: `WEB_TRX_BACKEND=sim WEB_TRX_SIM_AIOC=1`.
 
+### ESP32-S3 (13 cm)
+
+Ein ESP32-S3-Board empfängt und sendet im 13-cm-Band, **immer nur eines zur Zeit**. Es wird unter „Geräte“ als
+**ESP32-S3 (13 cm)** für Empfänger und Sender gewählt; Anschluss leer lassen, wenn nur ein Board angesteckt ist, sonst
+`NATIVER_PORT,UART_PORT`. Web-TRX lädt die Firmware selbst ins RAM des Chips (das Flash bleibt unberührt).
+
+- **Beide USB-Anschlüsse** des Boards müssen stecken: über den UART-Anschluss wird geladen, über den nativen läuft der
+  Betrieb. Der Benutzer des Servers muss in der Gruppe `dialout` sein.
+- **Umschalten:** Zum Senden „Senden vorbereiten“ drücken. Der Empfang hält an, die Sende-Firmware wird geladen (etwa
+  8 s), dann beliebig oft senden. „Zurück zum Empfang“ lädt wieder die Empfänger-Firmware (etwa 8 s). Bis dahin ist die
+  PTT gesperrt. NOTAUS bricht sofort ab und geht zum Empfang zurück.
+- **Empfang:** nur ±100 kHz um die Frequenz sind echt, der Wasserfall zeigt diesen Ausschnitt. Verstärkung ohne Einheit
+  (die Stufen des Chips sind nicht kalibriert). Betriebsarten: FM, SSB, LSB, M17, DMR, D-STAR, C4FM, RADE, RTTY, PSK31,
+  POCSAG, FT8, JS8, JTTY. Kein APRS, WFM, ADS-B, ADS-L, MeshCore.
+- **Senden:** FM, SSB, LSB, M17, RADE, RTTY, PSK31, POCSAG, 2320–2450 MHz. Leistung relativ (0 dB = voll).
+- **Frequenz:** 13 cm hat eine eigene gemerkte Frequenz (Start: 2320,200 MHz); „TX folgt RX“ greift nur, wenn die
+  Frequenz im Bereich des Boards liegt. Die Quarze weichen um etliche kHz ab: Korrektur (ppm) bzw. die Abgleichdaten von
+  `espdr` nutzen.
+- **Sendehinweis bestätigen:** Vor dem ersten Senden einmal auf dem Server
+  `python3 -m espdr.cli_tx -f 2345 --test-tone 1000 --dry-run --accept-licence` ausführen (sendet nichts). Die
+  Bestätigung und die Abgleichdaten liegen in `~/.config/espdr/` des Benutzers, unter dem der Server läuft.
+- **Sicherheit:** dazu zu den allgemeinen Wegen ein Zeitlimit im Chip (5 s nach dem allgemeinen); bleiben die Daten
+  aus, beendet der Chip die Aussendung nach 0,5 s selbst.
+
+Zum Entwickeln ohne Board: `WEB_TRX_BACKEND=sim WEB_TRX_SIM_ESPDR=1`. Stand der Prüfung an echter Hardware:
+[`../docs/ESP32_AIOC_PLAN.md`](../docs/ESP32_AIOC_PLAN.md).
+
 ### JTTY
 
 Der Modus **JTTY (WSJT-X)** braucht `./install.sh jtty`, sonst fehlt er in der Auswahl. Unten steht je Nachricht eine Zeile, die mitwächst: UTC, Audiofrequenz, SNR, Text. Nicht abgeschlossene Zeilen sind abgeblendet, `...` steht für verlorene Rahmen. Die Felder **Audio Hz** und **± Hz** legen fest, wo der Decoder sucht; er durchsucht nicht das ganze Band. **Treffpunkt** stellt nur die Frequenz ein, gesendet wird nichts.
@@ -451,6 +479,7 @@ Per Umgebungsvariable oder als `KEY=value`-Zeile in `web-trx.env`:
 | `WEB_TRX_RUN_DIR` | `run/` | Ordner für PID, Log, TLS, Einstellungen, Kanalspeicher (`state.json`) und Aufnahmen |
 | `WEB_TRX_TX_TIMEOUT_S` | `180` | Sende-Zeitbegrenzung für Sprach-Durchgänge |
 | `WEB_TRX_SIM_AIOC` | aus | `1`: der Simulator bietet zusätzlich einen nachgebildeten AIOC an (Entwicklung) |
+| `WEB_TRX_SIM_ESPDR` | aus | `1`: der Simulator bietet zusätzlich einen nachgebildeten ESP32-S3 an (Entwicklung) |
 | `WEB_TRX_RX_LOCAL_AUDIO` | `false` | Demod-Audio zusätzlich auf dem Server-Lautsprecher |
 | `WEB_TRX_BACKEND` | `gnuradio` (in `start.sh`) | `sim` = ohne Hardware (Simulator) |
 | `WEB_TRX_TX_LOG_PATH` | `run/web_trx_tx_log.sqlite3` | TX-Aktivitätslog |
@@ -466,8 +495,8 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
 
 **Fertig**
 - `GnuRadioBackend`: pluto-tx-Flowgraphs für Pluto, HackRF und RTL-SDR (RX)
-  bzw. Pluto und HackRF (TX), dazu X6200 und AIOC (FM) in beiden Richtungen. Zusätzlich `SimBackend` für die Entwicklung
-  ohne Hardware.
+  bzw. Pluto und HackRF (TX), dazu X6200, AIOC (FM) und ESP32-S3 in beiden Richtungen. Zusätzlich `SimBackend` für die
+  Entwicklung ohne Hardware.
 - Empfangs-Verstärkung je Gerät: AGC-Modus und Regler, wie pluto-tx sie
   beschreibt (Pluto: AGC langsam/schnell/hybrid oder manuell; RTL-SDR:
   AGC oder Tuner-Gain; HackRF: LNA, VGA, RF-Amp). Lautstärke im Browser

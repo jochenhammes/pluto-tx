@@ -1,8 +1,7 @@
 # ESP32-S3 und AIOC in Web-TRX: Plan
 
-Stand 2027-01-02. Umgesetzt sind die gemeinsame Vorarbeit und AIOC 2.1 bis 2.3, **noch ohne einen angeschlossenen
-AIOC** (siehe „Stand“ am Ende). Alles zum ESP32-S3 und Stufe 2.4 fehlt. Angaben zum heutigen Verhalten stammen aus dem
-Code, soweit nicht „erprobt“ dabeisteht.
+Stand 2027-01-02. Umgesetzt sind die gemeinsame Vorarbeit, AIOC 2.1 bis 2.3 und ESP32 1.0 bis 1.2; die Prüfung an
+echter Hardware steht unter „Stand“ am Ende. Stufe 2.4 fehlt. Die Abschnitte davor beschreiben den Plan.
 
 Festgelegt vom Betreiber am 2027-01-02:
 
@@ -101,10 +100,37 @@ dem Simulator im Browser). ALSA-Loopback stand nicht zur Verfügung.
 - **2.3:** eigener kleiner Flowgraph (`pluto_advanced_rx/audio_passthrough.py`) statt einer neuen Betriebsart: in Web-TRX
   heißt er „FM“, weil für den Bediener das Funkgerät FM macht. Während der eigenen PTT stumm (plus 0,3 s).
 
-**Offen, braucht den AIOC** (vorher Dummy-Last, TOT im Funkgerät):
+### AIOC an echter Hardware (2027-01-02, Quansheng UV-K5, 433,500 MHz, Web-TRX, RTL-SDR als Mithörer)
 
-1. Tastet beim Verbinden, Trennen oder Starten des Servers nichts?
-2. Versteht eine Gegenstelle die Sprache aus dem Browser; welcher NF-Pegel passt?
-3. Ist der Empfang hörbar, Pegel brauchbar, stumm beim Senden?
-4. PTT fällt ab bei: NOTAUS, Browser zu, Serverprozess `kill -9`, USB-Kabel ziehen (während der Aussendung)?
-5. Wird ein abgezogener und wieder gesteckter AIOC erneut verbunden?
+| Prüfung | Ergebnis |
+|---|---|
+| Verbinden, Trennen, Serverstart und -neustart | kein Träger |
+| Durchgang | Träger 0,06 s nach der PTT, ab etwa 0,4 s nach dem Loslassen; Morsekennung verstanden, Hub 1,6 kHz bei −6 dBFS |
+| NOTAUS / Browser zu / Zeitlimit 8 s | Träger aus nach 0,24 s / 0,44 s / bei 8,7 s |
+| Mikrofon-Audio reißt ab / Browser antwortet nicht | aus nach 2,0 s / 5,2 s |
+| `kill -9` auf Funkprozess / auf Server und Funkprozess | aus nach 0,27 s / 0,26 s |
+| Wieder verbinden ohne Trennen | ging zuerst nicht (Soundkarte belegt), behoben |
+| Empfang | hörbar, aber leise: −63 dBFS gegen −79 dBFS Rauschen |
+
+Zum Empfang: Bei geschlossener Rauschsperre liefert der Adapter eine Gleichspannung nahe am Anschlag (ein Hochpass bei
+60 Hz nimmt sie weg). Öffnet oder schließt die Rauschsperre, springt der Pegel an den Anschlag und erholt sich über
+Sekunden; in dieser Zeit (etwa die ersten 1,5 s eines Durchgangs) geht Ton verloren. Der Nutzpegel war sehr klein:
+Lautstärke am Funkgerät höher stellen und erneut prüfen.
+
+**Offen:** USB-Kabel während der Aussendung ziehen; TOT im Funkgerät; Empfang mit höherer Lautstärke; Sprache aus dem
+Browser von einem Menschen beurteilt (geprüft wurde mit eingespielten Tönen).
+
+## Stand: ESP32 1.0 bis 1.2
+
+- **1.0 (ohne Code):** `espdr-rx` plus „RTL-SDR“ mit `127.0.0.1:1234` stimmt auf 13 cm ab, Wasserfall und Ton kommen an.
+  Der Ton hat dabei aber regelmäßig Lücken von 0,3 s: der Puffer gegen Netzschwankungen des `rtl_tcp`-Clients setzt
+  einen Abnehmer im Echtzeittakt voraus (Soundkarte), den Web-TRX nicht hat. Das betrifft auch einen entfernten
+  RTL-SDR über `rtl_tcp` in Web-TRX und ist dort **offen**. Firmware laden: Empfang 7,3 s, Senden 7,7 s.
+- **1.1:** Gerät „ESP32-S3 (13 cm)“; der Server läuft als eigener Prozess (`pluto_advanced_rx/espdr_server.py`) auf
+  einem freien lokalen Port, 1 MS/s, ohne den genannten Puffer. Als Faden im Funkprozess verlor der Chip Proben, mit
+  Puffer hatte der Ton Lücken bis 1,5 s; danach 16 016 Proben/s, größte Lücke 0,14 s, 25 Zeilen/s Wasserfall.
+  Funkprozess etwa ein halber (SSB) bis ein ganzer Rechnerkern (FM).
+- **1.2:** „Senden vorbereiten“ (`tx_prepare`, `web_trx/esp32.py`); Vorbereiten 8,1 s, zurück 8,4 s. Anders als im
+  Plan gedacht dient `half_duplex.py` nur als Vorbild: der Wechsel hängt nicht an der PTT.
+- **Ohne Board getestet** (`tests/test_esp32_web.py`): Umschalten, Sperren der PTT, Fehler beim Laden, fehlende
+  Bestätigung, NOTAUS auch während des Ladens, Trennen, Prozessende, gleichmäßiger Ton.
