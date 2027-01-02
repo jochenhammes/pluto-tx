@@ -25,7 +25,22 @@ Messwerte:
 durch MMDVM (`TXInvert=1`, mit dem auch DMR und C4FM richtig herauskommen) und die Aufnahmen. Was DSD „nicht
 invertiert“ nennt, ist das Gegenteil. Der Empfänger nimmt beide Richtungen.
 
-**Offen:** die [Funktests](#funktests); ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+**D-STAR über Funk** (lokale Session, 2027-01-02, Stand 8569a57, 433,450 MHz, Pluto −30 dB bzw. HackRF VGA 10;
+Empfängerton per Hüllkurve mit dem Original verglichen, 1,0 = gleich):
+
+| Test | Ergebnis |
+|---|---|
+| Pluto → HackRF | ja: Rufzeichen, Text, Sprache 0,93 |
+| HackRF → Pluto | ja bei 10 oder 16 dB Verstärkung (0,93–0,94); bei 30 dB übersteuert, Ruf zerfällt |
+| Verstimmung (HackRF-Empfang) | ±1 und ±2 kHz alles; −3 kHz Sprache zerstört, +3 kHz Kopf verpasst; ±4 kHz nichts |
+| drei Durchgänge in einer Sitzung | ja |
+| DMR-Gegenprobe Pluto → HackRF | ja |
+| D-STAR-Funkgerät | nicht möglich, keins vorhanden |
+
+Dabei gefunden und behoben: Der erste Slow-Data-Text war oft um ein Bit falsch (er wird jetzt erst angezeigt, wenn er
+zweimal gleich kam), und bei `--json` standen `U`/`O`-Marken von GNU Radio vor Ereigniszeilen.
+
+**Offen:** die übrigen [Funktests](#funktests) (C4FM, Erkennung); ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
 Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
 
 ## Auftrag und Freigaben

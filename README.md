@@ -244,8 +244,11 @@ DG-ID und Downlink/Uplink. Andere C4FM-Arten (VW, Daten) werden nur benannt. Ohn
 Rufzeichen wird nicht gesendet. Beispiel:
 `pluto-cli tx dstar --freq 433450000 --callsign <Rufzeichen>`.
 Stand der Prüfung: synthetische Signale, Aufnahmen echter Aussendungen und
-Gegenprobe mit [dsd-neo](https://github.com/arancormonk/dsd-neo); **noch nicht
-über Funk und nicht mit einem D-STAR- oder C4FM-Funkgerät**.
+Gegenprobe mit [dsd-neo](https://github.com/arancormonk/dsd-neo); D-STAR
+außerdem über Funk zwischen Pluto und HackRF in beiden Richtungen, C4FM noch
+nicht. **Keins von beiden mit einem passenden Funkgerät.** Beim D-STAR-Empfang
+muss die Frequenz auf etwa 2 kHz stimmen; steht der Sender direkt daneben, die
+Verstärkung zurücknehmen (am Pluto übersteuerten 30 dB, 10 bis 16 dB gingen).
 
 **Welche digitale Sprache ist das?** In FM, M17, DMR, D-STAR und C4FM achten
 Web-TRX und `pluto-advanced-rx` auf die Synchronwörter aller vier Verfahren.
