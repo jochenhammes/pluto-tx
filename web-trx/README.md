@@ -41,6 +41,7 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
 - **Ton** per WebRTC/Opus, sonst als PCM über den WebSocket. **Datenstufen** Voll, Sparsam, Minimal, von Hand
   oder automatisch nach Laufzeit und Verlust.
 - **Mehrere Browser:** einer hat den Sender, ein anderer kann ihn übernehmen; NOTAUS geht von überall.
+- **AIOC (Funkgerät):** FM-Sprache über ein Handfunkgerät am AIOC-Adapter, senden und empfangen (siehe unten).
 - **Sicherheit:** NOTAUS; Abtasten, wenn das Mikrofon-Audio abreißt; Antwortet der Browser 5 s lang nicht, endet
   jede Aussendung; PTT wird frei, wenn die Seite den Fokus verliert; Zeitbegrenzung und TX-Log.
 
@@ -275,6 +276,32 @@ Störstrahlung des Rechners die Empfindlichkeit deutlich: Die eigene Testsendung
 
 Als Sender wählbar, die Modusliste zeigt dann nur, was er über USB-Audio senden kann (SSB in USB-D und LSB-D, die Digimodes, RADE). Die Leistung steht in Prozent seiner Höchstleistung, Standardgrenze 10 %. Grenzen und Sicherheit: [`docs/x6200/SPEC.md`](../docs/x6200/SPEC.md). Auch als Empfänger wählbar, bisher nur in USB und im Browser nur mit JTTY geprüft. Der gemeinsame `rigctld` bleibt laufen, bis man ihn beendet.
 
+### AIOC (Funkgerät)
+
+Ein analoges Handfunkgerät (erprobt mit den Apps: Quansheng UV-K5) am [AIOC-Adapter](https://github.com/skuep/AIOC) wird unter
+„Geräte“ als **AIOC (Funkgerät)** für Empfänger und Sender gewählt. Anschluss leer lassen: Web-TRX sucht den einen AIOC (seriell
+und Soundkarte); bei keinem oder mehreren mit „Suchen“ wählen. Der Benutzer des Servers muss in der Gruppe `dialout` sein
+(`./install.sh` erledigt das).
+
+- **Nur FM-Sprache.** Digitale Sprache und Datenarten werden nicht angeboten (PSK31, RTTY, FT8 sind geplant, Stufe 2.4).
+- **Abgestimmt wird am Funkgerät.** Das Frequenzfeld („Frequenz am Funkgerät“) ist eine Notiz für TX-Log und Bandplan; ein SDR
+  behält daneben seine eigene Frequenz, und „TX folgt RX“ koppelt Funkgerät und SDR nicht. Leistung, Hub, CTCSS/DCS und
+  Rauschsperre stellt man am Funkgerät ein.
+- **Empfang:** der Ton des Funkgeräts geht unverändert in den Browser, während der eigenen Aussendung stumm. Die
+  Rauschsperre im Browser richtet sich nach dem Tonpegel und bleibt normalerweise aus (für Aufnahmen „je Rauschsperren-Öffnung“
+  braucht man sie).
+- **Sprechen erst bei SENDET:** nach dem Drücken der PTT vergehen 0,3 s Vorlauf, was davor gesprochen wird, fehlt.
+- **PTT fällt ab** bei NOTAUS, Zeitbegrenzung, Browser ohne Antwort, fehlendem Mikrofon-Audio, abgezogenem Adapter und wenn der
+  Prozess endet. Zusätzlich hat der Adapter-Zugriff ein eigenes Zeitlimit (5 s nach dem allgemeinen). Steht der ganze Rechner,
+  hilft das alles nicht: **die Sendezeitbegrenzung (TOT) im Funkgerät einschalten.**
+- **Lautstärke am Funkgerät** bestimmt den Empfangspegel und, je nach Funkgerät, auch den Pegel am Adapter; den Sendepegel
+  regelt „Mein Audio“ (NF-Pegel).
+- Hält ein anderes Programm (z. B. PipeWire) die Soundkarte des AIOC belegt, scheitert das Verbinden mit einer Meldung.
+
+**Noch nicht mit einem AIOC erprobt** (nur mit nachgebildeter serieller Schnittstelle und Soundkarte): Senden, Empfangen,
+Pegel und das Abfallen der PTT beim Abziehen oder Abstürzen. Vor dem ersten Betrieb an einer Dummy-Last prüfen.
+Zum Entwickeln ohne Adapter: `WEB_TRX_BACKEND=sim WEB_TRX_SIM_AIOC=1`.
+
 ### JTTY
 
 Der Modus **JTTY (WSJT-X)** braucht `./install.sh jtty`, sonst fehlt er in der Auswahl. Unten steht je Nachricht eine Zeile, die mitwächst: UTC, Audiofrequenz, SNR, Text. Nicht abgeschlossene Zeilen sind abgeblendet, `...` steht für verlorene Rahmen. Die Felder **Audio Hz** und **± Hz** legen fest, wo der Decoder sucht; er durchsucht nicht das ganze Band. **Treffpunkt** stellt nur die Frequenz ein, gesendet wird nichts.
@@ -423,6 +450,7 @@ Per Umgebungsvariable oder als `KEY=value`-Zeile in `web-trx.env`:
 | `WEB_TRX_CA_CERT` | die eigene CA (`run/tls/ca.pem`) | CA-Zertifikat, das unter `/ca.crt` ausgeliefert wird |
 | `WEB_TRX_RUN_DIR` | `run/` | Ordner für PID, Log, TLS, Einstellungen, Kanalspeicher (`state.json`) und Aufnahmen |
 | `WEB_TRX_TX_TIMEOUT_S` | `180` | Sende-Zeitbegrenzung für Sprach-Durchgänge |
+| `WEB_TRX_SIM_AIOC` | aus | `1`: der Simulator bietet zusätzlich einen nachgebildeten AIOC an (Entwicklung) |
 | `WEB_TRX_RX_LOCAL_AUDIO` | `false` | Demod-Audio zusätzlich auf dem Server-Lautsprecher |
 | `WEB_TRX_BACKEND` | `gnuradio` (in `start.sh`) | `sim` = ohne Hardware (Simulator) |
 | `WEB_TRX_TX_LOG_PATH` | `run/web_trx_tx_log.sqlite3` | TX-Aktivitätslog |
@@ -438,7 +466,7 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
 
 **Fertig**
 - `GnuRadioBackend`: pluto-tx-Flowgraphs für Pluto, HackRF und RTL-SDR (RX)
-  bzw. Pluto und HackRF (TX). Zusätzlich `SimBackend` für die Entwicklung
+  bzw. Pluto und HackRF (TX), dazu X6200 und AIOC (FM) in beiden Richtungen. Zusätzlich `SimBackend` für die Entwicklung
   ohne Hardware.
 - Empfangs-Verstärkung je Gerät: AGC-Modus und Regler, wie pluto-tx sie
   beschreibt (Pluto: AGC langsam/schnell/hybrid oder manuell; RTL-SDR:
@@ -499,6 +527,7 @@ Messwerte in [`docs/PROJECT_PLAN.md`](docs/PROJECT_PLAN.md) Abschnitt 9).
 - Der Pluto als Empfänger ist rund 0,25 s träger als der HackRF (großer libiio-Puffer, gegen Aussetzer).
 - Das erste Rig braucht drei bis vier Rechnerkerne, auch ohne zu senden (Werte in STAGE0.md).
 - X6200 mit der neuen Oberfläche an echter Hardware.
+- AIOC an echter Hardware ([`../docs/ESP32_AIOC_PLAN.md`](../docs/ESP32_AIOC_PLAN.md)).
 
 ## Struktur
 

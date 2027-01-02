@@ -1,7 +1,8 @@
 # ESP32-S3 und AIOC in Web-TRX: Plan
 
-Stand 2027-01-02. Noch nichts davon ist umgesetzt. Angaben zum heutigen Verhalten stammen aus dem Code, soweit
-nicht „erprobt“ dabeisteht.
+Stand 2027-01-02. Umgesetzt sind die gemeinsame Vorarbeit und AIOC 2.1 bis 2.3, **noch ohne einen angeschlossenen
+AIOC** (siehe „Stand“ am Ende). Alles zum ESP32-S3 und Stufe 2.4 fehlt. Angaben zum heutigen Verhalten stammen aus dem
+Code, soweit nicht „erprobt“ dabeisteht.
 
 Festgelegt vom Betreiber am 2027-01-02:
 
@@ -15,8 +16,8 @@ Festgelegt vom Betreiber am 2027-01-02:
 |---|---|---|
 | ESP32-S3 empfangen | `espdr-rx` ist ein `rtl_tcp`-Server (Empfang über `rtl_tcp` erprobt) | kein eigenes Gerät |
 | ESP32-S3 senden | Gerät `espdr`, 2320–2450 MHz: FM, M17, POCSAG, SSB, LSB, RTTY, PSK31, FreeDV, RADE | fehlt |
-| AIOC senden | Gerät `aioc`: FM, RADE, PSK31, RTTY, Waterfall Writer, POCSAG | fehlt |
-| AIOC empfangen | nur als allgemeiner Audioeingang der Empfänger-App (nicht erprobt) | fehlt |
+| AIOC senden | Gerät `aioc`: FM, RADE, PSK31, RTTY, Waterfall Writer, POCSAG | FM (nicht erprobt) |
+| AIOC empfangen | nur als allgemeiner Audioeingang der Empfänger-App (nicht erprobt) | FM (nicht erprobt) |
 
 Eigenheiten, die den Plan bestimmen:
 
@@ -85,3 +86,25 @@ Nicht angeboten: digitale Sprache (M17, DMR, D-STAR, C4FM, RADE, FreeDV).
 ## Offene Frage
 
 Soll die Qt-Empfänger-App beim RTL-SDR über `rtl_tcp` auch das 13-cm-Band zulassen?
+
+## Stand: Vorarbeit und AIOC 2.1–2.3
+
+Gebaut und ohne Hardware getestet (nachgebildete serielle Schnittstelle und Soundkarte, echte Flowgraphs; Oberfläche mit
+dem Simulator im Browser). ALSA-Loopback stand nicht zur Verfügung.
+
+- **Vorarbeit:** `features` meldet je Gerät `rx_device_caps`/`tx_device_caps` (Frequenzbereich oder `null`, Leistung
+  ja/nein), dazu wie bisher Betriebsarten, Abtastraten und Verstärkung. Danach blendet die Oberfläche aus.
+- **2.1:** Gerät „AIOC (Funkgerät)“, nur FM; Frequenz am Funkgerät als Notiz, getrennt von der eines SDR.
+- **2.2:** NOTAUS gibt die PTT sofort frei; Zeitlimit, Herzschlag, Mikrofon-Wächter wie bei den anderen Geräten; dazu
+  ein eigenes Zeitlimit im Adapter-Zugriff, Freigabe beim Abziehen, HUPCL für den Prozessabsturz. Nebenbei behoben: das
+  Öffnen der seriellen Schnittstelle hat das Funkgerät kurz getastet (auch in den Qt-Apps).
+- **2.3:** eigener kleiner Flowgraph (`pluto_advanced_rx/audio_passthrough.py`) statt einer neuen Betriebsart: in Web-TRX
+  heißt er „FM“, weil für den Bediener das Funkgerät FM macht. Während der eigenen PTT stumm (plus 0,3 s).
+
+**Offen, braucht den AIOC** (vorher Dummy-Last, TOT im Funkgerät):
+
+1. Tastet beim Verbinden, Trennen oder Starten des Servers nichts?
+2. Versteht eine Gegenstelle die Sprache aus dem Browser; welcher NF-Pegel passt?
+3. Ist der Empfang hörbar, Pegel brauchbar, stumm beim Senden?
+4. PTT fällt ab bei: NOTAUS, Browser zu, Serverprozess `kill -9`, USB-Kabel ziehen (während der Aussendung)?
+5. Wird ein abgezogener und wieder gesteckter AIOC erneut verbunden?

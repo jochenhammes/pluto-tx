@@ -261,8 +261,10 @@ Markierungen im Wasserfall, Ansicht für Desktop und schmale Bildschirme, Sendea
 
 ## 15. Funktionsumfang
 
-- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), X6200; Scan, Verbinden.
-  Soundkarte, AIOC und ESP32-S3 bleiben den Qt-Apps und der CLI.
+- Geräte: PlutoSDR, HackRF, RTL-SDR (auch `rtl_tcp`), X6200, AIOC (nur FM-Sprache); Scan, Verbinden.
+  Soundkarte und ESP32-S3 bleiben den Qt-Apps und der CLI (ESP32-S3 geplant, `ESP32_AIOC_PLAN.md`).
+- Was ein Gerät nicht kann, wird ausgeblendet: beim AIOC statt des Wasserfalls die am Funkgerät eingestellte Frequenz,
+  kein Abstimmen, keine Leistung.
 - Neu: Relais-Ablage, Frequenzspeicher, Aufnahme des Empfangs.
 - Abstimmen: Frequenz, Fine Tune, Audio Tune, ppm, TX = RX.
 - RX: Gain/AGC, HackRF LNA/VGA/Amp, Bandbreite, Direct Sampling, Puffer, Squelch, De-Emphasis, Stereo.

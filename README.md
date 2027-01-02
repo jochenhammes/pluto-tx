@@ -96,7 +96,9 @@ z. B. ein Quansheng UV-K5) -- PTT läuft über den seriellen DTR/RTS des
 AIOC, nicht über SDR-Hardware. Verbindungsfeld-Format:
 `<serieller Port>|<ALSA-Gerät>`, z. B.
 `/dev/ttyACM0|plughw:CARD=AllInOneCable,DEV=0` (Scan versucht, beide
-Seiten automatisch zu finden und zu koppeln). Reine Digitalsprache-Modi
+Seiten automatisch zu finden und zu koppeln). Web-TRX kann mit dem AIOC
+FM-Sprache senden und empfangen ([web-trx/README.md](web-trx/README.md), noch
+nicht mit Hardware erprobt). Reine Digitalsprache-Modi
 (M17/FreeDV/RADE-über-SDR) und LoRa (Meshtastic/MeshCore) brauchen echte
 RF-Hardware und sind mit diesem Gerätetyp nicht wählbar. Das
 eigenständige Skript `pluto_tx/tx-stdin.py` (Audio von stdin senden,
