@@ -1,4 +1,4 @@
-"""Pure-function RF-domain analysis for RADE V1's "Auto Fine-Tune" feature
+"""Pure-function RF-domain analysis for RADE's "Auto Fine-Tune" feature
 (gui.py's _autotune_* state machine). Deliberately Qt/GNU-Radio-free -- same
 separation as fft_probe.py/dynamics.py -- so it's testable with synthetic
 FFT rows alone.
@@ -33,7 +33,7 @@ def _noise_floor_excluding(row_db, center_hz, span_hz, freq_hz, radius_hz, exclu
     percentile over the WHOLE window, this excludes the region where the
     signal itself is expected to sit, so the signal's own energy doesn't
     inflate the floor estimate. A real bug found and fixed this session:
-    RADE's OFDM signal (~1.45kHz wide, see config.RADE_OFDM_LOW_HZ/HIGH_HZ)
+    RADE's OFDM signal (~0.75kHz wide, see config.RADE_OFDM_LOW_HZ/HIGH_HZ)
     can dominate a naive +-2kHz search window's own percentile, biasing both
     the centering estimate and the gain-SNR correction. Falls back to the
     full (non-excluding) window if too few bins remain outside the excluded

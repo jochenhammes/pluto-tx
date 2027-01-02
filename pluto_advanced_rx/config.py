@@ -128,17 +128,11 @@ SSB_AGC_MAX_GAIN = 10 ** (90 / 20)
 BASEBAND_WIDTH_DEFAULT_HZ = 20_000.0
 BASEBAND_WIDTH_RANGE_HZ = (2_500.0, 24_000.0)
 
-# RADE V1's OFDM occupied bandwidth -- NOT operator-adjustable (a fixed
-# protocol constant, unlike FM/SSB's width sliders above), used only to
-# drive the waterfall's RADE demod-band overlay. Derived directly from
-# rade_c's own source (verified this session, not assumed): rade_dsp.h
-# (RADE_FS=8000, RADE_NC=30, RADE_M=160) and rade_ofdm.c's rade_ofdm_init()
-# (Rs'=Fs/M=50Hz, carrier_1_freq=1500-Rs'*Nc/2=750Hz,
-# carrier_1_index=round(750/50)=15, carriers at (15+c)*50Hz for c=0..29 ->
-# 750-2200Hz) -- the same "centered in the middle of an SSB passband"
-# convention already documented for pluto_tx's RADE-over-soundcard feature.
-RADE_OFDM_LOW_HZ = 750.0
-RADE_OFDM_HIGH_HZ = 2200.0
+# The band a RADE V2 signal fills -- NOT operator-adjustable (a fixed protocol constant, unlike FM/SSB's width sliders
+# above), used for the waterfall's RADE demod-band overlay and by the auto fine-tune. Measured on rade_c 2.0's output:
+# about 1.12 to 1.88 kHz above the tuned frequency (USB), centred at 1.5 kHz.
+RADE_OFDM_LOW_HZ = 1125.0
+RADE_OFDM_HIGH_HZ = 1875.0
 RADE_OFDM_CENTER_HZ = (RADE_OFDM_LOW_HZ + RADE_OFDM_HIGH_HZ) / 2  # above the tuned frequency (USB)
 
 DEFAULT_FREQUENCY = 432_150_000  # Hz, matches the TX app's default test frequency
@@ -193,7 +187,7 @@ WATERFALL_AUTOLEVEL_SETTLE_S = 1.0
 WATERFALL_AUTOLEVEL_ROWS = 20
 FFT_AVG_DEFAULT = 3  # spectra averaged (in power) per displayed row
 
-# --- RADE V1 "Auto Fine-Tune" (rade_autotune.py + gui.py's _autotune_*
+# --- RADE "Auto Fine-Tune" (rade_autotune.py + gui.py's _autotune_*
 # state machine) -- see the RADE auto-tune plan for the full rationale.
 # TARGET_SNR_DB is relative to the window's own local noise floor, NOT an
 # absolute FftProbe dB reading -- a real bug found calibrating this on real
@@ -222,21 +216,21 @@ RADE_AUTOTUNE_CENTRED_HZ = 15.0  # after a lock, a remaining offset below this i
 # frequency-sweep time from 32s to 48s (12*DWELL_S), total worst case (Stage
 # 1 + freq sweep + gain sweep) from ~54s to ~70s. A deliberately bounded
 # increase, not an open-ended/continuous search -- see rade_autotune plan.
-# RADE itself only finds a signal within about +-50 Hz (RADE_ACQ_FRANGE in rade_c); 80 Hz apart, every offset
-# comes within 40 Hz of one step.
-RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (80, -80, 160, -160, 240, -240, 320, -320, 400, -400, 480, -480, 560, -560)
+# The decoder itself finds a signal within +-600 Hz of the tuned frequency (rade.py), so the sweep only has to move
+# the tuned frequency in steps that keep those ranges touching.
+RADE_AUTOTUNE_FREQ_SWEEP_STEPS_HZ = (500, -500, 1000, -1000, 1500, -1500)
 RADE_AUTOTUNE_GAIN_SWEEP_STEPS_DB = (-6.0, 6.0, -12.0, 12.0)
 RADE_AUTOTUNE_MIN_ZOOM = 16
 RADE_AUTOTUNE_SETTLE_S = 0.4  # after a zoom/frequency/gain change, before trusting a fresh FFT row
+RADE_AUTOTUNE_AVERAGE_S = 1.0  # rows collected for the first look at where the signal is
 # Radius around the search center EXCLUDED from the noise-floor estimate
 # (measure_noise_floor_db()/measure_peak_snr_db()/estimate_signal_center()'s
 # internal floor) -- a real bug found and fixed this session: both used to
 # take the floor's percentile from the SAME +-FINE_TUNE_RANGE_HZ (2kHz)
-# window used to find the peak, which RADE's own ~1.45kHz-wide OFDM signal
+# window used to find the peak, which RADE's own OFDM signal
 # (RADE_OFDM_LOW_HZ/HIGH_HZ above) can dominate, inflating the "floor" and
 # biasing both the centering estimate and the gain-SNR correction. Set to
-# RADE's half-bandwidth (~725Hz) plus margin for not-yet-corrected mistuning
-# (matches the sweep's largest step above) -- NOT a recalibration of
+# RADE's half-bandwidth plus a generous margin for not-yet-corrected mistuning -- NOT a recalibration of
 # TARGET_SNR_DB itself, which may need a fresh real-hardware pass now that
 # the floor is measured correctly (see README ToDo).
 RADE_AUTOTUNE_NOISE_EXCLUDE_HZ = 1500.0
