@@ -21,8 +21,11 @@ Für Desktop, iPad und iPhone, deutsch und englisch.
 - **Sendeleiste:** zeigt immer einen von vier Zuständen: **SICHER** (kann nicht senden), **BEREIT**, **SCHARF**
   (eine FT8/JS8-Serie oder die Automatik kann von selbst senden), **SENDET**.
 - **Bedienung:** Leertaste = PTT, Esc = NOTAUS, Pfeil links/rechts = einen Schritt tiefer/höher (mit Umschalt zehn).
-  Klick oder Antippen im Wasserfall stimmt ab; auf Touch-Geräten verschiebt Wischen zur Seite die Frequenz, und
-  auf dem iPad stehen zwei Tasten (‹ ›) neben der Frequenz. Wer in FM, DMR, D-STAR, C4FM, M17, APRS, POCSAG oder WFM neben
+  Klick oder Antippen im Wasserfall stimmt ab; Ziehen zur Seite (Maus oder Finger) verschiebt nur den Ausschnitt,
+  die eingestellte Frequenz bleibt und wandert mit. Weiter als das Gerät sie noch empfangen kann (rund 40 % der
+  Bandbreite neben der Mitte, dazu der Zoomspielraum) geht es nicht; dafür stimmt Web-TRX das Gerät bei Bedarf
+  daneben ab, was kurz im Ton zu hören sein kann. „Zurück zur Frequenz“ oder neues Abstimmen zentriert wieder.
+  Auf dem iPad stehen zwei Tasten (‹ ›) neben der Frequenz. Wer in FM, DMR, D-STAR, C4FM, M17, APRS, POCSAG oder WFM neben
   ein Signal tippt, landet auf dessen Mitte (nicht bei SSB und den Arten darauf, und nicht mit der Maus). Schritt: 12,5 kHz bei FM, M17, DMR, D-STAR, C4FM, APRS, POCSAG;
   100 Hz bei SSB und den Arten darauf; 500 Hz bei FT8/JS8; 100 kHz bei WFM.
 - **Zwei Empfänger** gleichzeitig (etwa Pluto und RTL-SDR), nacheinander oder untereinander angezeigt.

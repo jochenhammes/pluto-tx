@@ -19,9 +19,10 @@
   // received around it, and how far a finger may be off.
   export let onClickFreq: ((freqHz: number, tap?: { rows: SpectrumRow[]; radiusHz: number }) => void) | undefined
     = undefined;
-  // Dragging with a finger or pen: onPanStart says whether the frequency may be dragged; onPan gets the wanted
-  // shift of the centre since then and returns the shift it applies.
-  export let onPanStart: (() => boolean) | undefined = undefined;
+  // Dragging sideways (mouse, finger or pen) moves what is shown: onPanStart gets the centre shown at that moment
+  // and says whether it may be moved; onPan gets the wanted shift of the centre since then and returns the shift
+  // it applies.
+  export let onPanStart: ((centerHz: number) => boolean) | undefined = undefined;
   export let onPan: ((deltaHz: number, done: boolean) => number) | undefined = undefined;
   // Auto-level: tracks the noise floor (a low percentile of each row,
   // smoothed) and places floor/ceiling relative to it, reported through
@@ -386,9 +387,18 @@
     }
   }
 
-  // A finger: a tap still tunes (the click below), a sideways drag moves the frequency. Vertical swipes stay
+  // The centre the parent knows better than the rows do: null = the rows decide again.
+  export function settle(centerHz: number | null): void {
+    if (drag?.moved) return;
+    if (centerHz === null) heldCenterHz = null;
+    else if (heldCenterHz !== null) heldCenterHz = centerHz;
+  }
+
+  // A tap or click still tunes (the click below), a sideways drag moves the view. Vertical swipes of a finger stay
   // with the page (touch-action: pan-y).
   const DRAG_PX = 10;
+  const MOUSE_DRAG_PX = 4;
+  let dragging = false;
   type Drag = { id: number; x: number; y: number; hzPerPx: number; fromHz: number; dx: number; moved: boolean };
   let drag: Drag | null = null;
   let noClick = false;
@@ -410,27 +420,29 @@
       noClick = true;
     }
     drag = null;
+    dragging = false;
   }
   function pointerDown(ev: PointerEvent): void {
     if (!ev.isPrimary) return endDrag(); // a second finger: a pinch, not a drag
     noClick = false;
     fingerDown = ev.pointerType !== "mouse";
-    if (!fingerDown) return;
+    if (!fingerDown && ev.button !== 0) return;
     const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     drag = lastSpanHz && onPan ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY,
       hzPerPx: lastSpanHz / zoom / rect.width, fromHz: lastCenterHz, dx: 0, moved: false } : null;
   }
   function pointerMove(ev: PointerEvent): void {
     if (!drag || ev.pointerId !== drag.id) return;
+    if (!fingerDown && !(ev.buttons & 1)) return endDrag(); // released outside the canvas
     const dx = ev.clientX - drag.x;
     if (!drag.moved) {
-      if (Math.abs(dx) < DRAG_PX) return;
-      if (Math.abs(ev.clientY - drag.y) > Math.abs(dx) || !onPanStart?.()) {
+      if (Math.abs(dx) < (fingerDown ? DRAG_PX : MOUSE_DRAG_PX)) return;
+      if ((fingerDown && Math.abs(ev.clientY - drag.y) > Math.abs(dx)) || !onPanStart?.(drag.fromHz)) {
         drag = null;
         noClick = true; // moved, so no tap either
         return;
       }
-      drag.moved = true;
+      drag.moved = dragging = true;
       (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
     }
     drag.dx = dx;
@@ -470,6 +482,7 @@
     width={width}
     height={spectrumHeight}
     class="clickable"
+    class:dragging
     on:click={(e) => handleClick(e, spectrumCanvas)}
     on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
   ></canvas>
@@ -479,6 +492,7 @@
       width={width}
       height={waterfallHeight}
       class="clickable"
+      class:dragging
       on:click={(e) => handleClick(e, waterfallCanvas)}
       on:pointerdown={pointerDown} on:pointermove={pointerMove} on:pointerup={pointerEnd} on:pointercancel={pointerEnd}
     ></canvas>
@@ -521,6 +535,9 @@
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
+  }
+  canvas.clickable.dragging {
+    cursor: grabbing;
   }
   .wf-holder {
     position: relative;

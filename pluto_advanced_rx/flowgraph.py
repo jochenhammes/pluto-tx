@@ -210,6 +210,8 @@ class AdvancedRxFlowgraph(gr.top_block):
 
         self.nominal_freq_hz = float(frequency)
         self.fine_offset_hz = 0.0
+        self.view_shift_hz = None  # the waterfall's middle relative to the tuned frequency, see set_view_center()
+        self.active_digimode = active_digimode
         self._freq_lock = threading.RLock()  # a poll of the radio must not undo a retune in progress on another thread
 
         device_class = devices.DEVICE_REGISTRY[device_type]
@@ -252,8 +254,7 @@ class AdvancedRxFlowgraph(gr.top_block):
         # back (_lo_offset_for()) and passes through when there is none. The waterfall keeps the raw spectrum, see
         # spectrum_center_hz().
         self.baseband_source = self.pluto_source
-        if (demod_mode != self.MODE_WFM and not self.device.is_audio_only()
-                and (DMR_AVAILABLE or DSTAR_AVAILABLE or self.device.dc_avoid_offset_hz)):
+        if demod_mode != self.MODE_WFM and not self.device.is_audio_only():
             self.lo_rotator = blocks.rotator_cc(-2 * math.pi * self.lo_offset_hz / self.sample_rate)
             self.connect(self.pluto_source, self.lo_rotator)
             self.baseband_source = self.lo_rotator
@@ -1163,8 +1164,73 @@ class AdvancedRxFlowgraph(gr.top_block):
     def set_frequency(self, freq_hz: float):
         with self._freq_lock:
             self.nominal_freq_hz = freq_hz
+            if self.view_shift_hz is not None:  # a newly tuned frequency is in the middle of the view again
+                self.view_shift_hz = None
+                self._apply_view()
             self._retune()
             self.set_jtty_search()
+
+    # ------------------------------------------------- looking beside the tuned frequency
+
+    @property
+    def view_can_move(self):
+        """Not with a soundcard or a transceiver (no RF spectrum), and not in the modes that tune themselves."""
+        return (not self.device.is_audio_only() and self.active_digimode not in ("adsl", "adsb")
+                and (self.lo_rotator is not None or self.wfm is not None))
+
+    def _default_lo_offset(self):
+        if self.wfm is not None:
+            return wfm_decoder.LO_OFFSET_HZ
+        return self._lo_offset_for(type(self.device), self.sample_rate, self.demod_mode, self.active_digimode)
+
+    def view_reach_hz(self):
+        """How far the middle of the view can be from the tuned frequency at the current zoom."""
+        margin = (self.sample_rate - self.sample_rate / self.fft_probe.zoom) / 2
+        reach = config.VIEW_REACH * self.sample_rate
+        if self.wfm is not None:  # the wide channel has to stay inside what the device receives
+            reach = min(reach, self.sample_rate / 2 - self.wfm.channel_width_hz / 2)
+        return max(reach, self._default_lo_offset()) + margin
+
+    def set_view_center(self, center_hz):
+        """Shows the spectrum around `center_hz` while the receiver stays on its frequency (None: back to it). The zoomed
+        crop moves as far as it can; beyond that the device is tuned elsewhere and the difference is mixed back, so the
+        view ends where the device could no longer receive the frequency. -> the middle of the view as it is now shown,
+        None if this receiver cannot move it"""
+        with self._freq_lock:
+            if not self.view_can_move:
+                return None
+            actual = self.nominal_freq_hz + self.fine_offset_hz
+            if center_hz is None:
+                self.view_shift_hz = None
+            else:
+                reach = self.view_reach_hz()
+                self.view_shift_hz = max(-reach, min(reach, center_hz - actual))
+            self._apply_view()
+            return self.spectrum_center_hz() + self.fft_probe.view_offset_hz
+
+    def _apply_view(self):
+        """Device tuning (lo_offset_hz below the wanted frequency) and zoomed crop for view_shift_hz."""
+        if not self.view_can_move:
+            return
+        shift, offset = self.view_shift_hz, self._default_lo_offset()
+        if shift is not None:
+            margin = (self.sample_rate - self.sample_rate / self.fft_probe.zoom) / 2
+            reach = self.view_reach_hz() - margin
+            clear = min(offset, config.VIEW_LO_CLEAR_HZ if self.wfm is None else self.wfm.channel_width_hz / 2)
+            # The device stays where it is as long as that shows the wanted view: every retune is a glitch in the audio.
+            offset = self.lo_offset_hz
+            if abs(shift + offset) > margin or abs(offset) > reach:
+                offset = max(-reach, min(reach, -shift))
+            if abs(offset) < clear:
+                offset = math.copysign(clear, offset or 1.0)
+        if offset != self.lo_offset_hz:
+            self.lo_offset_hz = offset
+            if self.wfm is not None:
+                self.wfm.set_lo_offset(offset)
+            else:
+                self.lo_rotator.set_phase_inc(-2 * math.pi * offset / self.sample_rate)
+            self._retune()
+        self.fft_probe.set_view_offset(offset + (shift or 0.0))
 
     def follow_device_frequency(self):
         """-> the new nominal frequency if a transceiver was retuned on its front panel, else None."""
@@ -1298,13 +1364,9 @@ class AdvancedRxFlowgraph(gr.top_block):
             self.dv_detect.set_active(mode in self.DV_DETECT_MODES)
             self.dv_detect_gate.set_enabled(mode in self.DV_DETECT_MODES)
         if self.lo_rotator is not None:
-            offset = self._lo_offset_for(type(self.device), self.sample_rate, mode, self.active_digimode)
-            if offset != self.lo_offset_hz:
-                with self._freq_lock:
-                    self.lo_offset_hz = offset
-                    self.lo_rotator.set_phase_inc(-2 * math.pi * offset / self.sample_rate)
-                    self.fft_probe.set_view_offset(offset)
-                    self._retune()
+            with self._freq_lock:
+                self.view_shift_hz = None
+                self._apply_view()
 
         if mode in (self.MODE_RADE, self.MODE_M17) + self.DV_MODES:
             return  # they bypass demod_selector entirely, nothing to retap there
@@ -1337,7 +1399,10 @@ class AdvancedRxFlowgraph(gr.top_block):
         self.fft_probe.set_fft_size(n)
 
     def set_fft_zoom(self, zoom: int):
-        self.fft_probe.set_zoom(zoom)
+        with self._freq_lock:
+            self.fft_probe.set_zoom(zoom)
+            if self.view_shift_hz is not None:  # the reach depends on the zoom
+                self.set_view_center(self.nominal_freq_hz + self.fine_offset_hz + self.view_shift_hz)
 
     def set_fft_avg_count(self, n: int):
         self.fft_probe.set_avg_count(n)

@@ -73,6 +73,11 @@ DMR_CHANNEL_HZ = 12_500
 # In DMR mode every RF device is tuned this far below the channel and the signal is mixed back digitally. A HackRF
 # does that in the other narrowband modes too, see RxDevice.dc_avoid_offset_hz.
 DMR_LO_OFFSET_HZ = 250_000.0
+# Looking beside the tuned frequency (set_view_center()): how far from the middle of what the device receives that
+# frequency may end up, as a share of the sample rate -- further out the device's filter would cut into the channel --,
+# and how close to the middle, where a device with an LO offset has its LO leakage.
+VIEW_REACH = 0.4
+VIEW_LO_CLEAR_HZ = 25_000.0
 FM_DEVIATION_HZ = 2500.0  # matches pluto_tx's narrowband voice FM default
 SSB_AUDIO_BAND_HZ = (300.0, 2700.0, 300.0)  # (f_lo, f_hi, trans_width), USB
 

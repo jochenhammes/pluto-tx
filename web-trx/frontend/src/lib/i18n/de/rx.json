@@ -99,5 +99,6 @@
   "dv_switch": "Umschalten",
   "dv_quiet": "Keine Aussendung.",
   "dv_experimental": "Experimentell: noch nicht mit Funkgeräten erprobt.",
-  "c4fm_not_decoded": "{kind}: Sprache wird nicht dekodiert"
+  "c4fm_not_decoded": "{kind}: Sprache wird nicht dekodiert",
+  "view_back": "Zurück zur Frequenz"
 }

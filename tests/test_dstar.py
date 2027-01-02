@@ -370,6 +370,27 @@ class FlowgraphTests(unittest.TestCase):
         self.assertTrue(events)
         self.assertEqual(events[0]["info"], "D-STAR N0CALL → CQCQCQ")
 
+    def test_dragging_the_waterfall_aside_keeps_receiving(self):
+        """The device is then tuned elsewhere (here 100 kHz above the channel), and the difference is mixed back."""
+        from pluto_advanced_rx import flowgraph as rxf
+        from tests import fakes
+        FG = rxf.AdvancedRxFlowgraph
+        fakes.make_fake_rx(np.concatenate([self.device_signal(1_000_000, lo_offset=-100e3)] * 3), 1_000_000)
+        events = []
+        rx = FG(uri="x", frequency=self.FREQUENCY, sample_rate=1_000_000, device_type="fake", demod_mode=FG.MODE_DSTAR,
+                on_dstar_event=events.append)
+        rx.start()
+        try:
+            rx.set_view_center(self.FREQUENCY + 100e3)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not events:
+                time.sleep(0.01)
+        finally:
+            rx.stop()
+            rx.wait()
+        self.assertTrue(events)
+        self.assertEqual(events[0]["info"], "D-STAR N0CALL → CQCQCQ")
+
     def test_the_command_line(self):
         from pluto_cli import app
         from tests import fakes
