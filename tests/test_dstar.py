@@ -151,6 +151,26 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(states[-1]["from"], "N0CALL/TEST")  # from the header copy in the slow data
         self.assertIn("D-STAR N0CALL/TEST → CQCQCQ", [e["info"] for e in events])
 
+    def test_a_text_part_has_to_come_twice(self):
+        rx = DstarReceiver()
+        rx._begin(0, 1200.0, 0.0)
+
+        def blocks(text):
+            for number, block in enumerate(dstar.text_blocks(text)):
+                rx._slow_data(2 * number + 1, block[:3])
+                rx._slow_data(2 * number + 2, block[3:])
+
+        blocks("Pest 3".ljust(20))  # one bit wrong, as heard over the air right after the start
+        self.assertEqual(rx.status[-1]["text"], "")
+        blocks("Test 3".ljust(20))
+        self.assertEqual(rx.status[-1]["text"], "")
+        blocks("Test 3".ljust(20))
+        self.assertEqual(rx.status[-1]["text"], "Test 3")
+
+    def test_a_short_call_still_shows_its_text(self):
+        _, events, _ = receive(DstarReceiver(), channel(transmit(dstar.DstarTransmitter(my="N0CALL", text="Kurz"), 0.6)))
+        self.assertIn("Kurz", [e["text"] for e in events])
+
     def test_one_call_after_the_other(self):
         rx = DstarReceiver()
         second = transmit(dstar.DstarTransmitter(my="N1CALL", ur="N0CALL"), 1.0)

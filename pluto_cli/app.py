@@ -7,6 +7,7 @@ level's --help is written to stand alone. See pluto_cli/README.md for
 the complete guide (installation, recipes, JSON schema, safety model).
 """
 import argparse
+import os
 import sys
 
 from pluto_tx.version import version
@@ -40,9 +41,20 @@ def build_parser():
     return parser
 
 
+def keep_stdout_for_events():
+    """With --json every line on stdout is an event. GNU Radio and device libraries write marks such as "U" and "O"
+    to file descriptor 1 without a line break: events keep the real stdout, whatever else goes there goes to stderr."""
+    sys.stdout.flush()
+    events = os.fdopen(os.dup(1), "w", encoding=sys.stdout.encoding, buffering=1)
+    os.dup2(2, 1)
+    sys.stdout = events
+
+
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "json", False) and sys.stdout is sys.__stdout__:
+        keep_stdout_for_events()
     try:
         return args.func(args) or 0
     except KeyboardInterrupt:

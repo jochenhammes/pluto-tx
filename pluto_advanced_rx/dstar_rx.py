@@ -123,7 +123,7 @@ class DstarReceiver(dv_rx.DvReceiver):
         self.drop(first_frame - _MARGIN)
         self._searched = 0
         self._call = {"gain": gain, "offset": offset, "frame": 0, "misses": 0, "noise": [], "muted": 0,
-                      "header": None, "text": "", "heard": "", "parts": {}, "pair": None, "copy": b"", "gps": "",
+                      "header": None, "text": "", "heard": {}, "sure": {}, "pair": None, "copy": b"", "gps": "",
                       "place": None, "reported": None}
         if self._decoder:
             self._decoder.reset()
@@ -131,6 +131,8 @@ class DstarReceiver(dv_rx.DvReceiver):
         self._update_status()
 
     def _end(self, used: int):
+        if not self._call["text"] and len(self._call["heard"]) == 4:
+            self._show_text(self._call["heard"])  # too short a call to hear it twice
         self._call = None
         self.status = []
         self.drop(used)
@@ -201,16 +203,13 @@ class DstarReceiver(dv_rx.DvReceiver):
         block, call["pair"] = call["pair"] + three, None
         kind, n = block[0] & 0xF0, block[0] & 0x0F
         if kind == 0x40 and n < 4:
-            call["parts"][n] = bytes(b & 0x7F for b in block[1:6])
-            if len(call["parts"]) == 4:
-                text = b"".join(call["parts"][i] for i in range(4)).decode("ascii", errors="replace")
-                text = "".join(c if c.isprintable() else " " for c in text).rstrip()
-                call["parts"] = {}
-                # Slow data has no check: a text that differs from the one shown has to come twice.
-                if text and text != call["text"] and (not call["text"] or text == call["heard"]):
-                    call["text"] = text
-                    self.emit(f"D-STAR {self._who()}", text)
-                call["heard"] = text
+            # Slow data has no check: each of the four parts has to come the same way twice before it is shown.
+            part = bytes(b & 0x7F for b in block[1:6])
+            if call["heard"].get(n) == part:
+                call["sure"][n] = part
+            call["heard"][n] = part
+            if len(call["sure"]) == 4:
+                self._show_text(call["sure"])
         elif kind == 0x50 and 1 <= n <= 5:
             call["copy"] += block[1:1 + n]
             if len(call["copy"]) == dstar.HEADER_BYTES:
@@ -228,6 +227,14 @@ class DstarReceiver(dv_rx.DvReceiver):
                     call["place"] = (round(place[0], 5), round(place[1], 5))
             self._report_position()
 
+    def _show_text(self, parts: dict):
+        text = b"".join(parts[i] for i in range(4)).decode("ascii", errors="replace")
+        text = "".join(c if c.isprintable() else " " for c in text).rstrip()
+        if text and text != self._call["text"]:
+            self._call["text"] = text
+            self.emit(f"D-STAR {self._who()}", text)
+            self._update_status()
+
     def _report_position(self):
         """Once the sender is known, and again only when it has moved."""
         call = self._call
@@ -244,7 +251,8 @@ class DstarReceiver(dv_rx.DvReceiver):
     def _use_header(self, header):
         self._call["header"] = header
         route = "" if header.rpt1 in ("", dstar.DIRECT) else f" via {header.rpt1} / {header.rpt2}"
-        self.emit(f"D-STAR {self._who()} → {header.ur}{route}", source=header.my)
+        self.emit(f"D-STAR {self._who()} → {header.ur}{route}", source=header.my,
+                  offset_hz=int(round(self._call["offset"])))
         self._report_position()
         self._update_status()
 

@@ -212,7 +212,7 @@ for the whole process lifetime via `--digimode` at startup.
 | `rade` | `--auto-fine-tune` | requires `./install.sh rade`; RADE itself only finds a signal within ±50 Hz of `--freq`, with this option up to 350 Hz beside it (not for very weak signals) |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
 | `dmr` | -- | receive only, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
-| `dstar` | -- | receive, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, header, text and positions are emitted as `dstar_message` events; tune to within about 2 kHz |
+| `dstar` | -- | receive, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, header (with the measured `offset_hz`), text and positions are emitted as `dstar_message` events; tune to within about 2 kHz |
 | `c4fm` | -- | receive, experimental; requires `./install.sh digital`; decodes digital narrow (DN), names VW and the other modes; callsigns are emitted as `c4fm_message` events |
 | `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
@@ -286,7 +286,8 @@ pluto-cli devices ensure-loopback --tx-input --name my-fldigi-link
 ## 6. JSON output schema
 
 With `--json`, every line on stdout is exactly one JSON object with an
-`"event"` key. Fields beyond `event` vary per event type:
+`"event"` key (marks such as `U` or `O` from GNU Radio and the device
+libraries go to stderr, so read the two streams separately). Fields beyond `event` vary per event type:
 
 | event | when | fields |
 |---|---|---|
