@@ -12,6 +12,7 @@ import unittest
 from pluto_advanced_rx.js8_commands import Js8CommandParser
 from pluto_tx import js8, js8_auto as A, js8_message as M
 from pluto_tx.js8_inbox import Js8Inbox, base_callsign
+from tests import needs
 
 T0 = 1_790_000_010.0        # a NORMAL period start + 0 (slot grid of 15 s)
 
@@ -225,6 +226,7 @@ class AutoTests(unittest.TestCase):
         self.rx(a, f"DA2JH QUERY MSG {mid}", call="DK9ZZ")               # not addressed to DK9ZZ
         self.assertIsNone(self.sent(a))
 
+    @needs.jsc
     def test_relay(self):
         a = self.auto(autoreply=True)
         self.assertEqual(self.rx(a, "DA2JH>DK2XY HELLO"), [])          # relay off

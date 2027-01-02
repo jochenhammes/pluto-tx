@@ -11,6 +11,7 @@ from scipy import signal
 from pluto_advanced_rx import js8_decoder as D
 from pluto_tx import config, js8, js8_message as M, js8_phy as P
 from pluto_tx import flowgraph as txf
+from tests import needs
 
 JS8 = txf.PlutoTxFlowgraph.MODE_JS8
 SINK_RATE = 2_500_000
@@ -132,6 +133,7 @@ class Js8TxFlowgraphTests(unittest.TestCase):
         got = decode_burst(iq, a, b, P.TURBO)
         self.assertEqual([(d.frame, d.flags) for d in got], frames)
 
+    @needs.jsc
     def test_three_frames_in_consecutive_periods_dark_in_between(self):
         frames = M.build_frames("DA2JH", "JO31", TEXT, P.TURBO)
         self.assertEqual(len(frames), 3)
@@ -156,6 +158,7 @@ class Js8TxFlowgraphTests(unittest.TestCase):
         self.assertEqual(M.frames_text([(d.frame, d.flags) for a, b in bs for d in decode_burst(iq, a, b, P.TURBO)],
                                        P.TURBO), "DA2JH: @ALLCALL  JS8 SEQUENCE TEST DE DA2JH")
 
+    @needs.jsc
     def test_cancel_after_first_frame_sends_nothing_more(self):
         frames = M.build_frames("DA2JH", "JO31", TEXT, P.TURBO)
         fg = self.make(frames)
@@ -168,6 +171,7 @@ class Js8TxFlowgraphTests(unittest.TestCase):
             fg.key_ptt()                                                     # the old run is gone for good
         self.assertFalse(fg.keyed)
 
+    @needs.jsc
     def test_estop_during_a_frame(self):
         frames = M.build_frames("DA2JH", "JO31", TEXT, P.TURBO)
         fg = self.make(frames)
@@ -192,6 +196,7 @@ class Js8TxFlowgraphTests(unittest.TestCase):
         self.assertNotIn(0, fg.js8_source.frames_sent)
         self.assertLess(time.time() - t_stop, 30)
 
+    @needs.jsc
     def test_audio_device_keys_each_frame(self):
         frames = M.build_frames("DA2JH", "JO31", TEXT, P.TURBO)
         fg = self.make(frames, device_type="fake_audio")

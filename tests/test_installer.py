@@ -45,8 +45,20 @@ class Base(unittest.TestCase):
         path.write_text(f'#!/usr/bin/env bash\necho {feature} >>"{self.ran}"\n{body}\n')
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
+    def path(self):
+        """$PATH for install.sh. It refuses to run as root, which is what containers and CI often are: there it gets
+        an `id` that reports an ordinary user. Safe here: temporary $HOME, fake feature scripts, no sudo."""
+        if os.geteuid() != 0:
+            return os.environ["PATH"]
+        fake = self.tmp / "bin" / "id"
+        if not fake.exists():
+            fake.parent.mkdir()
+            fake.write_text(f'#!/bin/sh\n[ "$1" = "-u" ] && {{ echo 1000; exit 0; }}\nexec {shutil.which("id")} "$@"\n')
+            fake.chmod(0o755)
+        return f"{fake.parent}:{os.environ['PATH']}"
+
     def run_install(self, *args, stdin=None, menu=False, **env_more):
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "PLUTO_INSTALL_NO_SUDO": "1", "PLUTO_INSTALL_NO_DOCTOR": "1",
+        env = {"PATH": self.path(), "HOME": str(self.home), "PLUTO_INSTALL_NO_SUDO": "1", "PLUTO_INSTALL_NO_DOCTOR": "1",
                "XDG_STATE_HOME": str(self.home / "state"), "XDG_CACHE_HOME": str(self.home / "cache"), **env_more}
         if menu:
             env["PLUTO_INSTALL_FORCE_MENU"] = "1"

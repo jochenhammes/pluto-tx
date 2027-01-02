@@ -13,6 +13,7 @@ from unittest import mock
 import numpy as np
 
 from pluto_tx import js8, js8_message as M, js8_phy as P
+from tests import needs
 
 
 def run_cli(argv):
@@ -96,6 +97,7 @@ class TxCliTests(unittest.TestCase):
         self.assertEqual(second["session_start"], first["session_start"])   # the same session
         self.assertGreater(second["last_tx_end"], first["last_tx_end"])
 
+    @needs.jsc
     def test_argument_checks(self):
         from pluto_cli import app
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -110,6 +112,7 @@ class TxCliTests(unittest.TestCase):
             self.assertTrue(errors and any(__import__("re").search(msg, m) for m in errors), (extra, events))
             self.assertNotIn("keyed", [e["event"] for e in events])
 
+    @needs.jsc
     def test_tx_sequence_events(self):
         code, events = run_cli(TX + ["--kind", "allcall", "--text", "JS8 SEQUENCE TEST DE DA2JH"])
         self.assertEqual(code, 0)
@@ -125,6 +128,7 @@ class TxCliTests(unittest.TestCase):
         self.assertEqual([e["frame_no"] for e in events if e["event"] == "js8_frame_sent"], [1, 2, 3])
         self.assertEqual(names[-2:], ["js8_done", "shutdown"])
 
+    @needs.jsc
     def test_sigint_mid_sequence_is_safe(self):
         from tests import fakes
         safe_calls = []

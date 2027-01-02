@@ -6,6 +6,7 @@ import unittest
 from pluto_advanced_rx.js8_decoder import Js8Decode
 from pluto_tx import js8_message as M, js8_phy as P
 from pluto_tx.flowgraph import PlutoTxFlowgraph
+from tests import needs
 
 JS8 = PlutoTxFlowgraph.MODE_JS8
 
@@ -42,6 +43,7 @@ class Js8GuiTests(unittest.TestCase):
         w.js8_speed_combo.setCurrentIndex(w.js8_speed_combo.findData(P.TURBO))
         return w
 
+    @needs.jsc
     def test_preview_counts_frames(self):
         w = self.tx_window()
         w.js8_kind_combo.setCurrentIndex(w.js8_kind_combo.findData("allcall"))
@@ -70,6 +72,7 @@ class Js8GuiTests(unittest.TestCase):
         self.assertIn("DA2JH: DL1ABC SNR?", w.js8_sent_log.toPlainText())
         self.assertIn("sent (1 frame)", w.status_label.text())
 
+    @needs.jsc
     def test_early_timer_does_not_cut_a_frame(self):
         # J7: Qt's coarse timers may fire up to 5 % early, and an early unkey aborts the whole message
         w = self.tx_window()
@@ -86,6 +89,7 @@ class Js8GuiTests(unittest.TestCase):
         self.assertEqual(w.tb.js8_source.frames_sent, set(range(n)))
         self.assertIn(f"sent ({n} frames)", w.status_label.text())
 
+    @needs.jsc
     def test_stop_after_first_frame_sends_no_more(self):
         w = self.tx_window()
         w.js8_kind_combo.setCurrentIndex(w.js8_kind_combo.findData("allcall"))

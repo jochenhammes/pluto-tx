@@ -25,6 +25,7 @@ import numpy as np
 from pluto_advanced_rx import js8_decoder as D
 from pluto_advanced_rx.js8_assembly import GAP_MARK, Js8Assembler
 from pluto_tx import js8, js8_message as M, js8_phy as P
+from tests import needs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WAVS = os.path.join(ROOT, "tests", "data", "js8", "wav")
@@ -87,6 +88,7 @@ class OwnDecoderTests(unittest.TestCase):
             for _ in range(10):
                 self.assertEqual(D.decode_own(rng.normal(0, 1, P.SUBMODES[sm]["period_s"] * RATE), sm), [])
 
+    @needs.jsc
     def test_reference_wavs(self):
         with open(os.path.join(WAVS, "decodes.jsonl")) as f:
             refs = [json.loads(line) for line in f]
@@ -141,6 +143,7 @@ def decodes_for(text, sm, f0, first_slot=0.0):
 class AssemblyTests(unittest.TestCase):
     TEXT = "@ALLCALL THIS IS A TEST OF A LONGER MESSAGE 73"
 
+    @needs.jsc
     def test_three_frames_one_message(self):
         seq = decodes_for(self.TEXT, P.FAST, 1000.0)
         self.assertGreaterEqual(len(seq), 3)
@@ -153,6 +156,7 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual((msg.sender, msg.to), ("DA2JH", "@ALLCALL"))
         self.assertIn("DA2JH", asm.stations)
 
+    @needs.jsc
     def test_missing_middle_frame_marked_incomplete(self):
         seq = decodes_for(self.TEXT, P.FAST, 1000.0)
         del seq[1]
