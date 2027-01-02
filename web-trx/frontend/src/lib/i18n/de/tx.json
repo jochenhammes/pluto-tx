@@ -138,5 +138,9 @@
   "dstar_suffix": "Zusatz",
   "dstar_text": "Text (20 Zeichen)",
   "c4fm_narrow": "Halber Hub (schmal)",
-  "dv_call_needed": "Ohne Rufzeichen in den Stationsdaten wird nicht gesendet."
+  "dv_call_needed": "Ohne Rufzeichen in den Stationsdaten wird nicht gesendet.",
+  "prepare": "Senden vorbereiten",
+  "back_to_rx": "Zurück zum Empfang",
+  "preparing": "ESP32-S3: Sende-Firmware wird geladen (etwa 8 s) …",
+  "returning": "ESP32-S3: Empfang wird wieder hergestellt (etwa 8 s) …"
 }

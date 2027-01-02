@@ -100,5 +100,7 @@
   "dv_quiet": "No transmission.",
   "dv_experimental": "Experimental: not yet tried with radios.",
   "c4fm_not_decoded": "{kind}: speech is not decoded",
-  "view_back": "Back to the frequency"
+  "view_back": "Back to the frequency",
+  "paused_esp32": "Receiver paused — the ESP32-S3 is prepared as transmitter",
+  "loading_firmware": "ESP32-S3: loading the firmware (about 8 s) …"
 }

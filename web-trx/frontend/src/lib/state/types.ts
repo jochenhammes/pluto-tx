@@ -20,7 +20,7 @@ export interface Features {
   rx_direct_sampling?: string[];
   /** What a device can do at all. frequency_range_hz null: the program cannot tune it (a radio tuned by hand). */
   rx_device_caps?: Record<string, { frequency_range_hz: [number, number] | null }>;
-  tx_device_caps?: Record<string, { frequency_range_hz: [number, number] | null; power: boolean }>;
+  tx_device_caps?: Record<string, { frequency_range_hz: [number, number] | null; power: boolean; prepare?: boolean }>;
   rx_bands?: Record<string, [number, number]>;
   tx_timeout_s?: number;
   meshcore?: { presets: { name: string; frequency_hz: number; phy_verified: boolean }[] };
@@ -61,12 +61,18 @@ export type TxSettings = {
   limiter_enabled: boolean; subtone_level_pct: number;
 };
 
+/** ESP32-S3 as transmitter: it has to be prepared, which takes a few seconds and stops the receiver on it. */
+export type Prepare = { prepared: boolean; switching: "rx" | "tx" | null };
+
 export type DirSnapshot = {
   device_type: string | null; connection: string | null; mode: string | null; freq_hz: number;
   mode_params: Record<string, unknown>; power?: TxPower | null; settings?: TxSettings | null;
   gains?: Record<string, number | string | boolean>; ft8_armed?: boolean; js8_armed?: boolean; keyed?: boolean;
   rate_locked?: number | null;
   paused?: boolean;
+  /** ESP32-S3: its firmware is being loaded. */
+  loading?: boolean;
+  prepare?: Prepare | null;
   view_center_hz?: number | null;
 };
 

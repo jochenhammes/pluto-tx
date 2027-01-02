@@ -245,6 +245,10 @@ class SessionBackend(abc.ABC):
         """FT8/JS8: on arms a transmit series (ft8_series.py / js8_series.py), off
         cancels an armed one -- `reason` goes into its *_cancelled event."""
 
+    async def tx_prepare(self, on: bool) -> None:
+        """For a board that can only receive or transmit (ESP32-S3): load the transmitter firmware, or go back."""
+        raise SessionError("this device needs no preparation", code="invalid_request")
+
     @abc.abstractmethod
     async def estop(self) -> None:
         """Immediate, idempotent, must never raise -- mirrors PlutoSafety's
@@ -280,12 +284,12 @@ class SessionManager:
 
     REQUESTS = (
         "scan", "connect", "disconnect", "select_mode", "tune", "set_gain",
-        "ptt_on", "ptt_off", "estop", "set_station", "js8_auto", "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options", "meshcore_channel_set",
+        "ptt_on", "ptt_off", "estop", "tx_prepare", "set_station", "js8_auto", "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options", "meshcore_channel_set",
         "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "dv_clear", "hb_ack",
         "tx_take", "couple", "rx_add", "rx_remove", "memory_save", "memory_delete", "record", "clip_delete",
         "set_level", "view", "view_center", "rtc_offer", "rtc_close", "ping",
     )
-    TX_ALWAYS = ("ptt_on", "js8_auto", "aprs_auto_ack", "couple")
+    TX_ALWAYS = ("ptt_on", "tx_prepare", "js8_auto", "aprs_auto_ack", "couple")
     # JS8 automation actions that only read: every page asks for them on load, which must not claim the transmitter.
     JS8_READ_ACTIONS = ("status", "inbox")
     TX_BY_DIRECTION = ("connect", "disconnect", "select_mode", "tune", "set_gain")
@@ -676,6 +680,8 @@ class SessionManager:
         elif request == "set_gain":
             value = params["value"]  # a number, or a string for choices like the RX AGC mode
             await b.set_gain(params["direction"], params["name"], value if isinstance(value, str) else float(value))
+        elif request == "tx_prepare":
+            await self.backend.tx_prepare(params.get("on") is True)
         elif request == "ptt_on":
             await self._key(client)
         elif request == "ptt_off":
@@ -871,6 +877,9 @@ class SessionManager:
                 return
             target = rx["freq_hz"] + coupling["offset_hz"]
             if target <= 0 or abs(tx.get("freq_hz", 0.0) - target) < 0.5:
+                return
+            limits = tx.get("range_hz")  # a narrow transmitter (ESP32-S3) stays where it is instead of refusing
+            if limits and not limits[0] <= target <= limits[1]:
                 return
             try:
                 await self.backend.tune("tx", target)

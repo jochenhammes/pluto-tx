@@ -529,7 +529,7 @@ def test_a_radio_keeps_its_own_frequency_and_couples_only_with_a_radio(monkeypat
         with client.websocket_connect("/ws") as ws:
             hello = next_event(ws, "hello")
             assert ["aioc", "AIOC (Funkgerät)"] in hello["device_types"]["tx"]
-            assert hello["features"]["tx_device_caps"]["aioc"] == {"frequency_range_hz": None, "power": False}
+            assert hello["features"]["tx_device_caps"]["aioc"] == {"frequency_range_hz": None, "power": False, "prepare": False}
             connect(ws, "tx")  # an SDR as transmitter, a radio as receiver
             ws.send_json({"request": "tune", "direction": "tx", "freq_hz": 2_400_100_000})
             next_event(ws, "tuned", direction="tx", freq_hz=2_400_100_000)

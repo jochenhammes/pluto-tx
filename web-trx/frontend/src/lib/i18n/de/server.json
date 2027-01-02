@@ -19,5 +19,10 @@
   "half_duplex": "Ein HackRF kann nicht zwischen den Zeitschlitzen empfangen — für FT8/JS8 einen zweiten Empfänger verwenden",
   "tx_busy": "Der Sender sendet gerade — erst die Aussendung beenden",
   "tx_owned_elsewhere": "Ein anderer Browser hat den Sender",
-  "adapter_lost": "AIOC nicht mehr erreichbar (abgezogen?): PTT losgelassen, Verbindung getrennt"
+  "adapter_lost": "Gerät nicht mehr erreichbar (abgezogen?): PTT losgelassen, Verbindung getrennt",
+  "espdr_not_prepared": "Erst „Senden vorbereiten“ drücken",
+  "espdr_busy": "Der ESP32-S3 lädt gerade seine Firmware",
+  "espdr_licence": "Der Hinweis zum ESP32-Sender wurde auf diesem Server noch nicht bestätigt; dort einmal „python3 -m espdr.cli_tx -f 2345 --test-tone 1000 --dry-run --accept-licence“ ausführen (sendet nichts)",
+  "espdr_load_failed": "ESP32-S3: {detail}",
+  "freq_out_of_range": "Der ESP32-S3 deckt hier nur {low} bis {high} MHz ab"
 }

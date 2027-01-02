@@ -165,7 +165,7 @@ def test_aioc_is_offered_with_fm_only_no_tuning_and_no_power():
     assert ["aioc", "AIOC (Funkgerät)"] in b.device_types()["tx"]
     f = b.features()
     assert f["tx_device_modes"]["aioc"] == ["fm"] and f["rx_device_modes"]["aioc"] == ["fm"]
-    assert f["tx_device_caps"]["aioc"] == {"frequency_range_hz": None, "power": False}
+    assert f["tx_device_caps"]["aioc"] == {"frequency_range_hz": None, "power": False, "prepare": False}
     assert f["rx_device_caps"]["aioc"] == {"frequency_range_hz": None}
     assert f["rx_sample_rates"]["aioc"] == [] and f["rx_gain"]["aioc"]["stages"] == []
     assert f["tx_device_caps"]["pluto"]["power"] and f["tx_device_caps"]["pluto"]["frequency_range_hz"][1] > 1e9
@@ -226,9 +226,10 @@ async def test_the_radio_frequency_is_a_note_of_its_own(card):
     await b.tune("tx", 438_950_000.0)
     assert b.snapshot()["tx"]["freq_hz"] == 438_950_000.0
     await b.disconnect("tx")
-    assert b._swap_frequency("tx", False)  # back to an SDR
+    registry = radio_backend.tx_devices.DEVICE_REGISTRY
+    assert b._swap_frequency("tx", "sdr", registry["pluto"])  # back to an SDR
     assert b.tx.freq_hz == 2_400_100_000.0
-    assert b._swap_frequency("tx", True)
+    assert b._swap_frequency("tx", "radio", registry["aioc"])
     assert b.tx.freq_hz == 438_950_000.0
 
 
@@ -239,7 +240,7 @@ async def test_the_note_survives_a_restart(card, monkeypatch, tmp_path):
     await b.connect("tx", "aioc", CONNECTION)
     await b.tune("tx", 145_600_000.0)
     again = radio_backend.GnuRadioBackend()
-    assert (again.tx.freq_hz, again.tx.radio_freq, again.tx.other_freq_hz) == (145_600_000.0, True, 432_600_000.0)
+    assert (again.tx.freq_hz, again.tx.radio_freq, again.tx.stash["sdr"]) == (145_600_000.0, True, 432_600_000.0)
     await b.shutdown()
 
 

@@ -100,5 +100,7 @@
   "dv_quiet": "Keine Aussendung.",
   "dv_experimental": "Experimentell: noch nicht mit Funkgeräten erprobt.",
   "c4fm_not_decoded": "{kind}: Sprache wird nicht dekodiert",
-  "view_back": "Zurück zur Frequenz"
+  "view_back": "Zurück zur Frequenz",
+  "paused_esp32": "Empfang pausiert — der ESP32-S3 ist als Sender vorbereitet",
+  "loading_firmware": "ESP32-S3: Firmware wird geladen (etwa 8 s) …"
 }

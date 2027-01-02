@@ -19,5 +19,10 @@
   "half_duplex": "One HackRF cannot receive between the slots — use a second receiver for FT8/JS8",
   "tx_busy": "The transmitter is sending — stop the transmission first",
   "tx_owned_elsewhere": "Another browser has the transmitter",
-  "adapter_lost": "AIOC no longer reachable (unplugged?): PTT released, disconnected"
+  "adapter_lost": "Device no longer reachable (unplugged?): PTT released, disconnected",
+  "espdr_not_prepared": "Press “Prepare to transmit” first",
+  "espdr_busy": "The ESP32-S3 is loading its firmware",
+  "espdr_licence": "The notice of the ESP32 transmitter has not been confirmed on this server; run “python3 -m espdr.cli_tx -f 2345 --test-tone 1000 --dry-run --accept-licence” there once (it sends nothing)",
+  "espdr_load_failed": "ESP32-S3: {detail}",
+  "freq_out_of_range": "The ESP32-S3 covers only {low} to {high} MHz here"
 }

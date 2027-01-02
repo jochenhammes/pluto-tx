@@ -178,7 +178,8 @@
       </div>
     </div>
   {/if}
-  {#if rx.paused}<div class="paused" role="status">{$t("rx.paused")}</div>{/if}
+  {#if rx.loading}<div class="paused" role="status">{$t("rx.loading_firmware")}</div>
+  {:else if rx.paused}<div class="paused" role="status">{$t(rx.deviceType === "espdr" ? "rx.paused_esp32" : "rx.paused")}</div>{/if}
   {#if rx.error}<div class="rx-error error-text">{rx.error}</div>{/if}
 </div>
 

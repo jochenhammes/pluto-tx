@@ -1,7 +1,7 @@
 /** The one transmitter: device, tuning, mode parameters and what it is doing. */
 import type { Js8AutoEvent, Js8AutoStatus, Js8InboxMsg } from "../Js8Panel.svelte";
 import { DEFAULT_MODES } from "./receiver.svelte";
-import type { DirSnapshot, Features, ModeOptions, TxPower, TxSettings } from "./types";
+import type { DirSnapshot, Features, ModeOptions, Prepare, TxPower, TxSettings } from "./types";
 import { prefs } from "./prefs.svelte";
 
 type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -68,6 +68,7 @@ export class Transmitter {
   aprsAutoAck = $state(false);
   aprsNotice = $state("");
   meshcoreSendInfo = $state<{ airtime_s: number; duty_used_s: number; duty_budget_s: number } | null>(null);
+  prepare = $state.raw<Prepare>({ prepared: false, switching: null });
   /** After E-STOP the transmitter stays dark until it is set up again. */
   needsRearm = $state(false);
   error = $state("");
@@ -83,6 +84,14 @@ export class Transmitter {
   /** A radio tuned by hand (AIOC), see Receiver.handTuned. */
   get handTuned(): boolean {
     return this.connected && this.features.tx_device_caps?.[this.deviceType]?.frequency_range_hz === null;
+  }
+  /** A transmitter that has to be prepared first (ESP32-S3), see Prepare. */
+  get needsPrepare(): boolean {
+    return this.connected && this.features.tx_device_caps?.[this.deviceType]?.prepare === true;
+  }
+  /** False while such a transmitter is not ready to send. */
+  get prepared(): boolean {
+    return !this.needsPrepare || (this.prepare.prepared && this.prepare.switching === null);
   }
   get modes(): string[] {
     return this.features.tx_device_modes?.[this.deviceType] ?? this.features.tx_modes ?? DEFAULT_MODES;
@@ -151,6 +160,7 @@ export class Transmitter {
     // An armed series survives a page reload; its details come with the next *_armed.
     this.ft8Armed = tx.ft8_armed ? (this.ft8Armed ?? { start_at: 0, slot_utc: "…", parity: "", repetition: 0, of: 0 }) : null;
     this.js8Armed = tx.js8_armed ? (this.js8Armed ?? { start_at: 0, starts: [], frames: 0, slot_utc: "…" }) : null;
+    this.prepare = tx.prepare ?? { prepared: false, switching: null };
     this.power = tx.power ?? null;
     this.settings = tx.settings ?? null;
     this.needsRearm = this.connected && !tx.mode;

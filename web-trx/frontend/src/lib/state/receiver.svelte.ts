@@ -50,7 +50,8 @@ export class Receiver {
   });
   gains = $state<Dict>({});
   rateLocked = $state<number | null>(null);
-  paused = $state(false); // one HackRF for both directions: the transmitter has it
+  paused = $state(false); // one device for both directions (HackRF, ESP32-S3): the transmitter has it
+  loading = $state(false); // ESP32-S3: its firmware is being loaded
   levelDb = $state<number | null>(null);
   squelchOpen = $state(true);
   error = $state("");
@@ -152,6 +153,7 @@ export class Receiver {
     this.gains = { ...(s.gains ?? {}) };
     this.rateLocked = s.rate_locked ?? null;
     this.paused = s.paused ?? false;
+    this.loading = s.loading ?? false;
     if (s.mode && s.mode_params && s.mode in this.params) {
       this.params[s.mode] = { ...this.params[s.mode], ...(s.mode_params as Dict) };
     }

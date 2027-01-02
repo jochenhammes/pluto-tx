@@ -306,6 +306,7 @@ export class App {
         } else {
           rx.connection = null;
           rx.levelDb = null;
+          rx.loading = false;
         }
         break;
       case "tuned":
@@ -342,6 +343,12 @@ export class App {
         const devices = Object.entries(e.devices as Record<string, string>);
         if (e.direction === "tx") tx.scanned = devices;
         else rx.scanned = devices;
+        break;
+      }
+      case "espdr": {
+        const switching = (e.switching as "rx" | "tx" | null) ?? null;
+        tx.prepare = { prepared: e.prepared === true, switching };
+        rx.loading = switching === "rx" && rx.deviceType === "espdr" && rx.connected;
         break;
       }
       case "rx_paused":
@@ -502,7 +509,7 @@ export class App {
     this.notify(text);
     if (e.request === "set_station") this.stationEdit = { ...this.station };
     if (e.direction === "rx") this.rx[Number(e.rx ?? 1)].error = text;
-    if (e.direction !== "rx" && (e.request === "ptt_on" || e.request === "select_mode" || e.request === "set_gain" || e.request === "connect")) {
+    if (e.direction !== "rx" && (e.request === "tx_prepare" || e.code === "espdr_load_failed" || e.request === "ptt_on" || e.request === "select_mode" || e.request === "set_gain" || e.request === "connect")) {
       this.tx.error = text;
     }
     if (e.request === "ptt_on") {
@@ -676,7 +683,7 @@ export class App {
     const tx = this.tx;
     if (tx.keyed) return "on";
     if (tx.requested || tx.armed) return "armed";
-    if (this.txControls && tx.connected && tx.mode && !tx.needsRearm) return "ready";
+    if (this.txControls && tx.connected && tx.mode && !tx.needsRearm && tx.prepared) return "ready";
     return "safe";
   }
   /** The transmitter's mode follows the receiver it belongs to (if it can send that mode at all). */
@@ -736,6 +743,12 @@ export class App {
   }
   setTxGain(name: string, value: number | boolean): void {
     this.client.request("set_gain", { direction: "tx", name, value: typeof value === "boolean" ? Number(value) : value });
+  }
+  /** ESP32-S3: load the transmitter firmware (on), or give the board back to the receiver. */
+  prepareTx(on: boolean): void {
+    if (this.txOther || this.tx.busy || this.tx.requested) return;
+    this.tx.error = "";
+    this.client.request("tx_prepare", { direction: "tx", on });
   }
   takeTx(): void {
     this.client.request("tx_take");

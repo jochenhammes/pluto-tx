@@ -256,6 +256,9 @@ class RigBackend(SessionBackend):
     async def set_gain(self, direction, name, value):
         await self._call("set_gain", direction, name, value)
 
+    async def tx_prepare(self, on):
+        await self._call("tx_prepare", on)
+
     async def ptt(self, on, reason="ptt_off"):
         await self._call("ptt", on, reason)
 

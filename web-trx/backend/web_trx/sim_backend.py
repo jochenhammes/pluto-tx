@@ -97,6 +97,13 @@ DEVICE_TYPES = ("sim",)
 # enough to develop the browser's handling of such a device without one.
 SIM_AIOC_LABEL = "AIOC (Funkgerät)"
 SIM_RADIO_FREQ_HZ = 145_500_000.0
+# WEB_TRX_SIM_ESPDR=1 adds a simulated ESP32-S3: 13 cm, and it has to be prepared (a few seconds) before it transmits,
+# which pauses the receiver on it.
+SIM_ESPDR_LABEL = "ESP32-S3 (13 cm)"
+SIM_ESPDR_FREQ_HZ = 2_320_200_000.0
+SIM_ESPDR_RANGE_HZ = [2_320_000_000, 2_450_000_000]
+SIM_ESPDR_RX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "dmr", "dstar", "c4fm", "pocsag", "rtty", "psk31", "ft8", "js8", "jtty")
+SIM_ESPDR_TX_MODES = ("fm", "ssb", "lsb", "m17", "rade", "freedv", "pocsag", "rtty", "psk31")
 
 
 @dataclass
@@ -107,8 +114,12 @@ class _DirectionState:
     mode_params: dict = field(default_factory=dict)
     freq_hz: float = 432_500_000.0
     gains: dict = field(default_factory=dict)
-    radio_freq: bool = False
-    other_freq_hz: float | None = None
+    family: str = "sdr"            # "sdr", "13cm" or "radio", see GnuRadioBackend
+    stash: dict = field(default_factory=dict)
+
+    @property
+    def radio_freq(self) -> bool:
+        return self.family == "radio"
 
 
 class SimBackend(SessionBackend):
@@ -117,6 +128,10 @@ class SimBackend(SessionBackend):
         self.tx = _DirectionState()
         self.rx = _DirectionState()
         self.keyed = False
+        self._espdr_ready = False
+        self._espdr_switching: str | None = None
+        self._espdr_task: asyncio.Task | None = None
+        self._espdr_load_s = float(os.environ.get("WEB_TRX_SIM_ESPDR_LOAD_S", "2"))
         self._generation = 0
         self._view_center_hz: float | None = None  # the waterfall dragged aside, see set_view_center()
         self._rng = np.random.default_rng(1)
@@ -171,25 +186,38 @@ class SimBackend(SessionBackend):
         raise SessionError(f"unknown direction '{direction}'")
 
     def _device_types(self) -> tuple:
-        return (*DEVICE_TYPES, "aioc") if os.environ.get("WEB_TRX_SIM_AIOC") == "1" else DEVICE_TYPES
+        extra = [t for t, name in (("aioc", "WEB_TRX_SIM_AIOC"), ("espdr", "WEB_TRX_SIM_ESPDR")) if os.environ.get(name) == "1"]
+        return (*DEVICE_TYPES, *extra)
 
     def device_types(self) -> dict[str, list[list[str]]]:
-        labels = {"sim": "Simulator", "aioc": SIM_AIOC_LABEL}
+        labels = {"sim": "Simulator", "aioc": SIM_AIOC_LABEL, "espdr": SIM_ESPDR_LABEL}
         types = [[t, labels[t]] for t in self._device_types()]
         return {"rx": types, "tx": [list(t) for t in types]}
 
-    def _aioc_features(self) -> dict:
-        if "aioc" not in self._device_types():
+    def _device_features(self) -> dict:
+        """What the simulated AIOC and ESP32-S3 say about themselves, in the shape GnuRadioBackend uses."""
+        present = self._device_types()
+        if present == DEVICE_TYPES:
             return {}
-        return {"rx_device_modes": {"sim": list(RX_MODES), "aioc": ["fm"]},
-                "tx_device_modes": {"sim": list(TX_MODES), "aioc": ["fm"]},
-                "rx_device_caps": {"aioc": {"frequency_range_hz": None}},
-                "tx_device_caps": {"aioc": {"frequency_range_hz": None, "power": False}},
-                "rx_sample_rates": {"aioc": []},
-                "rx_gain": {"aioc": {"agc_modes": [], "default_gain_mode": None, "stages": []}}}
+        f: dict = {"rx_device_modes": {"sim": list(RX_MODES)}, "tx_device_modes": {"sim": list(TX_MODES)},
+                   "rx_device_caps": {}, "tx_device_caps": {}, "rx_sample_rates": {}, "rx_gain": {}}
+        if "aioc" in present:
+            f["rx_device_modes"]["aioc"] = f["tx_device_modes"]["aioc"] = ["fm"]
+            f["rx_device_caps"]["aioc"] = {"frequency_range_hz": None}
+            f["tx_device_caps"]["aioc"] = {"frequency_range_hz": None, "power": False, "prepare": False}
+            f["rx_sample_rates"]["aioc"] = []
+            f["rx_gain"]["aioc"] = {"agc_modes": [], "default_gain_mode": None, "stages": []}
+        if "espdr" in present:
+            f["rx_device_modes"]["espdr"] = [m for m in RX_MODES if m in SIM_ESPDR_RX_MODES]
+            f["tx_device_modes"]["espdr"] = [m for m in TX_MODES if m in SIM_ESPDR_TX_MODES]
+            f["rx_device_caps"]["espdr"] = {"frequency_range_hz": SIM_ESPDR_RANGE_HZ}
+            f["tx_device_caps"]["espdr"] = {"frequency_range_hz": SIM_ESPDR_RANGE_HZ, "power": True, "prepare": True}
+            f["rx_sample_rates"]["espdr"] = [1_024_000]
+            f["rx_gain"]["espdr"] = {"agc_modes": [], "default_gain_mode": None, "stages": []}
+        return f
 
     def features(self) -> dict:
-        return {**self._aioc_features(), "rx_modes": list(RX_MODES), "tx_modes": list(TX_MODES),
+        return {**self._device_features(), "rx_modes": list(RX_MODES), "tx_modes": list(TX_MODES),
                 "map_tile_url": os.environ.get("WEB_TRX_MAP_TILE_URL", ""),
                 "meshcore": {"presets": [{"name": n, "frequency_hz": f, "phy_verified": v} for n, f, v in MESHCORE_PRESETS]},
                 "ft8": {"tx": "ft8" in TX_MODES, "rx_backends": ["sim"], "clock_synced": True},
@@ -201,6 +229,8 @@ class SimBackend(SessionBackend):
             raise SessionError(f"unknown device type '{device_type}'")
         if device_type == "aioc":
             return {"sim:aioc": "Simulated AIOC (no hardware)"}
+        if device_type == "espdr":
+            return {"sim:esp32": "Simulated ESP32-S3 (no hardware)"}
         return {"sim:0": "Simulated SDR (no hardware)"}
 
     async def connect(self, direction: str, device_type: str, connection: str) -> None:
@@ -208,13 +238,18 @@ class SimBackend(SessionBackend):
             raise SessionError(f"unknown device type '{device_type}'")
         st = self._state(direction)
         st.device_type = device_type
-        st.connection = connection or ("sim:aioc" if device_type == "aioc" else "sim:0")
-        radio = device_type == "aioc"
-        if radio != st.radio_freq:  # like GnuRadioBackend: a radio's dial and an SDR's tuning are kept apart
-            default = SIM_RADIO_FREQ_HZ if radio else 432_500_000.0
-            st.freq_hz, st.other_freq_hz = st.other_freq_hz or default, st.freq_hz
-            st.radio_freq = radio
+        st.connection = connection or {"aioc": "sim:aioc", "espdr": "sim:esp32"}.get(device_type, "sim:0")
+        family = {"aioc": "radio", "espdr": "13cm"}.get(device_type, "sdr")
+        if family != st.family:  # like GnuRadioBackend: a radio's dial, 13 cm and an SDR's tuning are kept apart
+            default = {"radio": SIM_RADIO_FREQ_HZ, "13cm": SIM_ESPDR_FREQ_HZ}.get(family, 432_500_000.0)
+            st.stash[st.family] = st.freq_hz
+            st.freq_hz, st.family = st.stash.get(family, default), family
             await self._emit_event("tuned", {"direction": direction, "freq_hz": st.freq_hz})
+        if device_type == "espdr":
+            if direction == "tx":
+                await self._espdr_emit()
+            elif self._espdr_rx_paused():
+                await self._emit_event("rx_paused", {"paused": True})
 
     async def disconnect(self, direction: str) -> None:
         if direction == "tx":
@@ -223,6 +258,10 @@ class SimBackend(SessionBackend):
             if self.keyed:
                 await self.ptt(False)
         st = self._state(direction)
+        if direction == "tx" and st.device_type == "espdr" and (self._espdr_ready or self._espdr_switching):
+            self._espdr_reset()
+            await self._espdr_emit()
+            await self._emit_event("rx_paused", {"paused": False})
         st.device_type = None
         st.connection = None
         st.mode = None
@@ -276,6 +315,10 @@ class SimBackend(SessionBackend):
             await self._emit_event("psk31_status", {"tone_hz": round(params.get("tone_hz", 2500.0))})
 
     async def tune(self, direction: str, freq_hz: float) -> None:
+        if self._state(direction).device_type == "espdr" and not SIM_ESPDR_RANGE_HZ[0] <= freq_hz <= SIM_ESPDR_RANGE_HZ[1]:
+            low, high = (f / 1e6 for f in SIM_ESPDR_RANGE_HZ)
+            raise SessionError(f"{direction}: the ESP32-S3 covers {low:g} .. {high:g} MHz here",
+                               code="freq_out_of_range", low=low, high=high)
         # Allowed while disconnected too: the frequency is kept and used on
         # the next connect (same as GnuRadioBackend).
         if direction == "tx" and self.tx.connection is not None and self.tx.mode == "meshcore":
@@ -315,6 +358,8 @@ class SimBackend(SessionBackend):
         if on:
             if self.tx.connection is None or self.tx.mode is None:
                 raise SessionError("tx: not connected or no mode selected")
+            if self.tx.device_type == "espdr" and (not self._espdr_ready or self._espdr_switching):
+                raise SessionError("tx: prepare the ESP32-S3 for transmitting first", code="espdr_not_prepared")
             if self.tx.mode == "ft8":
                 await self._arm_ft8()
                 return
@@ -515,9 +560,50 @@ class SimBackend(SessionBackend):
             self._pocsag_unkey_task = None
         was_keyed = self.keyed
         self.keyed = False
+        if self.tx.device_type == "espdr" and (self._espdr_ready or self._espdr_switching == "tx"):
+            self._espdr_reset()
+            self._espdr_switching = "rx"
+            self._espdr_task = asyncio.get_running_loop().create_task(self._espdr_switch(False))
         await self._emit_event("estop", {})
         if was_keyed:
             await self._emit_event("unkeyed", {"mode": self.tx.mode})
+
+    # -- the simulated ESP32-S3 -----------------------------------------------------------------------------------
+    def _espdr_rx_paused(self) -> bool:
+        return (self.rx.device_type == "espdr" and self.tx.device_type == "espdr"
+                and (self._espdr_ready or self._espdr_switching == "tx"))
+
+    async def _espdr_emit(self) -> None:
+        await self._emit_event("espdr", {"prepared": self._espdr_ready, "switching": self._espdr_switching})
+
+    def _espdr_reset(self) -> None:
+        if self._espdr_task is not None:
+            self._espdr_task.cancel()
+        self._espdr_ready, self._espdr_switching, self._espdr_task = False, None, None
+
+    async def tx_prepare(self, on: bool) -> None:
+        if self.tx.device_type != "espdr":
+            raise SessionError("tx: the ESP32-S3 is not connected", code="not_connected", direction="tx")
+        if self.keyed:
+            raise SessionError("tx: not while transmitting", code="keyed")
+        if self._espdr_switching is not None:
+            raise SessionError("tx: the ESP32-S3 is loading its firmware", code="espdr_busy")
+        if on == self._espdr_ready:
+            await self._espdr_emit()
+            return
+        self._espdr_switching = "tx" if on else "rx"
+        self._espdr_task = asyncio.get_running_loop().create_task(self._espdr_switch(on))
+
+    async def _espdr_switch(self, on: bool) -> None:
+        both = self.rx.device_type == "espdr"
+        await self._espdr_emit()
+        if on and both:
+            await self._emit_event("rx_paused", {"paused": True})
+        await asyncio.sleep(self._espdr_load_s)
+        self._espdr_ready, self._espdr_switching = on, None
+        if not on and both:
+            await self._emit_event("rx_paused", {"paused": False})
+        await self._espdr_emit()
 
     async def submit_tx_audio(self, frame: AudioFrame) -> None:
         # SimBackend never actually transmits audio -- accepting/counting
@@ -526,16 +612,20 @@ class SimBackend(SessionBackend):
         self.tx_audio_frames_received += 1
 
     def snapshot(self) -> dict:
-        return {
-            "tx": {**_snapshot_direction(self.tx, self.keyed), "ft8_armed": self._ft8_armed(),
-                   "js8_armed": self._js8_armed()},
-            "rx": {**_snapshot_direction(self.rx, False), "view_center_hz": self._view_center_hz},
-        }
+        tx = {**_snapshot_direction(self.tx, self.keyed), "ft8_armed": self._ft8_armed(), "js8_armed": self._js8_armed()}
+        rx = {**_snapshot_direction(self.rx, False), "view_center_hz": self._view_center_hz}
+        if self.tx.device_type == "espdr":
+            tx["prepare"] = {"prepared": self._espdr_ready, "switching": self._espdr_switching}
+            tx["range_hz"] = SIM_ESPDR_RANGE_HZ
+        if self._espdr_rx_paused():
+            rx["paused"] = True
+        return {"tx": tx, "rx": rx}
 
     async def shutdown(self) -> None:
         if self._js8_auto is not None:
             auto, self._js8_auto = self._js8_auto, None
             await auto.stop()
+        self._espdr_reset()
         await self._cancel_ft8("shutdown", device_safe=True)
         await self._cancel_js8("shutdown", device_safe=True)
         if self._adsl_task is not None:
@@ -1062,7 +1152,7 @@ class SimBackend(SessionBackend):
         period_s = 1.0 / SPECTRUM_RATE_HZ
         while True:
             await asyncio.sleep(period_s)
-            if self.rx.connection is None or self.rx.radio_freq:
+            if self.rx.connection is None or self.rx.radio_freq or self._espdr_rx_paused():
                 continue
             self._generation += 1
             await self._on_spectrum(SpectrumFrame(
@@ -1080,7 +1170,7 @@ class SimBackend(SessionBackend):
         n = int(AUDIO_SAMPLE_RATE_HZ * AUDIO_CHUNK_S)
         while True:
             await asyncio.sleep(AUDIO_CHUNK_S)
-            if self.rx.connection is None or self.rx.mode is None or self.rx.mode in FIXED_TUNE_HZ:
+            if self.rx.connection is None or self.rx.mode is None or self.rx.mode in FIXED_TUNE_HZ or self._espdr_rx_paused():
                 continue
             if self.rx.radio_freq:
                 if self.keyed and self.tx.device_type == "aioc":  # muted while its PTT is down

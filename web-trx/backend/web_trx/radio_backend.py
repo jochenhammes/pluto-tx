@@ -85,7 +85,7 @@ try:  # needs the `cryptography` package; MeshCore is simply not offered without
 except ImportError:
     meshcore_codec = meshcore_identity = None
 
-from . import half_duplex  # needs pluto_tx on the path, see above
+from . import esp32, half_duplex  # need pluto_tx on the path, see above
 
 logger = logging.getLogger("web_trx.radio_backend")
 
@@ -285,9 +285,9 @@ AIOC_KEY_LIMIT_MARGIN_S = 5.0  # the adapter's own PTT time limit comes this lon
 RADIO_DEFAULT_FREQ_HZ = 145_500_000.0  # the frequency noted for a radio before the operator enters one
 
 DEVICE_LABELS = {"pluto": "PlutoSDR", "hackrf": "HackRF One", "rtlsdr": "RTL-SDR", "x6200": "Xiegu X6200",
-                 "aioc": "AIOC (Funkgerät)"}
-RX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "rtlsdr", "x6200", "aioc") if t in rx_devices.DEVICE_REGISTRY)
-TX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "x6200", "aioc") if t in tx_devices.DEVICE_REGISTRY)
+                 "aioc": "AIOC (Funkgerät)", "espdr": "ESP32-S3 (13 cm)"}
+RX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "rtlsdr", "x6200", "aioc", "espdr") if t in rx_devices.DEVICE_REGISTRY)
+TX_DEVICE_TYPES = tuple(t for t in ("pluto", "hackrf", "x6200", "aioc", "espdr") if t in tx_devices.DEVICE_REGISTRY)
 
 
 class _AudioTap(gr.sync_block):
@@ -381,13 +381,17 @@ class _Direction:
     gains: dict = field(default_factory=dict)
     tb: object | None = None  # AdvancedRxFlowgraph | PlutoTxFlowgraph
     power_by_device: dict = field(default_factory=dict)  # TX only: device_type -> last power
-    # A radio that is tuned by hand (AIOC): freq_hz is only the operator's note of it, for the log and the band plan.
-    # The frequency of the other kind of device waits in other_freq_hz.
-    radio_freq: bool = False
-    other_freq_hz: float | None = None
+    # Which kind of frequency freq_hz is: "sdr", "13cm" (the ESP32-S3) or "radio" (tuned by hand, AIOC: only the
+    # operator's note of it, for the log and the band plan). The frequencies of the other kinds wait in stash.
+    family: str = "sdr"
+    stash: dict = field(default_factory=dict)
+
+    @property
+    def radio_freq(self) -> bool:
+        return self.family == "radio"
 
 
-class GnuRadioBackend(SessionBackend):
+class GnuRadioBackend(esp32.Esp32Mixin, SessionBackend):
     def __init__(self):
         self.tx = _Direction(freq_hz=float(tx_config.DEFAULT_FREQUENCY))
         self.rx = _Direction(freq_hz=float(rx_config.DEFAULT_FREQUENCY))
@@ -411,6 +415,7 @@ class GnuRadioBackend(SessionBackend):
         self._tx_lock = asyncio.Lock()
         # One HackRF for both directions (half_duplex.py): True while the transmitter has it and the receiver is off.
         self._hd_on_air = False
+        self._espdr_init()  # one ESP32-S3 for both directions, switched by the operator (esp32.py)
         self._ptt_releases = 0  # a release while the HackRF changes hands must not be followed by keying
         self._pocsag_rx_state = PocsagState()
         self._adsl_state = AdslState()  # in memory only; a browser joining later gets it with 'hello'
@@ -475,7 +480,8 @@ class GnuRadioBackend(SessionBackend):
                 "rx_device_caps": {t: {"frequency_range_hz": _frequency_range(rx_devices.DEVICE_REGISTRY[t])}
                                    for t in RX_DEVICE_TYPES},
                 "tx_device_caps": {t: {"frequency_range_hz": _frequency_range(tx_devices.DEVICE_REGISTRY[t]),
-                                       "power": _has_power(tx_devices.DEVICE_REGISTRY[t])} for t in TX_DEVICE_TYPES},
+                                       "power": _has_power(tx_devices.DEVICE_REGISTRY[t]),
+                                       "prepare": t == "espdr"} for t in TX_DEVICE_TYPES},
                 "ft8": {"tx": _tx_mode_available("ft8"), "rx_backends": ft8_rx_backends(),
                         "clock_synced": clock.ntp_synchronized()},
                 "js8": {"tx": _tx_mode_available("js8"), "rx_backends": js8_rx_backends() if JS8_AVAILABLE else [],
@@ -522,7 +528,7 @@ class GnuRadioBackend(SessionBackend):
                                code="connect_failed", device=device_cls.display_name, detail=str(error))
         await self.disconnect(direction)
         st = self._state(direction)
-        retuned = self._swap_frequency(direction, _frequency_range(device_cls) is None)
+        retuned = self._swap_frequency(direction, _frequency_family(device_type, device_cls), device_cls)
         st.device_type = device_type
         st.connection = connection
         self._save_settings()
@@ -530,17 +536,31 @@ class GnuRadioBackend(SessionBackend):
             await self._emit_event("tuned", {"direction": direction, "freq_hz": st.freq_hz})
         await self._sync_pluto_rate()
         await self._sync_shared_hackrf()
+        if device_type == "espdr":
+            if direction == "rx":
+                if self._espdr_rx_paused():
+                    await self._emit_event("rx_paused", {"paused": True})
+                else:
+                    self._espdr_spawn(self._espdr_start_rx())  # loading takes seconds: not in this request
+            else:
+                await self._espdr_emit()
 
-    def _swap_frequency(self, direction: str, radio: bool) -> bool:
-        """An SDR's tuning and the frequency on a radio's dial are two different things: each keeps its own value."""
+    def _swap_frequency(self, direction: str, family: str, device_cls) -> bool:
+        """An SDR's tuning, a frequency on 13 cm and what is on a radio's dial are different things: each keeps its own value."""
         st = self._state(direction)
-        if radio == st.radio_freq:
+        if family == st.family:
             return False
         if direction == "rx" and self._freq_before_fixed is not None:
             st.freq_hz, self._freq_before_fixed = self._freq_before_fixed, None
-        default = RADIO_DEFAULT_FREQ_HZ if radio else float((tx_config if direction == "tx" else rx_config).DEFAULT_FREQUENCY)
-        st.freq_hz, st.other_freq_hz = st.other_freq_hz or default, st.freq_hz
-        st.radio_freq = radio
+        st.stash[st.family] = st.freq_hz
+        default = {"radio": RADIO_DEFAULT_FREQ_HZ, "13cm": esp32.DEFAULT_FREQ_HZ}.get(
+            family, float((tx_config if direction == "tx" else rx_config).DEFAULT_FREQUENCY))
+        st.freq_hz = st.stash.get(family) or default
+        if family == "13cm":
+            low, high = device_cls.frequency_range_hz
+            if not low <= st.freq_hz <= high:
+                st.freq_hz = esp32.DEFAULT_FREQ_HZ
+        st.family = family
         return True
 
     def _pluto_rate_locked(self) -> int | None:
@@ -580,8 +600,11 @@ class GnuRadioBackend(SessionBackend):
         # device_type/mode stay as the operator's preferred choice for the
         # next connect (and in the saved settings); `connection` is what
         # says whether the direction is connected.
+        was_espdr = st.connection is not None and st.device_type == "espdr"
         st.connection = None
         self._save_settings()
+        if was_espdr:
+            await self._espdr_disconnected(direction)
         await self._sync_pluto_rate()
         await self._sync_shared_hackrf()
 
@@ -618,6 +641,12 @@ class GnuRadioBackend(SessionBackend):
             self._freq_before_fixed = freq_hz  # disconnected: for the next non-ADS-L mode
             self._save_settings()
             return
+        if st.device_type == "espdr" and st.connection is not None:
+            cls = (rx_devices if direction == "rx" else tx_devices).DEVICE_REGISTRY["espdr"]
+            low, high = cls.frequency_range_hz
+            if not low <= freq_hz <= high:
+                raise SessionError(f"{direction}: the ESP32-S3 covers {low / 1e6:g} .. {high / 1e6:g} MHz here",
+                                   code="freq_out_of_range", low=low / 1e6, high=high / 1e6)
         # Allowed while disconnected: kept and used by the next flowgraph build.
         st.freq_hz = freq_hz
         if st.tb is not None and not st.radio_freq:
@@ -725,9 +754,10 @@ class GnuRadioBackend(SessionBackend):
                 st, d = self._state(direction), saved.get(direction, {})
                 st.freq_hz = float(d.get("freq_hz", st.freq_hz))
                 st.mode = d.get("mode")
-                st.radio_freq = bool(d.get("radio_freq"))
-                if d.get("other_freq_hz") is not None:
-                    st.other_freq_hz = float(d["other_freq_hz"])
+                if d.get("family") in ("sdr", "13cm", "radio"):
+                    st.family = d["family"]
+                if isinstance(d.get("stash"), dict):
+                    st.stash = {str(k): float(v) for k, v in d["stash"].items()}
                 st.mode_params = dict(d.get("mode_params") or {})
                 st.device_type = d.get("device_type")
                 if d.get("connected") and st.device_type and st.mode:
@@ -755,7 +785,7 @@ class GnuRadioBackend(SessionBackend):
             direction: {
                 # While such a mode holds the tuner, the operator's frequency is the one to keep.
                 "freq_hz": self._freq_before_fixed if st is self.rx and self._freq_before_fixed is not None else st.freq_hz,
-                "radio_freq": st.radio_freq, "other_freq_hz": st.other_freq_hz,
+                "family": st.family, "stash": st.stash,
                 "mode": st.mode, "mode_params": st.mode_params,
                 "device_type": st.device_type,
                 "gains": {k: v for k, v in st.gains.items() if not (st is self.rx and k == self._fixed_gain_key)},
@@ -854,6 +884,8 @@ class GnuRadioBackend(SessionBackend):
                 logger.exception("shutdown_safe() failed during E-STOP")
         if self._hd_on_air:
             self._from_gr_thread(self._receive_again())  # not awaited: E-STOP never waits
+        if self.tx.device_type == "espdr":
+            self._espdr_estop()  # likewise
         await self._emit_event("estop", {})
         if was_keyed:
             await self._emit_event("unkeyed", {"mode": mode})
@@ -870,6 +902,8 @@ class GnuRadioBackend(SessionBackend):
             if device_type == "aioc":
                 tx_devices.DEVICE_REGISTRY[device_type].release(connection)  # no sound card needed for that
                 return
+            if device_type == "espdr":
+                return  # the chip ends a session by itself when no data arrives for half a second
             tb = PlutoTxFlowgraph(device_type=device_type, connection=connection, frequency=self.tx.freq_hz,
                                   mode=PlutoTxFlowgraph.MODE_FM, source=PlutoTxFlowgraph.SRC_MIC)
             tb.shutdown_safe()
@@ -905,10 +939,14 @@ class GnuRadioBackend(SessionBackend):
         tx["js8_armed"] = self._js8_armed()
         tx["power"] = _power_info(self.tx.tb) if self.tx.tb is not None else None
         tx["settings"] = self._tx_settings()
+        tx["prepare"] = self._espdr_snapshot()
+        if self._espdr_tx_selected():
+            tx["range_hz"] = _frequency_range(tx_devices.DEVICE_REGISTRY["espdr"])
         return {
             "tx": tx,
             "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked(),
-                   "paused": self._hd_on_air, "view_center_hz": self._view_center_hz()},
+                   "paused": self._hd_on_air or self._espdr_rx_paused(), "view_center_hz": self._view_center_hz(),
+                   "loading": self._espdr_rx_selected() and self._espdr_rx is None and self._espdr_switching == "rx"},
         }
 
     async def shutdown(self) -> None:
@@ -922,6 +960,7 @@ class GnuRadioBackend(SessionBackend):
             auto, self._js8_auto = self._js8_auto, None
             await auto.stop()
         await self._cancel_ft8("shutdown", device_safe=True)  # the flowgraph stops safely just below
+        self._espdr_tx_epoch += 1
         await self._cancel_js8("shutdown", device_safe=True)
         self._cancel_tx_tasks()
         self.keyed = False
@@ -933,6 +972,7 @@ class GnuRadioBackend(SessionBackend):
             except Exception:
                 logger.exception("flowgraph teardown failed during shutdown")
         self.tx.tb = self.rx.tb = None
+        await self._espdr_shutdown()  # after its receiver flowgraph
 
     def start_background_tasks(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -993,7 +1033,8 @@ class GnuRadioBackend(SessionBackend):
             raise SessionError(f"{mode.upper()} is not available on this server (see pluto-tx install-{script}.sh)",
                                code="not_available", mode=mode)
         st = self.rx
-        if self._hd_on_air:  # applied when the receiver gets the HackRF back
+        # applied when the receiver gets the HackRF back, or when the ESP32-S3's receiver firmware is loaded
+        if self._hd_on_air or (st.device_type == "espdr" and self._espdr_rx_address() is None):
             st.mode, st.mode_params = mode, dict(params)
             return
         async with self._rx_lock:
@@ -1069,7 +1110,8 @@ class GnuRadioBackend(SessionBackend):
         if mode == "jtty":
             self._jtty_state.new_generation()  # the new codec process counts its message ids from 1 again
         tb = AdvancedRxFlowgraph(
-            device_type=st.device_type, uri=st.connection, frequency=st.freq_hz,
+            device_type=st.device_type, uri=self._espdr_rx_address() if st.device_type == "espdr" else st.connection,
+            frequency=st.freq_hz,
             gain_mode=gain_mode, manual_gain_db=manual_gain_db, gain_values=gain_values,
             demod_mode=RX_DEMOD_MODES[mode],
             sample_rate=self._rx_sample_rate(mode),
@@ -1198,8 +1240,9 @@ class GnuRadioBackend(SessionBackend):
             await self._check_rig_ptt()
             try:
                 await self._check_adapters()
+                await self._check_espdr()
             except Exception:  # the next round tries again
-                logger.exception("checking the AIOC failed")
+                logger.exception("checking the adapters failed")
 
     async def _check_rig_ptt(self) -> None:
         tb = self.tx.tb
@@ -1236,9 +1279,13 @@ class GnuRadioBackend(SessionBackend):
                     rows, latest = probe.get_rows_since(-1)
                 generation = latest
                 span_hz = tb.sample_rate / probe.zoom
+                usable_hz = getattr(tb.device, "usable_bandwidth_hz", None)
                 for row in rows:
+                    offset_hz, shown_hz = probe.view_offset_hz, span_hz
+                    if usable_hz is not None:
+                        row, offset_hz, shown_hz = _crop_to_usable(row, offset_hz, span_hz, usable_hz)
                     await self._on_spectrum(SpectrumFrame(
-                        row=row, center_hz=tb.spectrum_center_hz() + probe.view_offset_hz, span_hz=span_hz, generation=generation,
+                        row=row, center_hz=tb.spectrum_center_hz() + offset_hz, span_hz=shown_hz, generation=generation,
                     ))
             except Exception:  # keep the loop alive across rebuilds
                 logger.exception("spectrum poll failed")
@@ -1804,12 +1851,17 @@ class GnuRadioBackend(SessionBackend):
             parked = self._shared_hackrf() and not self._hd_on_air
         if parked:
             half_duplex.register()
+        device_type = half_duplex.PARKED_TYPE if parked else st.device_type
+        if st.device_type == "espdr" and not self._espdr_ready:
+            esp32.register_parked()
+            device_type = esp32.PARKED_TYPE
         tb = PlutoTxFlowgraph(
-            device_type=half_duplex.PARKED_TYPE if parked else st.device_type, connection=st.connection, frequency=st.freq_hz,
+            device_type=device_type, connection=st.connection, frequency=st.freq_hz,
             mode=TX_MODES[mode], source=PlutoTxFlowgraph.SRC_MIC,
             # The server's own microphone is replaced below anyway. With an AIOC it must not even be opened: on a
-            # machine without another sound card it would be the AIOC's, which the receiver needs.
-            audio_device=None if st.device_type == "aioc" else "",
+            # machine without another sound card it would be the AIOC's, which the receiver needs. Likewise next to an
+            # ESP32-S3: its server often has no sound card but that one.
+            audio_device=None if st.device_type in ("aioc", "espdr") else "",
             meshcore_preset_index=(params or {}).get("preset", 0) if mode == "meshcore" else 0,
         )
         try:
@@ -1826,6 +1878,8 @@ class GnuRadioBackend(SessionBackend):
             tb.web_trx_mic_source = mic  # see _build_rx: connect() keeps no Python reference
             if st.device_type == "aioc":
                 tb.device.set_key_limit(self._tx_timeout_s + AIOC_KEY_LIMIT_MARGIN_S)
+            elif st.device_type == "espdr":
+                tb.device.set_key_limit(self._tx_timeout_s + esp32.KEY_LIMIT_MARGIN_S)
             # The slider always spans the device's whole range (Pluto: up to
             # 0 dB attenuation) -- unlike pluto-tx's GUI there's no separate
             # unlock; the safe default only applies after a restart (see
@@ -1954,6 +2008,8 @@ class GnuRadioBackend(SessionBackend):
                 await asyncio.shield(self._receive_again())
 
     async def _key_now(self) -> None:
+        if self.tx.device_type == "espdr" and (not self._espdr_ready or self._espdr_switching is not None):
+            raise SessionError("tx: prepare the ESP32-S3 for transmitting first", code="espdr_not_prepared")
         async with self._tx_lock:
             tb = self.tx.tb
             mode = self.tx.mode
@@ -2397,6 +2453,24 @@ def _rx_mode_available(mode: str) -> bool:
         return jtty_codec.available()
     return {"m17": RX_M17_AVAILABLE, "rade": RX_RADE_AVAILABLE, "dmr": RX_DMR_AVAILABLE,
             "dstar": RX_DSTAR_AVAILABLE, "c4fm": RX_C4FM_AVAILABLE}.get(mode, True)
+
+
+def _crop_to_usable(row, offset_hz: float, span_hz: float, usable_hz: float):
+    """The part of a spectrum row that a narrow device really receives. `row` covers span_hz around offset_hz (from the
+    device's frequency); -> (row, offset, span) of its overlap with +-usable_hz/2. A view beside it stays as it is."""
+    first = offset_hz - span_hz / 2
+    low, high = max(first, -usable_hz / 2), min(first + span_hz, usable_hz / 2)
+    bin_hz = span_hz / len(row)
+    i0, i1 = round((low - first) / bin_hz), round((high - first) / bin_hz)
+    if i1 - i0 < 2 or (i0, i1) == (0, len(row)):
+        return row, offset_hz, span_hz
+    return row[i0:i1], first + (i0 + i1) / 2 * bin_hz, (i1 - i0) * bin_hz
+
+
+def _frequency_family(device_type: str, device_cls) -> str:
+    if _frequency_range(device_cls) is None:
+        return "radio"
+    return "13cm" if device_type == "espdr" else "sdr"
 
 
 def _frequency_range(device_cls) -> list | None:

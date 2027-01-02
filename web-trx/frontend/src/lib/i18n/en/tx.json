@@ -138,5 +138,9 @@
   "dstar_suffix": "Suffix",
   "dstar_text": "Text (20 characters)",
   "c4fm_narrow": "Half deviation (narrow)",
-  "dv_call_needed": "Nothing is sent without a callsign in the station data."
+  "dv_call_needed": "Nothing is sent without a callsign in the station data.",
+  "prepare": "Prepare to transmit",
+  "back_to_rx": "Back to receiving",
+  "preparing": "ESP32-S3: loading the transmitter firmware (about 8 s) …",
+  "returning": "ESP32-S3: going back to receiving (about 8 s) …"
 }

@@ -56,13 +56,31 @@
       </div>
     {:else if tx.needsRearm}
       <button class="big rearm" onclick={() => app.rearm()}>{$t("tx.rearm")}</button>
-    {:else if tx.voice}
-      <button class="big ptt" class:keyed={tx.keyed} class:pending={tx.requested && !tx.keyed}
-        disabled={!tx.keyed && !tx.requested && !app.canPtt}
-        onpointerdown={down} onpointerup={up} onpointercancel={up} onlostpointercapture={up}
-        oncontextmenu={(e) => e.preventDefault()}>{pttLabel}</button>
+    {:else if !tx.prepared && tx.prepare.switching}
+      <div class="notice" role="status">
+        <span>{$t(tx.prepare.switching === "tx" ? "tx.preparing" : "tx.returning")}</span>
+      </div>
+    {:else if !tx.prepared && tx.voice}
+      <button class="big rearm" disabled={!app.txControls || app.linkLost} onclick={() => app.prepareTx(true)}>{$t("tx.prepare")}</button>
     {:else}
-      <TxMessage />
+      <div class="keys">
+        <div class="grow">
+          {#if tx.voice}
+            <button class="big ptt" class:keyed={tx.keyed} class:pending={tx.requested && !tx.keyed}
+              disabled={!tx.keyed && !tx.requested && !app.canPtt}
+              onpointerdown={down} onpointerup={up} onpointercancel={up} onlostpointercapture={up}
+              oncontextmenu={(e) => e.preventDefault()}>{pttLabel}</button>
+          {:else}
+            <TxMessage />
+          {/if}
+        </div>
+        {#if tx.needsPrepare}
+          <button class="switch" disabled={!app.txControls || tx.busy || tx.requested || app.linkLost}
+            onclick={() => app.prepareTx(!tx.prepare.prepared)}>
+            {$t(tx.prepare.prepared ? "tx.back_to_rx" : "tx.prepare")}
+          </button>
+        {/if}
+      </div>
     {/if}
     {#if tx.error}<div class="error-text">{tx.error}</div>{/if}
   </div>
@@ -138,6 +156,20 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+  }
+  .keys {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .switch {
+    flex: none;
+    max-width: 40%;
   }
   .big {
     width: 100%;
