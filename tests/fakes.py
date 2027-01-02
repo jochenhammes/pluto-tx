@@ -125,3 +125,17 @@ def run_to_end(tb, timeout_s=60):
         tb.stop()
         waiter.join()
         raise AssertionError(f"flowgraph not finished after {timeout_s} s")
+
+
+def pin_gui_look(test):
+    """For tests with limits in pixels: one style and one font size for the windows made from here on, whatever the
+    desktop's theme and font scaling are."""
+    from PyQt5 import QtWidgets
+    app = QtWidgets.QApplication.instance()
+    old = app.font()
+    font = app.font()
+    font.setFamily("DejaVu Sans")
+    font.setPixelSize(12)  # Qt's usual 9 pt at 96 dpi
+    app.setStyle("Fusion")
+    app.setFont(font)
+    test.addCleanup(app.setFont, old)

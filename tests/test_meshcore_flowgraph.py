@@ -420,6 +420,8 @@ class GuiTests(unittest.TestCase):
 
     def test_rx_gui_layout_is_narrow_and_tables_use_the_free_height(self):
         from pluto_advanced_rx import gui
+        from tests import fakes
+        fakes.pin_gui_look(self)
         w = gui.MainWindow("")
         w.show()
         self.addCleanup(w.close)

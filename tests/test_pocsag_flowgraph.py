@@ -266,6 +266,8 @@ class GuiTests(unittest.TestCase):
 
     def test_rx_gui_group_is_narrow_and_the_status_line_wraps(self):
         from pluto_advanced_rx import gui
+        from tests import fakes
+        fakes.pin_gui_look(self)
         w = gui.MainWindow("")
         w.show()
         self.addCleanup(w.close)
@@ -275,7 +277,8 @@ class GuiTests(unittest.TestCase):
                                       "1 damaged hidden (most batches carry no call: idle keep-alive)")
         self.app.processEvents()
         self.assertLess(w.pocsag_group_widget.minimumSizeHint().width(), 450)             # was ~760 px
-        self.assertGreater(w.pocsag_signal_label.height(), 30)                              # wrapped onto several lines
+        label = w.pocsag_signal_label
+        self.assertGreater(label.height(), 1.5 * label.fontMetrics().height())              # wrapped onto several lines
         self.assertGreater(w.pocsag_charset_checkbox.geometry().y(), w.pocsag_interp_combo.geometry().y())
 
     def test_rx_gui_table_and_rerender(self):

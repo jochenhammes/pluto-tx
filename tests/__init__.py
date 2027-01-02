@@ -1,6 +1,11 @@
 import gc
+import os
 import sys
 import unittest
+
+# Several window tests have limits in pixels; a desktop's larger fonts break them. Takes effect because this
+# package is imported before the first QApplication is made.
+os.environ["QT_FONT_DPI"] = "96"
 
 # The window tests close their windows and drop them. Their reference cycles are then freed whenever Python's
 # collector happens to run -- also in the middle of building the next window, where Qt trips over the half
