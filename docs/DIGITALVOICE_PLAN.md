@@ -40,7 +40,18 @@ Empfängerton per Hüllkurve mit dem Original verglichen, 1,0 = gleich):
 Dabei gefunden und behoben: Der erste Slow-Data-Text war oft um ein Bit falsch (er wird jetzt erst angezeigt, wenn er
 zweimal gleich kam), und bei `--json` standen `U`/`O`-Marken von GNU Radio vor Ereigniszeilen.
 
-**Offen:** die übrigen [Funktests](#funktests) (C4FM, Erkennung); ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+**C4FM über Funk** (gleicher Stand und Aufbau):
+
+| Test | Ergebnis |
+|---|---|
+| Pluto → HackRF | ja: Rufzeichen und Ziel, Sprache 0,94 |
+| HackRF → Pluto (10 dB) | ja, 0,94 |
+| Verstimmung | ±1 und ±2 kHz alles (0,91–0,93); +3 kHz ja; −3 kHz Sprache zerstört, Ziel fehlt; ±4 kHz nichts |
+| `--narrow`, Pluto → HackRF | ja, 0,90 |
+
+Der Empfang brauchte dabei 100–220 % eines Prozessorkerns (D-STAR und C4FM; nicht mit FM verglichen).
+
+**Offen:** die [Funktests](#funktests) der Erkennung; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
 Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
 
 ## Auftrag und Freigaben

@@ -1,7 +1,7 @@
 ## Digitale Sprache: DMR, D-STAR, C4FM, experimentell (Entwurf für die nächsten Release-Notes)
 
 - **DMR im Direktmodus:** Empfangen und senden mit Sprache, geprüft mit einem OpenGD77-Funkgerät an Pluto und HackRF. Kein Relaisbetrieb.
-- **D-STAR und C4FM (System Fusion, DN):** Empfangen und senden mit Sprache und Rufzeichen. Geprüft mit synthetischen Signalen, Aufnahmen und dsd-neo; D-STAR auch über Funk zwischen Pluto und HackRF, C4FM noch nicht. **Keins von beiden mit passenden Funkgeräten.**
+- **D-STAR und C4FM (System Fusion, DN):** Empfangen und senden mit Sprache und Rufzeichen. Geprüft mit synthetischen Signalen, Aufnahmen und dsd-neo; beide auch über Funk zwischen Pluto und HackRF. **Keins von beiden mit passenden Funkgeräten.**
 - **Erkennung der Betriebsart:** Passt das Signal nicht zur gewählten Art (DMR, D-STAR, C4FM, M17), bieten Web-TRX und `pluto-advanced-rx` das Umschalten an.
 - In `pluto-tx`, `pluto-advanced-rx`, `pluto-cli` und Web-TRX.
 - **Installation nur aus dem Checkout** mit `./install.sh digital` (`dmr` geht weiter), nicht in `--all` und nicht im `.deb` (GPL-3.0-only, AMBE-Patente). Wer `dmr` schon installiert hatte: einmal `./install.sh digital`.
