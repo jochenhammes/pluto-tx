@@ -11,13 +11,26 @@ RATE = 2_500_000
 POCSAG = txf.PlutoTxFlowgraph.MODE_POCSAG
 
 
+def let_burst_through(fg, timeout_s=60):
+    """Waits until the whole call is in the fake sink. Nothing paces it there, and a busy machine needs longer than
+    the call is long."""
+    deadline, received = time.monotonic() + timeout_s, -1
+    while time.monotonic() < deadline:
+        time.sleep(0.3)
+        now = fg.device.sink.nitems_read(0)
+        if fg.pocsag_source.nitems_written(0) >= len(fg._pocsag_audio) and now == received:
+            return
+        received = now
+    raise AssertionError(f"the call was not sent within {timeout_s} s")
+
+
 def tx_iq(baud, text, ric=1234567, function=3, kind="alpha", charset="ascii"):
     fg = txf.PlutoTxFlowgraph(device_type="fake", mode=POCSAG, pocsag_text=text, pocsag_baud=baud,
                               pocsag_ric=ric, pocsag_function=function, pocsag_kind=kind, pocsag_charset=charset)
     fg.start()
     time.sleep(0.4)
     fg.key_ptt()
-    time.sleep(fg.pocsag_hold_s + 0.2)
+    let_burst_through(fg)
     fg.unkey_ptt()
     fg.stop()
     fg.wait()
