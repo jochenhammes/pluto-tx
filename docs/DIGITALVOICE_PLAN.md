@@ -5,6 +5,74 @@ Installer für DMR, D-STAR und C4FM, und eine **Erkennung der Betriebsart** in W
 
 Dieses Dokument ist der Auftrag. Es ist so geschrieben, dass die lokale Session ohne Rückfragen durcharbeiten kann.
 
+## Stand (2027-01-01, Branch `dstar-c4fm`)
+
+Auf Wunsch des Nutzers hat eine Cloud-Session die Phasen 1 bis 4 gebaut; die lokale Session übernimmt die Funktests.
+
+**Fertig und ohne Funk geprüft:** gemeinsamer Installer, D-STAR und C4FM DN (Senden und Empfang), Erkennung der
+Betriebsart, Flowgraphs, `pluto-cli`, beide Qt-Apps, Web-TRX 2.0 (de/en).
+
+Messwerte:
+
+- D-STAR: Rundlauf mit Rauschen (bis 8 dB), invertiert und mit 20 ppm Taktfehler; die drei Aufnahmen dekodieren
+  durchgehend (Rufzeichen, Text, Position). `dsd-neo` dekodiert unsere Aussendung ohne Header- und Sprachfehler.
+- C4FM: alle Rahmen der IQ-Aufnahme dekodieren (FICH und Rufzeichen mit gültiger Prüfsumme), die Sprache ohne
+  Bitfehler und bis auf höchstens 2 Bit gleich wie bei `dsd-neo`.
+- Erkennung: jede der vier Arten aus synthetischen Signalen erkannt, D-STAR und C4FM auch auf den Aufnahmen; nichts
+  in 15 Minuten Rauschen und bei FM.
+
+**Polarität D-STAR:** Eine **1 ist die höhere Frequenz** (in diesem Dokument früher offen bzw. anders angenommen). Belegt
+durch MMDVM (`TXInvert=1`, mit dem auch DMR und C4FM richtig herauskommen) und die Aufnahmen. Was DSD „nicht
+invertiert“ nennt, ist das Gegenteil. Der Empfänger nimmt beide Richtungen.
+
+**D-STAR über Funk** (lokale Session, 2027-01-02, Stand 8569a57, 433,450 MHz, Pluto −30 dB bzw. HackRF VGA 10;
+Empfängerton per Hüllkurve mit dem Original verglichen, 1,0 = gleich):
+
+| Test | Ergebnis |
+|---|---|
+| Pluto → HackRF | ja: Rufzeichen, Text, Sprache 0,93 |
+| HackRF → Pluto | ja (0,93–0,94), aber nicht zuverlässig: bei 10 und 30 dB je 3 von 5 Läufen gescheitert (siehe unten) |
+| Verstimmung (HackRF-Empfang) | ±1 und ±2 kHz alles; −3 kHz Sprache zerstört, +3 kHz Kopf verpasst; ±4 kHz nichts |
+| drei Durchgänge in einer Sitzung | ja |
+| DMR-Gegenprobe Pluto → HackRF | ja |
+| D-STAR-Funkgerät | nicht möglich, keins vorhanden |
+
+Dabei gefunden und behoben: Der erste Slow-Data-Text war oft um ein Bit falsch (er wird jetzt erst angezeigt, wenn er
+zweimal gleich kam), und bei `--json` standen `U`/`O`-Marken von GNU Radio vor Ereigniszeilen.
+
+**C4FM über Funk** (gleicher Stand und Aufbau):
+
+| Test | Ergebnis |
+|---|---|
+| Pluto → HackRF | ja: Rufzeichen und Ziel, Sprache 0,94 |
+| HackRF → Pluto (10 dB) | ja, 0,94 |
+| Verstimmung | ±1 und ±2 kHz alles (0,91–0,93); +3 kHz ja; −3 kHz Sprache zerstört, Ziel fehlt; ±4 kHz nichts |
+| `--narrow`, Pluto → HackRF | ja, 0,90 |
+
+Die Prozessorlast des Pluto-Empfangs ist bei D-STAR und C4FM dieselbe wie bei FM (rund 230 % eines Kerns).
+
+**Aussetzer beim Pluto-Empfang** (Nachtrag; die frühere Deutung „bei 30 dB übersteuert“ war falsch): Von 12 Läufen
+bei 10 dB scheiterten 6, davon 5 mit `O` während der Aussendung; alle gelungenen ohne. Die Pluto-Quelle verliert also
+Abtastwerte. Ein Verlust kostete 33 bis 133 von 292 Sprachblöcken, oft kam der Ruf ein zweites Mal. Das lag zum großen
+Teil am Empfänger, der das Synchronwort nur am erwarteten Platz suchte. Er findet es jetzt im ganzen Rahmen wieder
+(D-STAR und C4FM): mit herausgeschnittenen Stücken von 10 bis 600 ms gehen zusätzlich höchstens 0,3 s verloren, meist
+unter 0,1 s, und der Ruf erscheint einmal. Das ist nachgestellt, noch nicht über Funk geprüft. Die Verluste selbst
+bleiben, ebenso ein Fehlschlag ohne `O`, dessen Ursache offen ist.
+
+**Erkennung über Funk** (Stand wie ce5fe89):
+
+| Test | Ergebnis |
+|---|---|
+| `rx fm`, gesendet D-STAR / C4FM / DMR / M17 | erkannt nach 0,75 / 0,42 / 0,37 / 0,38 s; bei FM nichts |
+| `rx c4fm` | 0,76 / 0,42 / 0,43 / 0,28 s; bei FM nichts |
+| falsche Art | nie; Rücknahme 1,3–2,1 s nach Ende |
+| Rauschen, 2 × 3 min (`rx fm`, `rx dstar`) | nichts |
+| Web-TRX ohne Senden | D-STAR und C4FM wählbar, Felder da, Hinweis und „Umschalten“ gehen |
+| Web-TRX, HackRF-Empfang | bei 2 von 15 Durchgängen ging der Kopf verloren („D-STAR ?“ mit Text) |
+
+**Offen:** die Aussetzer über Funk nachprüfen; ob ein echtes D-STAR- oder C4FM-Gerät die Aussendung annimmt; das private
+Sicherungs-Repository `dmr-decoder` nachziehen (Phase 5); C4FM VW und V/D Mode 1.
+
 ## Auftrag und Freigaben
 
 - **Sendefreigabe ist erteilt** (Nutzer, 2027-01-01), für die Tests dieses Plans, im Rahmen von [Senden](#senden).

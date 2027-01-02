@@ -33,6 +33,9 @@ from . import dcs
 from . import devices
 from . import digitext
 from . import dmr_codec
+from . import dstar_codec
+from . import ysf_codec
+from . import dv_voice
 from . import dynamics
 from . import emphasis
 from . import filebroadcast
@@ -143,10 +146,12 @@ def _opposite_chirp(audio, drift_hz_s, rate):
     return (analytic * np.exp(-1j * np.pi * drift_hz_s * t * t)).real.astype(np.float32)
 
 
-# DMR (direct mode) is optional: from-source build (./install.sh dmr) of the channel coder and mbelib-neo's AMBE+2.
+# DMR (direct mode) is optional: from-source build (./install.sh digital) of the channel coder and mbelib-neo's AMBE+2.
 DMR_AVAILABLE = dmr_codec.DMR_TX_AVAILABLE
-if DMR_AVAILABLE:
-    from .dmr import DmrEncoder
+# D-STAR needs the same library for its speech; its framing and modulation are Python (dstar_codec.py).
+DSTAR_AVAILABLE = C4FM_AVAILABLE = dv_voice.VOICE_AVAILABLE  # likewise C4FM (ysf_codec.py)
+if DMR_AVAILABLE or DSTAR_AVAILABLE:
+    from .dv_block import DvEncoder
 
 
 class PlutoTxFlowgraph(gr.top_block):
@@ -170,11 +175,14 @@ class PlutoTxFlowgraph(gr.top_block):
     MODE_JS8 = 15
     MODE_APRS = 16
     MODE_JTTY = 17
-    MODE_DMR = 18  # direct mode (simplex), see pluto_tx/dmr.py
+    MODE_DMR = 18  # direct mode (simplex), see pluto_tx/dmr_codec.py
+    MODE_DSTAR = 19  # digital voice (DV), see pluto_tx/dstar_codec.py
+    MODE_C4FM = 20  # System Fusion, digital narrow, see pluto_tx/ysf_codec.py
+    DV_MODES = (MODE_DMR, MODE_DSTAR, MODE_C4FM)  # digital voice: bursts or a stream of their own, RF up until the end is sent
     # The names the CLI and TxDevice.supported_modes use for the modes.
     _aprs_last_sent = -1e9  # per process, across rebuilt flowgraphs, so a rebuild does not hide how recent the last one was
     MODE_NAMES = {0: "fm", 1: "ssb", 2: "m17", 3: "freedv", 4: "rade", 5: "digitext", 6: "filebroadcast", 7: "psk31", 8: "baseband",
-                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty", 18: "dmr"}
+                  9: "rtty", 10: "meshtastic", 11: "lsb", 12: "pocsag", 13: "meshcore", 14: "ft8", 15: "js8", 16: "aprs", 17: "jtty", 18: "dmr", 19: "dstar", 20: "c4fm"}
 
     def __init__(self, device_type="pluto", connection=None, frequency=config.DEFAULT_FREQUENCY,
                  power_ceiling=None, audio_device="",
@@ -202,7 +210,11 @@ class PlutoTxFlowgraph(gr.top_block):
                  meshcore_recipient_hex="",
                  js8_frames=None, js8_submode=js8_phy.NORMAL, js8_tone_hz=config.JS8_DEFAULT_TONE_HZ,
                  dmr_source_id=0, dmr_destination_id=dmr_codec.DEFAULT_TALKGROUP,
-                 dmr_color_code=dmr_codec.DEFAULT_COLOR_CODE, dmr_group=True, dmr_callsign=""):
+                 dmr_color_code=dmr_codec.DEFAULT_COLOR_CODE, dmr_group=True, dmr_callsign="",
+                 dstar_callsign="", dstar_ur=dstar_codec.CQ, dstar_rpt1=dstar_codec.DIRECT, dstar_rpt2=dstar_codec.DIRECT,
+                 dstar_suffix="", dstar_text="",
+                 c4fm_callsign="", c4fm_destination=ysf_codec.DEFAULT_DESTINATION, c4fm_downlink="", c4fm_uplink="",
+                 c4fm_dgid=0, c4fm_narrow=False):
         super().__init__("PlutoTxFlowgraph")
 
         device_cls = devices.DEVICE_REGISTRY[device_type]
@@ -220,8 +232,8 @@ class PlutoTxFlowgraph(gr.top_block):
         self.target_power = power_ceiling
         self._keyed = False
         self._m17_ending = False  # True during the brief EOT tail after unkey_ptt() in M17 mode
-        self._dmr_ending = False  # the same in DMR mode: the end of the superframe and the terminator
-        self.dmr_tail_id = 0      # counts the releases, for a timer that finishes a tail
+        self._dv_ending = False  # the same in the digital voice modes (DV_MODES): the end of the call
+        self.dv_tail_id = 0      # counts the releases, for a timer that finishes a tail
         self._rade_ending = False  # True during the brief EOO tail after unkey_ptt() in RADE mode (if enabled)
         self._rade_eoo_source = None
         self.rade_eoo_enabled = False  # off by default -- see unkey_ptt()'s RADE branch; needs its own
@@ -236,8 +248,10 @@ class PlutoTxFlowgraph(gr.top_block):
             mode = self.MODE_FM
         if mode == self.MODE_FREEDV and not FREEDV_AVAILABLE:
             mode = self.MODE_FM
-        if mode == self.MODE_DMR and (not DMR_AVAILABLE or device_cls.is_audio_only()):
-            mode = self.MODE_FM  # 4FSK needs the I/Q of an RF device
+        if mode in self.DV_MODES and (device_cls.is_audio_only()
+                                      or not {self.MODE_DMR: DMR_AVAILABLE, self.MODE_DSTAR: DSTAR_AVAILABLE,
+                                              self.MODE_C4FM: C4FM_AVAILABLE}[mode]):
+            mode = self.MODE_FM  # 4FSK and GMSK need the I/Q of an RF device
         if mode == self.MODE_RADE and not RADE_AVAILABLE:
             mode = self.MODE_FM
         if mode == self.MODE_FT8 and not FT8_AVAILABLE:
@@ -500,21 +514,21 @@ class PlutoTxFlowgraph(gr.top_block):
                 taps=[], fractional_bw=0.4,
             )
 
-        # --- DMR branch (optional, ./install.sh dmr): speech straight from ptt_mute like M17 (a vocoder wants no
-        # compressor ahead of it), only the audio gain, direct mode 4FSK bursts out, the gaps without a carrier.
-        self.dmr_encoder = None
+        # --- Digital voice branches (optional, ./install.sh digital): speech straight from ptt_mute like M17 (a vocoder
+        # wants no compressor ahead of it), only the audio gain, then the mode's own 48 kHz baseband -- DMR's bursts
+        # with the gaps without a carrier, D-STAR's GMSK. self.dv_branches: mode -> (gain, audio resampler, encoder,
+        # resampler to the device's rate), also as attributes dmr_gain, ..., dstar_tx_resampler.
+        self.dmr_encoder = self.dstar_encoder = self.c4fm_encoder = None
+        self.dv_branches = {}
         if DMR_AVAILABLE:
-            self.dmr_gain = blocks.multiply_const_ff(config.DEFAULT_NF_GAIN)  # set_nf_gain()
-            self.dmr_audio_resampler = filter.rational_resampler_fff(
-                interpolation=1, decimation=config.AUDIO_RATE // dmr_codec.AUDIO_RATE, taps=[], fractional_bw=0.4,
-            )
-            self.dmr_encoder = DmrEncoder()
+            self._build_dv_branch(self.MODE_DMR, "dmr", dmr_codec.DmrTransmitter(), quad_rate)
             self.set_dmr_call(dmr_source_id, dmr_destination_id, dmr_color_code, dmr_group, dmr_callsign)
-            g_dmr = math.gcd(quad_rate, dmr_codec.SAMPLE_RATE)
-            self.dmr_tx_resampler = filter.rational_resampler_ccf(
-                interpolation=quad_rate // g_dmr, decimation=dmr_codec.SAMPLE_RATE // g_dmr,
-                taps=[], fractional_bw=0.4,
-            )
+        if DSTAR_AVAILABLE:
+            self._build_dv_branch(self.MODE_DSTAR, "dstar", dstar_codec.DstarTransmitter(), quad_rate)
+            self.set_dstar_call(dstar_callsign, dstar_ur, dstar_rpt1, dstar_rpt2, dstar_suffix, dstar_text)
+        if C4FM_AVAILABLE:
+            self._build_dv_branch(self.MODE_C4FM, "c4fm", ysf_codec.YsfTransmitter(), quad_rate)
+            self.set_c4fm_call(c4fm_callsign, c4fm_destination, c4fm_downlink, c4fm_uplink, c4fm_dgid, c4fm_narrow)
 
         # --- FreeDV 2020/2020B branch (optional, only if libcodec2 has
         # 2020/2020B support -- see FREEDV_AVAILABLE above). Also bypasses
@@ -1124,8 +1138,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self._null_sink_selector = blocks.null_sink(gr.sizeof_gr_complex)
         if M17_AVAILABLE:
             self._null_sink_m17 = blocks.null_sink(gr.sizeof_gr_complex)
-        if DMR_AVAILABLE:
-            self._null_sink_dmr = blocks.null_sink(gr.sizeof_gr_complex)
+        self._null_sinks_dv = {mode: blocks.null_sink(gr.sizeof_gr_complex) for mode in self.dv_branches}
         if FREEDV_AVAILABLE:
             self._null_sink_freedv = blocks.null_sink(gr.sizeof_gr_complex)
         if RADE_AVAILABLE:
@@ -1254,10 +1267,10 @@ class PlutoTxFlowgraph(gr.top_block):
             self.connect(self.m17_rrc, self.m17_fm_mod)
             self.connect(self.m17_fm_mod, self.m17_tx_resampler)
 
-        if DMR_AVAILABLE:
-            self.connect(self.ptt_mute, self.dmr_gain, self.dmr_audio_resampler)
-            self.connect(self.dmr_audio_resampler, self.dmr_encoder)
-            self.connect(self.dmr_encoder, self.dmr_tx_resampler)
+        for gain, audio_resampler, encoder, tx_resampler in self.dv_branches.values():
+            self.connect(self.ptt_mute, gain, audio_resampler)
+            self.connect(audio_resampler, encoder)
+            self.connect(encoder, tx_resampler)
 
         if FREEDV_AVAILABLE:
             # Taps ptt_mute directly -- see the FreeDV branch construction
@@ -1369,8 +1382,8 @@ class PlutoTxFlowgraph(gr.top_block):
                      self.MODE_LSB: self.mode_selector}
         if M17_AVAILABLE:
             producers[self.MODE_M17] = self.m17_tx_resampler
-        if DMR_AVAILABLE:
-            producers[self.MODE_DMR] = self.dmr_tx_resampler
+        for mode, branch in self.dv_branches.items():
+            producers[mode] = branch[3]
         if FREEDV_AVAILABLE:
             producers[self.MODE_FREEDV] = self.freedv_ssb_resampler
         if RADE_AVAILABLE:
@@ -1395,8 +1408,9 @@ class PlutoTxFlowgraph(gr.top_block):
             return self._null_sink_selector
         if M17_AVAILABLE and producer is self.m17_tx_resampler:
             return self._null_sink_m17
-        if DMR_AVAILABLE and producer is self.dmr_tx_resampler:
-            return self._null_sink_dmr
+        for mode, branch in self.dv_branches.items():
+            if producer is branch[3]:
+                return self._null_sinks_dv[mode]
         if FREEDV_AVAILABLE and producer is self.freedv_ssb_resampler:
             return self._null_sink_freedv
         if RADE_AVAILABLE and producer is self.rade_tx_resampler:
@@ -1462,7 +1476,7 @@ class PlutoTxFlowgraph(gr.top_block):
         self.connect(gain_block, self._soundcard_sink)
 
     def set_mode(self, mode: int):
-        self.finish_unkey_dmr()  # no tail may put the next mode's signal on the air
+        self.finish_unkey_dv()  # no tail may put the next mode's signal on the air
         self._restore_rade_path()
         prev_mode = self.mode
         producers = self._tx_gain_producer_map()
@@ -1509,7 +1523,7 @@ class PlutoTxFlowgraph(gr.top_block):
         if mode in (self.MODE_M17, self.MODE_FREEDV, self.MODE_RADE, self.MODE_DIGITEXT,
                     self.MODE_PSK31, self.MODE_RTTY, self.MODE_FILEBROADCAST, self.MODE_BASEBAND,
                     self.MODE_MESHTASTIC, self.MODE_MESHCORE, self.MODE_POCSAG, self.MODE_FT8,
-                    self.MODE_JS8, self.MODE_APRS, self.MODE_JTTY, self.MODE_DMR):
+                    self.MODE_JS8, self.MODE_APRS, self.MODE_JTTY) + self.DV_MODES:
             return  # all nine bypass the NF filter/dynamics chain entirely, nothing to retap
 
         sideband_mode = mode in (self.MODE_SSB, self.MODE_LSB)
@@ -2062,15 +2076,41 @@ class PlutoTxFlowgraph(gr.top_block):
         if self.dmr_encoder is not None:
             self.dmr_encoder.transmitter.set_call(source_id, destination_id, color_code, group, callsign)
 
-    @property
-    def dmr_done(self) -> bool:
-        """The terminator of the last DMR call has left the encoder (it is still on its way through the buffers)."""
-        return self.dmr_encoder is None or self.dmr_encoder.transmitter.done
+    def set_dstar_call(self, my: str, ur: str = dstar_codec.CQ, rpt1: str = dstar_codec.DIRECT,
+                       rpt2: str = dstar_codec.DIRECT, suffix: str = "", text: str = ""):
+        """The D-STAR header and text, from the next PTT press on. Without `my`, key_ptt() refuses.
+        Raises ValueError for a field that does not fit."""
+        if self.dstar_encoder is not None:
+            self.dstar_encoder.transmitter.set_call(my, ur, rpt1, rpt2, suffix, text)
+
+    def set_c4fm_call(self, my: str, destination: str = ysf_codec.DEFAULT_DESTINATION, downlink: str = "",
+                      uplink: str = "", dgid: int = 0, narrow: bool = False):
+        """The C4FM callsigns and DG-ID, from the next PTT press on. Without `my`, key_ptt() refuses.
+        Raises ValueError for a field that does not fit."""
+        if self.c4fm_encoder is not None:
+            self.c4fm_encoder.transmitter.set_call(my, destination, downlink, uplink, dgid, narrow)
+
+    def _build_dv_branch(self, mode, name, transmitter, quad_rate):
+        gain = blocks.multiply_const_ff(config.DEFAULT_NF_GAIN)  # set_nf_gain()
+        audio_resampler = filter.rational_resampler_fff(
+            interpolation=1, decimation=config.AUDIO_RATE // dv_voice.AUDIO_RATE, taps=[], fractional_bw=0.4)
+        encoder = DvEncoder(transmitter, f"{name}_encoder")
+        g = math.gcd(quad_rate, dmr_codec.SAMPLE_RATE)  # 48 kHz in every digital voice mode
+        tx_resampler = filter.rational_resampler_ccf(
+            interpolation=quad_rate // g, decimation=dmr_codec.SAMPLE_RATE // g, taps=[], fractional_bw=0.4)
+        self.dv_branches[mode] = (gain, audio_resampler, encoder, tx_resampler)
+        for attribute, block in zip(("gain", "audio_resampler", "encoder", "tx_resampler"), self.dv_branches[mode]):
+            setattr(self, f"{name}_{attribute}", block)
 
     @property
-    def dmr_ending(self) -> bool:
-        """Released in DMR mode, the end of the call is still on the air."""
-        return self._dmr_ending
+    def dv_done(self) -> bool:
+        """The end of the last digital voice call has left its encoder (it is still on its way through the buffers)."""
+        return all(branch[2].transmitter.done for branch in self.dv_branches.values())
+
+    @property
+    def dv_ending(self) -> bool:
+        """Released in a digital voice mode, the end of the call is still on the air."""
+        return self._dv_ending
 
     def set_freedv_callsign(self, callsign: str):
         self.freedv_callsign = callsign
@@ -2448,8 +2488,8 @@ class PlutoTxFlowgraph(gr.top_block):
 
     def set_nf_gain(self, gain: float):
         self.nf_gain.set_k(gain)
-        if self.dmr_encoder is not None:
-            self.dmr_gain.set_k(gain)
+        for branch in self.dv_branches.values():
+            branch[0].set_k(gain)
 
     def set_gate_enabled(self, enabled: bool):
         # pwr_squelch_ff has no enable/disable API -- bypass by dropping the
@@ -2578,11 +2618,11 @@ class PlutoTxFlowgraph(gr.top_block):
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))
         else:
             self.device.select_mode(self.MODE_NAMES.get(self.mode, ""))  # the ESP32-S3 sends some modes one way, others another
-        if self.mode == self.MODE_DMR and not self.dmr_encoder.transmitter.ready:
-            raise ValueError(dmr_codec.NO_ID)  # refused before any RF action
+        if self.mode in self.DV_MODES:
+            self.dv_branches[self.mode][2].transmitter.check_ready()  # refused (ValueError) before any RF action
         self._m17_ending = False
         self._rade_ending = False
-        self._dmr_ending = False
+        self._dv_ending = False
         self._restore_rade_path()  # keyed again while the End-of-Over tail was still on the air
         if self.mode == self.MODE_MESHTASTIC and self._meshtastic_pending is None:
             ok, message, _info = self.prepare_meshtastic_tx()
@@ -2801,8 +2841,8 @@ class PlutoTxFlowgraph(gr.top_block):
             self._meshcore_busy_until = now + self.meshcore_hold_s
             self._meshcore_duty.record(airtime_s, now)
             self.lora_encoder.send_payload_bytes(packet)
-        if self.mode == self.MODE_DMR:
-            self.dmr_encoder.transmitter.start()  # with the RF path open, so that no header is lost
+        if self.mode in self.DV_MODES:
+            self.dv_branches[self.mode][2].transmitter.start()  # with the RF path open, so that no header is lost
         self._keyed = True
         if self.mode == self.MODE_POCSAG:
             self._pocsag_start_source()
@@ -2964,12 +3004,12 @@ class PlutoTxFlowgraph(gr.top_block):
             self.ptt_mute.set_k(0.0)
             self.m17_coder.post(_pmt.intern("transmission_control"), _pmt.intern("EOT"))
             self._m17_ending = True
-        elif self.mode == self.MODE_DMR:
-            # Like M17: the microphone is muted at once, RF stays up until finish_unkey_dmr().
+        elif self.mode in self.DV_MODES:
+            # Like M17: the microphone is muted at once, RF stays up until finish_unkey_dv().
             self.ptt_mute.set_k(0.0)
-            self.dmr_encoder.transmitter.end()
-            self._dmr_ending = True
-            self.dmr_tail_id += 1
+            self.dv_branches[self.mode][2].transmitter.end()
+            self._dv_ending = True
+            self.dv_tail_id += 1
         elif self.mode == self.MODE_RADE and self.rade_eoo_enabled:
             self.ptt_mute.set_k(0.0)
             eoo_iq = self.rade_encoder.send_eoo()
@@ -3017,19 +3057,20 @@ class PlutoTxFlowgraph(gr.top_block):
         self._m17_ending = False
         self._keyed = False
 
-    def finish_unkey_dmr(self):
-        """Called by the GUI or CLI once dmr_done and config.DMR_DRAIN_S have passed after unkey_ptt() in DMR mode
-        (or after config.DMR_TAIL_TIMEOUT_S at the latest). No-op if no tail is pending."""
-        if not self._dmr_ending:
+    def finish_unkey_dv(self):
+        """Called by the GUI or CLI once dv_done and config.DV_DRAIN_S have passed after unkey_ptt() in a digital
+        voice mode (or after config.DV_TAIL_TIMEOUT_S at the latest). No-op if no tail is pending."""
+        if not self._dv_ending:
             return
         self.tx_gain.set_k(0.0 + 0j)
         stage = self.device.primary_stage
         self.device.set_power(stage.name, stage.off_value)
         self.device.post_unkey()
-        self.dmr_encoder.transmitter.abort()
+        for branch in self.dv_branches.values():
+            branch[2].transmitter.abort()
         if not self.device.supports_persistent_sink:
             self._rebuild_device_sink()
-        self._dmr_ending = False
+        self._dv_ending = False
         self._keyed = False
 
     def finish_unkey_rade(self):
@@ -3101,7 +3142,7 @@ class PlutoTxFlowgraph(gr.top_block):
         try:
             self.unkey_ptt()
             self.finish_unkey_m17()
-            self.finish_unkey_dmr()
+            self.finish_unkey_dv()
             self.finish_unkey_rade()
         except Exception as e:  # noqa: BLE001 -- nothing may keep the caller from forcing the safe state
             print(f"WARNING: unkeying failed, turning the transmitter off: {e}", file=sys.stderr)
@@ -3112,7 +3153,7 @@ class PlutoTxFlowgraph(gr.top_block):
                     step()
                 except Exception as step_error:  # noqa: BLE001
                     print(f"WARNING: {step_error}", file=sys.stderr)
-            self._keyed = self._m17_ending = self._rade_ending = self._dmr_ending = False
+            self._keyed = self._m17_ending = self._rade_ending = self._dv_ending = False
 
     def shutdown_safe(self):
         """Stop the flowgraph and force the TX chain dark. Safe to call more than once."""

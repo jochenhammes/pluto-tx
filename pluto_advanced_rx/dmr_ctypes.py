@@ -1,5 +1,5 @@
-"""ctypes wrapper around libplutodmr.so: the DMR decoder of kbeckmann/esp32-multiband-sdr (GPL-3.0-only) with
-mbelib-neo for the AMBE+2 speech, built by ./install.sh dmr (see scripts/install/dmr_wrap.c). Receive only:
+"""ctypes wrapper around libplutodv.so: the DMR decoder of kbeckmann/esp32-multiband-sdr (GPL-3.0-only) with
+mbelib-neo for the AMBE+2 speech, built by ./install.sh digital (see scripts/install/dmr_wrap.c). Receive only:
 direct mode and repeaters, both timeslots, voice of one call at a time, call IDs, talker alias, text messages and
 positions. Encrypted calls are reported, not decoded.
 
@@ -44,7 +44,7 @@ def _bind(lib):
 
 def _load():
     global _lib, DMR_AVAILABLE
-    for name in paths.library_candidates("libplutodmr.so"):
+    for name in paths.digital_voice_candidates():
         try:
             lib = ctypes.CDLL(name)
             _bind(lib)

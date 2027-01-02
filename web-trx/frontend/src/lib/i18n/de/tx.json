@@ -134,5 +134,9 @@
   "ptt_hold_touch": "PTT — halten zum Senden",
   "tx_only": "Waterfall Writer: nur Senden, der Empfänger bleibt, wie er ist.",
   "stage_off_on_connect": "aus bei jedem neuen Verbinden",
-  "dcs_inverted": "DCS invertiert"
+  "dcs_inverted": "DCS invertiert",
+  "dstar_suffix": "Zusatz",
+  "dstar_text": "Text (20 Zeichen)",
+  "c4fm_narrow": "Halber Hub (schmal)",
+  "dv_call_needed": "Ohne Rufzeichen in den Stationsdaten wird nicht gesendet."
 }

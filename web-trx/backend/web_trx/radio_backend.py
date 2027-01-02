@@ -45,7 +45,9 @@ from pluto_advanced_rx import devices as rx_devices
 from pluto_advanced_rx.adsb_state import AdsbState
 from pluto_advanced_rx.adsl_state import AdslState
 from pluto_advanced_rx.aprs_state import AprsState
+from pluto_advanced_rx.flowgraph import C4FM_AVAILABLE as RX_C4FM_AVAILABLE
 from pluto_advanced_rx.flowgraph import DMR_AVAILABLE as RX_DMR_AVAILABLE
+from pluto_advanced_rx.flowgraph import DSTAR_AVAILABLE as RX_DSTAR_AVAILABLE
 from pluto_advanced_rx.flowgraph import M17_AVAILABLE as RX_M17_AVAILABLE
 from pluto_advanced_rx.flowgraph import MESHCORE_AVAILABLE as RX_MESHCORE_AVAILABLE
 from pluto_advanced_rx.flowgraph import RADE_AVAILABLE as RX_RADE_AVAILABLE
@@ -65,7 +67,9 @@ from pluto_tx import ft8 as tx_ft8
 from pluto_tx import js8 as tx_js8
 from pluto_tx import js8_message as tx_js8_message
 from pluto_tx.config import normalize_uri
+from pluto_tx.flowgraph import C4FM_AVAILABLE as TX_C4FM_AVAILABLE
 from pluto_tx.flowgraph import DMR_AVAILABLE as TX_DMR_AVAILABLE
+from pluto_tx.flowgraph import DSTAR_AVAILABLE as TX_DSTAR_AVAILABLE
 from pluto_tx.flowgraph import FT8_AVAILABLE as TX_FT8_AVAILABLE
 from pluto_tx.flowgraph import M17_AVAILABLE as TX_M17_AVAILABLE
 from pluto_tx.flowgraph import MESHCORE_AVAILABLE as TX_MESHCORE_AVAILABLE
@@ -93,6 +97,8 @@ DMR_HALF_HZ = rx_config.DMR_CHANNEL_HZ / 2
 DMR_LOG_LEN = 200           # received calls, names, texts and positions kept for browsers joining later
 DMR_STATUS_S = 1.0
 DMR_SILENCE_HANG_S = 0.5    # the audio stops this long after the last voice call ended
+DV_MODES = ("dstar", "c4fm")  # digital voice with one call on the channel; DMR with its two slots has its own events
+DV_HALF_HZ = 6250.0
 RIG_FOLLOW_PERIOD_S = 0.5
 PROBE_TIMEOUT_S = 5.0
 SCAN_TIMEOUT_S = 5.0
@@ -111,6 +117,8 @@ RX_DEMOD_MODES = {
     "lsb": AdvancedRxFlowgraph.MODE_LSB,
     "m17": AdvancedRxFlowgraph.MODE_M17,
     "dmr": AdvancedRxFlowgraph.MODE_DMR,
+    "dstar": AdvancedRxFlowgraph.MODE_DSTAR,
+    "c4fm": AdvancedRxFlowgraph.MODE_C4FM,
     "rade": AdvancedRxFlowgraph.MODE_RADE,
     "wfm": AdvancedRxFlowgraph.MODE_WFM,  # broadcast FM: stereo, 48 kS/s to the browser, its own tuning (flowgraph.lo_offset_hz)
     # Digimodes run as a parallel branch next to a demodulator (one at a
@@ -161,6 +169,7 @@ def rx_bands() -> dict[str, list[float]]:
         "rade": [rx_config.RADE_OFDM_LOW_HZ, rx_config.RADE_OFDM_HIGH_HZ],
         "m17": [-m17_half, m17_half],
         "dmr": [-DMR_HALF_HZ, DMR_HALF_HZ],
+        "dstar": [-DV_HALF_HZ, DV_HALF_HZ], "c4fm": [-DV_HALF_HZ, DV_HALF_HZ],
         "wfm": [-rx_config.WFM_BAND_HALF_WIDTH_HZ, rx_config.WFM_BAND_HALF_WIDTH_HZ],
         "adsl": [min(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ - ADSL_CHANNEL_HALF_HZ,
                  max(rx_config.ADSL_CHANNELS_HZ) - rx_config.ADSL_LO_HZ + ADSL_CHANNEL_HALF_HZ],
@@ -188,6 +197,8 @@ TX_MODES = {
     "lsb": PlutoTxFlowgraph.MODE_LSB,
     "m17": PlutoTxFlowgraph.MODE_M17,
     "dmr": PlutoTxFlowgraph.MODE_DMR,
+    "dstar": PlutoTxFlowgraph.MODE_DSTAR,
+    "c4fm": PlutoTxFlowgraph.MODE_C4FM,
     "rade": PlutoTxFlowgraph.MODE_RADE,
     "pocsag": PlutoTxFlowgraph.MODE_POCSAG,
     "rtty": PlutoTxFlowgraph.MODE_RTTY,
@@ -388,6 +399,10 @@ class GnuRadioBackend(SessionBackend):
         self._dmr_log: collections.deque = collections.deque(maxlen=DMR_LOG_LEN)  # likewise
         self._dmr_status_sent: tuple | None = None
         self._dmr_status_at = self._dmr_voice_at = 0.0
+        self._dv_log: collections.deque = collections.deque(maxlen=DMR_LOG_LEN)  # D-STAR and C4FM
+        self._dv_status_sent: tuple | None = None
+        self._dv_status_at = self._dv_voice_at = 0.0
+        self._dv_detected: str | None = None  # the mode dv_detect sees on the receive channel
         self._meshcore_state.set_hide_unverified(True)
         self._meshcore_channels: dict[str, str] = {}  # name -> key (hex); stays on this side, see meshcore_snapshot()
         self._meshcore_decrypt_dm = False
@@ -974,6 +989,9 @@ class GnuRadioBackend(SessionBackend):
             meshcore_preset_index=params.get("preset", 0),
             on_m17_fields=self._on_m17_fields,
             on_dmr_event=self._on_dmr_event,
+            on_dstar_event=lambda entry: self._on_dv_event("dstar", entry),
+            on_c4fm_event=lambda entry: self._on_dv_event("c4fm", entry),
+            on_dv_detected=self._on_dv_detected,
             on_psk31_char=self._on_psk31_char,
             psk31_tone_hz=params.get("tone_hz", rx_config.PSK31_DEFAULT_TONE_HZ),
             on_rtty_char=self._on_rtty_char,
@@ -1040,6 +1058,10 @@ class GnuRadioBackend(SessionBackend):
         return None if int(rate) < rx_config.fixed_tune_min_rate(mode) else int(rate)
 
     async def _teardown_rx(self) -> None:
+        self._dv_status_sent = None
+        if self._dv_detected is not None:
+            self._dv_detected = None
+            await self._emit_event("dv_detected", {"mode": None})
         tb, self.rx.tb = self.rx.tb, None
         if tb is not None:
             await asyncio.to_thread(tb.shutdown)
@@ -1111,6 +1133,9 @@ class GnuRadioBackend(SessionBackend):
             now = time.monotonic()
             if self.rx.mode == "dmr" and tb.dmr_decoder is not None:
                 await self._poll_dmr(tb, now)
+                closed_since = 0.0
+            elif self.rx.mode in DV_MODES and getattr(tb, f"{self.rx.mode}_decoder") is not None:
+                await self._poll_dv(getattr(tb, f"{self.rx.mode}_decoder"), self.rx.mode, now)
                 closed_since = 0.0
             elif threshold <= SQUELCH_OFF_DB or level_db >= threshold:
                 self._squelch_open, closed_since = True, 0.0
@@ -1534,6 +1559,33 @@ class GnuRadioBackend(SessionBackend):
             self._dmr_status_sent, self._dmr_status_at = key, now
             await self._emit_event("dmr_status", {"slots": _json_safe(slots)})
 
+    def _on_dv_event(self, mode: str, entry: dict) -> None:
+        """One received D-STAR or C4FM call, text or position, on the GNU Radio thread."""
+        row = _json_safe({**entry, "mode": mode, "utc": time.time()})
+        self._dv_log.append(row)
+        self._from_gr_thread(self._emit_event("dv_message", row))
+
+    def _on_dv_detected(self, mode: str | None) -> None:
+        self._dv_detected = mode
+        self._from_gr_thread(self._emit_event("dv_detected", {"mode": mode}))
+
+    def dv_snapshot(self) -> dict:
+        return {"messages": list(self._dv_log), "detected": self._dv_detected}
+
+    async def dv_clear(self) -> None:
+        self._dv_log.clear()
+
+    async def _poll_dv(self, decoder, mode: str, now: float) -> None:
+        """Like _poll_dmr, for the one call a D-STAR or C4FM channel carries."""
+        calls = list(decoder.status)
+        if calls:
+            self._dv_voice_at = now
+        self._squelch_open = now - self._dv_voice_at < DMR_SILENCE_HANG_S
+        key = (mode, tuple(tuple(sorted((k, v) for k, v in c.items() if k != "offset_hz")) for c in calls))
+        if key != self._dv_status_sent or (calls and now - self._dv_status_at >= DMR_STATUS_S):
+            self._dv_status_sent, self._dv_status_at = key, now
+            await self._emit_event("dv_status", {"mode": mode, "calls": _json_safe(calls)})
+
     def _on_m17_fields(self, fields: dict) -> None:
         self._from_gr_thread(self._emit_event("m17_fields", _json_safe(fields)))
 
@@ -1775,6 +1827,11 @@ class GnuRadioBackend(SessionBackend):
                 tb = self.tx.tb
                 if self._ptt_releases != releases or tb is None or self.tx.mode != mode:
                     return
+            if mode in DV_MODES:  # the callsign comes from the station data, which can change after select_mode
+                try:
+                    await asyncio.to_thread(_apply_tx_params, tb, mode, self.tx.mode_params, self.station.get("call", ""))
+                except ValueError as e:
+                    raise SessionError(f"tx: invalid {mode} parameters: {e}") from e
             if mode == "aprs":  # the station data can change after select_mode
                 await asyncio.to_thread(tb.set_aprs, **_aprs_settings(self.station, self.tx.mode_params, self._aprs_ack,
                                                                       self._aprs_message_number + 1))
@@ -2080,13 +2137,13 @@ class GnuRadioBackend(SessionBackend):
             tb = self.tx.tb
             if tb is not None:
                 await asyncio.to_thread(tb.unkey_ptt)
-                if self.tx.mode == "dmr":
+                if self.tx.mode in ("dmr", "dstar", "c4fm"):
                     # The end of the superframe and the terminator, then RF down -- pluto_cli.runtime._tail_wait_tx().
-                    deadline = time.monotonic() + tx_config.DMR_TAIL_TIMEOUT_S
-                    while not tb.dmr_done and time.monotonic() < deadline:
+                    deadline = time.monotonic() + tx_config.DV_TAIL_TIMEOUT_S
+                    while not tb.dv_done and time.monotonic() < deadline:
                         await asyncio.sleep(0.02)
-                    await asyncio.sleep(tx_config.DMR_DRAIN_S)
-                    await asyncio.to_thread(tb.finish_unkey_dmr)
+                    await asyncio.sleep(tx_config.DV_DRAIN_S)
+                    await asyncio.to_thread(tb.finish_unkey_dv)
                 elif self.tx.mode == "m17":
                     # EOT tail, then RF down -- pluto_cli.runtime._tail_wait_tx().
                     await asyncio.sleep(tx_config.M17_EOT_HOLD_S)
@@ -2177,7 +2234,8 @@ def _rx_mode_available(mode: str) -> bool:
         return JS8_AVAILABLE and bool(js8_rx_backends())
     if mode == "jtty":
         return jtty_codec.available()
-    return {"m17": RX_M17_AVAILABLE, "rade": RX_RADE_AVAILABLE, "dmr": RX_DMR_AVAILABLE}.get(mode, True)
+    return {"m17": RX_M17_AVAILABLE, "rade": RX_RADE_AVAILABLE, "dmr": RX_DMR_AVAILABLE,
+            "dstar": RX_DSTAR_AVAILABLE, "c4fm": RX_C4FM_AVAILABLE}.get(mode, True)
 
 
 def _device_receives(device_type: str, mode: str) -> bool:
@@ -2191,6 +2249,7 @@ def _device_sends(device_type: str, mode: str) -> bool:
 
 def _tx_mode_available(mode: str) -> bool:
     return {"m17": TX_M17_AVAILABLE, "rade": TX_RADE_AVAILABLE, "dmr": TX_DMR_AVAILABLE, "ft8": TX_FT8_AVAILABLE,
+            "dstar": TX_DSTAR_AVAILABLE, "c4fm": TX_C4FM_AVAILABLE,
             "js8": JS8_AVAILABLE, "meshcore": TX_MESHCORE_AVAILABLE, "jtty": jtty_codec.available()}.get(mode, True)
 
 
@@ -2395,6 +2454,11 @@ def _apply_tx_params(tb, mode: str, params: dict, alias: str = "") -> None:
         tb.ft8_drift_comp_enabled = bool(params["drift_comp"])
     elif mode == "dmr":
         tb.set_dmr_call(params["src_id"], params["dst_id"], params["color_code"], not params["private"], alias)
+    elif mode == "dstar":
+        tb.set_dstar_call(alias, params["ur"], params["rpt1"], params["rpt2"], params["suffix"], params["text"])
+    elif mode == "c4fm":
+        tb.set_c4fm_call(alias, params["destination"], params["downlink"], params["uplink"], params["dgid"],
+                         params["narrow"])
     elif mode == "m17":
         if "src_callsign" in params:
             tb.set_m17_src_callsign(str(params["src_callsign"]).strip().upper())
@@ -2418,6 +2482,8 @@ def _tx_problem(tb, mode: str) -> str | None:
         return "source callsign is empty"
     if mode == "dmr" and not tb.dmr_encoder.transmitter.ready:
         return dmr_codec.NO_ID
+    if mode in DV_MODES and not getattr(tb, f"{mode}_encoder").transmitter.ready:
+        return "no callsign: enter it in the station data"
     if mode in ("rtty", "psk31", "digitext") and not getattr(tb, f"{mode}_text").strip():
         return "text is empty"
     return None

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURES = ["base", "m17", "lora", "rade", "dmr", "ft8", "wsjtx", "jtty", "js8", "js8call", "espdr", "web-trx"]
+FEATURES = ["base", "m17", "lora", "rade", "digital", "ft8", "wsjtx", "jtty", "js8", "js8call", "espdr", "web-trx"]
 
 
 FULL_CHECKOUT = (ROOT / "install.sh").exists() and (ROOT / "scripts" / "install").exists()  # not in the installed package
@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self.install = self.repo / "scripts" / "install"
         self.install.mkdir(parents=True)
         for name in ("lib.sh", "features.sh", "write-launchers.sh", "packages-base.txt",
-                     "dmr_wrap.c", "dmr_testsignal.c", "dmr_tx.c"):
+                     "dmr_wrap.c", "dmr_testsignal.c", "dmr_tx.c", "dv_voice.c"):
             shutil.copy(ROOT / "scripts" / "install" / name, self.install)
         self.ran = self.tmp / "ran"
         for feature in FEATURES:
@@ -63,9 +63,14 @@ class ChoiceTests(Base):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.ran_features(), ["base", "m17", "rade"])
 
+    def test_former_name_dmr_still_works(self):
+        result = self.run_install("dmr", "digital", "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.ran_features(), ["base", "digital"])
+
     def test_all_leaves_out_what_is_not_part_of_it(self):
         self.run_install("--all", "--yes", "--force")  # --force: this machine may have jt9 and esptool already
-        self.assertEqual(self.ran_features(), [f for f in FEATURES if f not in ("dmr", "js8call")])
+        self.assertEqual(self.ran_features(), [f for f in FEATURES if f not in ("digital", "js8call")])
 
     def test_without_a_terminal_only_the_base(self):
         self.run_install()

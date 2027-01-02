@@ -128,7 +128,9 @@ Common flags (every mode):
 | `ssb`, `lsb` | -- | analog voice, upper / lower sideband |
 | `m17` | `--src-callsign`, `--dst-callsign` | requires `./install.sh m17`; holds keyed briefly after unkey to send the EOT frame |
 | `freedv` | `--variant {2020,2020b}`, `--callsign` | digital voice |
-| `dmr` | `--src-id` (required), `--dst-id` (9), `--private`, `--color-code` (1), `--callsign` | direct mode (simplex) voice, experimental; requires `./install.sh dmr`; RF devices only; the callsign is sent as talker alias; after unkey the superframe and the terminator are still sent |
+| `dstar` | `--callsign` (required), `--suffix`, `--ur` (CQCQCQ), `--rpt1`, `--rpt2` (DIRECT), `--text` | D-STAR digital voice (DV), experimental; requires `./install.sh digital`; RF devices only; after unkey the rest of the speech and the end pattern are still sent |
+| `c4fm` | `--callsign` (required), `--destination` (ALL), `--downlink`, `--uplink`, `--dgid` (0), `--narrow` | System Fusion digital narrow (V/D mode 2), experimental; requires `./install.sh digital`; RF devices only; after unkey the rest of the speech and the terminator are still sent |
+| `dmr` | `--src-id` (required), `--dst-id` (9), `--private`, `--color-code` (1), `--callsign` | direct mode (simplex) voice, experimental; requires `./install.sh digital`; RF devices only; the callsign is sent as talker alias; after unkey the superframe and the terminator are still sent |
 | `rade` | `--eoo` | requires `./install.sh rade`; `--eoo` sends an End-Of-Over marker after unkey and waits for it to finish |
 | `digitext` | `--text` (required), `--layout {horizontal,vertical}`, `--zoom`, `--min-freq-hz` | waterfall-drawn text; `--duration` is ignored -- the transmission runs exactly once for however long the rendered text takes |
 | `psk31` | `--text` (required), `--tone-hz` | BPSK31 chat; `--duration` ignored, same reason as digitext |
@@ -209,7 +211,9 @@ for the whole process lifetime via `--digimode` at startup.
 | `fm` | `--no-deemphasis` | turn off the 750 µs de-emphasis (on by default, like a real FM receiver) |
 | `rade` | `--auto-fine-tune` | requires `./install.sh rade`; RADE itself only finds a signal within ±50 Hz of `--freq`, with this option up to 350 Hz beside it (not for very weak signals) |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
-| `dmr` | -- | receive only, experimental; requires `./install.sh dmr`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
+| `dmr` | -- | receive only, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
+| `dstar` | -- | receive, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, header (with the measured `offset_hz`), text and positions are emitted as `dstar_message` events; tune to within about 2 kHz |
+| `c4fm` | -- | receive, experimental; requires `./install.sh digital`; decodes digital narrow (DN), names VW and the other modes; callsigns are emitted as `c4fm_message` events |
 | `wfm` | `--mono`, `--deemphasis {0,50,75}`, `--volume DB`, `--channel-width-hz`, `--lo-offset-hz`, `--status-interval S` | wideband FM broadcast, mono or stereo (pluto, hackrf, rtlsdr only; takes its own options, not the digimode and filebroadcast ones above) -- see [Recipes](#7-recipes) |
 
 Example:
@@ -282,7 +286,8 @@ pluto-cli devices ensure-loopback --tx-input --name my-fldigi-link
 ## 6. JSON output schema
 
 With `--json`, every line on stdout is exactly one JSON object with an
-`"event"` key. Fields beyond `event` vary per event type:
+`"event"` key (marks such as `U` or `O` from GNU Radio and the device
+libraries go to stderr, so read the two streams separately). Fields beyond `event` vary per event type:
 
 | event | when | fields |
 |---|---|---|

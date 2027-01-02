@@ -3,7 +3,7 @@
 The one place that knows the two installation layouts:
 
   git checkout   the install-*.sh scripts build next to the code:
-                 ft8_lib/libft8wrap.so, dmr_build/libplutodmr.so, rade_c/build/src/{librade.so,lpcnet_demo},
+                 ft8_lib/libft8wrap.so, dv_build/libplutodv.so, rade_c/build/src/{librade.so,lpcnet_demo},
                  js8call/build-js8ref/js8ref, js8call/jsc.json,
                  wsjt-codec/bin/wsjt-codec (with its own wsjt-codec/lib)
   .deb package   /usr/lib/pluto-tx/{lib,bin}  architecture-dependent, private
@@ -41,7 +41,8 @@ LIBDIR_ENV = "PLUTO_TX_LIBDIR"
 # Checkout locations, relative to REPO_ROOT -- what the installers produce.
 _CHECKOUT_LIBS = {
     "libft8wrap.so": "ft8_lib/libft8wrap.so",
-    "libplutodmr.so": "dmr_build/libplutodmr.so",
+    "libplutodv.so": "dv_build/libplutodv.so",
+    "libplutodmr.so": "dmr_build/libplutodmr.so",  # the DMR-only build before, still used until rebuilt
     "librade.so": "rade_c/build/src/librade.so",
 }
 _CHECKOUT_PROGRAMS = {
@@ -98,6 +99,11 @@ def library_candidates(name: str) -> list[str]:
         if p.is_file() and str(p) not in out:
             out.append(str(p))
     return out
+
+
+def digital_voice_candidates() -> list[str]:
+    """The digital voice library: libplutodv.so, or the DMR-only libplutodmr.so of an installation not yet rebuilt."""
+    return library_candidates("libplutodv.so") + library_candidates("libplutodmr.so")
 
 
 def program(name: str) -> str | None:

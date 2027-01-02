@@ -11,7 +11,7 @@ RATE = 2_000_000
 CHANNEL = 438_500_000.0
 
 
-@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodmr.so not built -- ./install.sh dmr")
+@unittest.skipUnless(dmr_ctypes.DMR_AVAILABLE, "libplutodv.so not built -- ./install.sh digital")
 class ZoomedViewTests(unittest.TestCase):
     def view_center(self, rx):
         return rx.spectrum_center_hz() + rx.fft_probe.view_offset_hz

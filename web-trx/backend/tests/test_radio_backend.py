@@ -140,7 +140,7 @@ def test_open_connections_are_scheduled_for_restore(tmp_path, monkeypatch):
 
 def test_one_shot_and_voice_modes_are_disjoint_and_cover_all_tx_modes():
     voice = set(radio_backend.TX_MODES) - set(radio_backend.ONE_SHOT_TX_MODES)
-    assert voice == {"fm", "ssb", "lsb", "m17", "dmr", "rade"}
+    assert voice == {"fm", "ssb", "lsb", "m17", "dmr", "dstar", "c4fm", "rade"}
     assert set(radio_backend.ONE_SHOT_TX_MODES) <= set(radio_backend.TX_MODES)
 
 
@@ -1507,7 +1507,7 @@ async def test_dmr_receive_reports_the_call_and_opens_the_audio_only_for_voice(t
     from pluto_advanced_rx import dmr_ctypes
 
     if not dmr_ctypes.DMR_AVAILABLE:
-        pytest.skip("libplutodmr.so not built (./install.sh dmr)")
+        pytest.skip("libplutodv.so not built (./install.sh digital)")
     dmr_tests = _repo_module("test_dmr")  # the repository's DMR signal, as a device tuned for DMR delivers it
     iq = np.concatenate([dmr_tests.received(False), np.zeros(dmr_tests.RATE // 2, np.complex64)])
     b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, dmr_tests.RATE, iq)
@@ -1523,3 +1523,87 @@ async def test_dmr_receive_reports_the_call_and_opens_the_audio_only_for_voice(t
         assert b.dmr_snapshot() == {"messages": []}
     finally:
         await b.shutdown()
+
+
+def _dv_signal(mode, rate=1_000_000):
+    """A D-STAR or C4FM call as a receiving device delivers it: above zero by the digital voice LO offset."""
+    import numpy as np
+    from pluto_tx import dstar_codec, ysf_codec
+
+    helpers = _repo_module("test_dstar")
+    tx = (dstar_codec.DstarTransmitter if mode == "dstar" else ysf_codec.YsfTransmitter)(my="N0CALL")
+    iq = helpers.channel(helpers.transmit(tx, 2.0), snr_db=25, tail=1.0)
+    iq = helpers.resample(iq, rate // 8000, 6)
+    t = np.arange(len(iq)) / rate
+    return (iq * np.exp(2j * np.pi * radio_backend.rx_config.DMR_LO_OFFSET_HZ * t)).astype(np.complex64)
+
+
+@pytest.mark.parametrize("mode", ["dstar", "c4fm"])
+async def test_dstar_and_c4fm_receive_reports_the_call_and_the_detected_mode(tmp_path, monkeypatch, mode):
+    from pluto_tx import dv_voice
+
+    if not dv_voice.VOICE_AVAILABLE:
+        pytest.skip("libplutodv.so not built (./install.sh digital)")
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, 1_000_000, _dv_signal(mode))
+    b.start_background_tasks()
+    try:
+        await b.select_mode("rx", mode, {})
+        await asyncio.to_thread(b.rx.tb.wait)
+        await _settle(b, events, "dv_message", 1)
+        messages = [f for n, f in events if n == "dv_message"]
+        assert messages and messages[0]["mode"] == mode and messages[0]["source"] == "N0CALL"
+        assert [f["mode"] for n, f in events if n == "dv_detected"][0] == mode
+        assert b.dv_snapshot()["messages"] == messages
+        await b.dv_clear()
+        assert b.dv_snapshot()["messages"] == []
+    finally:
+        await b.shutdown()
+
+
+async def test_the_detected_mode_is_reported_while_the_wrong_one_is_selected(tmp_path, monkeypatch):
+    from pluto_tx import dv_voice
+
+    if not dv_voice.VOICE_AVAILABLE:
+        pytest.skip("libplutodv.so not built (./install.sh digital)")
+    b, events, _audio, _built = await _adsl_backend(tmp_path, monkeypatch, 1_000_000, _dv_signal("dstar"))
+    try:
+        await b.select_mode("rx", "c4fm", {})
+        await asyncio.to_thread(b.rx.tb.wait)
+        await _settle(b, events, "dv_detected", 1)
+        assert ("dv_detected", {"mode": "dstar"}) in events
+        assert not [1 for n, _f in events if n == "dv_message"]
+        await b.select_mode("rx", "ssb", {})  # a rebuilt receiver starts without a guess
+        assert b.dv_snapshot()["detected"] is None
+    finally:
+        await b.shutdown()
+
+
+@pytest.mark.parametrize("mode", ["dstar", "c4fm"])
+async def test_dstar_and_c4fm_send_with_the_station_callsign(monkeypatch, mode):
+    from pluto_tx import dv_voice
+
+    if not dv_voice.VOICE_AVAILABLE:
+        pytest.skip("libplutodv.so not built (./install.sh digital)")
+    fakes = _repo_module("fakes")
+    monkeypatch.setitem(radio_backend.tx_devices.DEVICE_REGISTRY, "fake", fakes.FakeTxDevice)
+    monkeypatch.setitem(radio_backend.DEVICE_LABELS, "fake", "fake")
+    b, events, *_ = make_backend()
+    b._loop = asyncio.get_running_loop()
+    b.tx.device_type, b.tx.connection, b.tx.freq_hz = "fake", "x", 433_450_000.0
+    await b.select_mode("tx", mode, modes.normalize_params("tx", mode, {}))
+    try:
+        with pytest.raises(SessionError, match="callsign"):
+            await b.ptt(True)
+        assert not b.keyed
+        b.station = {"call": "N0CALL", "locator": ""}  # entered after the mode was selected
+        await b.ptt(True)
+        assert b.keyed
+        await asyncio.sleep(0.6)
+        await b.ptt(False)
+        for _ in range(100):
+            if not b.keyed:
+                break
+            await asyncio.sleep(0.05)
+        assert not b.keyed and ("unkeyed", {"mode": mode}) in events
+    finally:
+        await b.disconnect("tx")

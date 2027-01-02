@@ -134,5 +134,9 @@
   "ptt_hold_touch": "PTT — hold to talk",
   "tx_only": "Waterfall Writer: transmit only, the receiver stays as it is.",
   "stage_off_on_connect": "off on every new connect",
-  "dcs_inverted": "DCS inverted"
+  "dcs_inverted": "DCS inverted",
+  "dstar_suffix": "Suffix",
+  "dstar_text": "Text (20 characters)",
+  "c4fm_narrow": "Half deviation (narrow)",
+  "dv_call_needed": "Nothing is sent without a callsign in the station data."
 }

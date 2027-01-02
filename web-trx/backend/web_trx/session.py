@@ -130,7 +130,7 @@ class SessionBackend(abc.ABC):
         return {
             "device_types": self.device_types(), "features": self.features(), "station": self.station,
             "adsl": self.adsl_snapshot(), "adsb": self.adsb_snapshot(), "aprs": self.aprs_snapshot(),
-            "jtty": self.jtty_snapshot(), "meshcore": self.meshcore_snapshot(), "dmr": self.dmr_snapshot(),
+            "jtty": self.jtty_snapshot(), "meshcore": self.meshcore_snapshot(), "dmr": self.dmr_snapshot(), "dv": self.dv_snapshot(),
             **self.snapshot(),
         }
 
@@ -143,6 +143,13 @@ class SessionBackend(abc.ABC):
 
     def dmr_snapshot(self) -> dict:
         """DMR calls, names, texts and positions received so far, for a client joining later."""
+        return {}
+
+    async def dv_clear(self) -> None:
+        raise SessionError("D-STAR and C4FM are not available")
+
+    def dv_snapshot(self) -> dict:
+        """D-STAR and C4FM calls received so far and the mode detected on the channel, for a client joining later."""
         return {}
 
     def adsl_snapshot(self) -> dict:
@@ -263,7 +270,7 @@ class SessionManager:
     REQUESTS = (
         "scan", "connect", "disconnect", "select_mode", "tune", "set_gain",
         "ptt_on", "ptt_off", "estop", "set_station", "js8_auto", "adsl_clear", "adsb_clear", "aprs_clear", "aprs_auto_ack", "meshcore_clear", "meshcore_options", "meshcore_channel_set",
-        "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "hb_ack",
+        "meshcore_channel_delete", "jtty_clear", "jtty_preview", "dmr_clear", "dv_clear", "hb_ack",
         "tx_take", "couple", "rx_add", "rx_remove", "memory_save", "memory_delete", "record", "clip_delete",
         "set_level", "view", "rtc_offer", "rtc_close", "ping",
     )
@@ -272,7 +279,7 @@ class SessionManager:
     JS8_READ_ACTIONS = ("status", "inbox")
     TX_BY_DIRECTION = ("connect", "disconnect", "select_mode", "tune", "set_gain")
     # Microphone modes: over WebRTC the audio arrives later than the PTT release, so the transmitter stays on a little.
-    MIC_MODES = ("fm", "ssb", "lsb", "m17", "rade", "dmr")
+    MIC_MODES = ("fm", "ssb", "lsb", "m17", "rade", "dmr", "dstar", "c4fm")
 
     def __init__(self, backend: SessionBackend, tx_log=None, *, rig_factory=None, store: StateStore | None = None,
                  recorder: Recorder | None = None):
@@ -691,6 +698,9 @@ class SessionManager:
         elif request == "dmr_clear":
             await b.dmr_clear()
             await self._emit_event("dmr_cleared", _tag(number, {}))
+        elif request == "dv_clear":
+            await b.dv_clear()
+            await self._emit_event("dv_cleared", _tag(number, {}))
         elif request == "adsl_clear":
             await b.adsl_clear()
             await self._emit_event("adsl_cleared", _tag(number, {}))
@@ -931,6 +941,10 @@ class SessionManager:
             self._last_call[number] = str(fields["src"])
         elif name == "dmr_status":
             caller = next((s["from"] for s in fields.get("slots", []) if s.get("from") is not None), None)
+            if caller is not None:
+                self._last_call[number] = str(caller)
+        elif name == "dv_status":
+            caller = next((c["from"] for c in fields.get("calls", []) if c.get("from")), None)
             if caller is not None:
                 self._last_call[number] = str(caller)
         await self._emit_event(name, fields)

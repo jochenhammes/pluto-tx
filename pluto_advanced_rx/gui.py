@@ -33,7 +33,7 @@ from . import devices
 from . import rade_autotune
 from .fft_probe import FftProbe
 from .filebroadcast_state import FileBroadcastState
-from .flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, DMR_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE
+from .flowgraph import AdvancedRxFlowgraph, RADE_AVAILABLE, M17_AVAILABLE, DMR_AVAILABLE, DSTAR_AVAILABLE, C4FM_AVAILABLE, LORA_AVAILABLE, MESHCORE_AVAILABLE
 from .meshcore_state import MeshcoreState
 from .meshtastic_state import MeshtasticState
 from .pocsag_state import PocsagState
@@ -88,6 +88,28 @@ def dmr_slot_line(slot: dict) -> str:
         if slot["encrypted"]:
             line += "  (encrypted)"
     return line + f"  offset {slot['offset_hz']:+d} Hz"
+
+
+def dv_status_line(call: dict) -> str:
+    """The call on a D-STAR or C4FM channel (DstarReceiver/YsfReceiver status)."""
+    line = call.get("kind", "") or ("D-STAR" if call["mode"] == "dstar" else "C4FM")
+    if call.get("from"):
+        line += f"  {call['from']}" + (f" -> {call['to']}" if call.get("to") else "")
+    via = call.get("via") or (f"{call['rpt1']} / {call['rpt2']}" if call.get("rpt1", "DIRECT") not in ("", "DIRECT") else "")
+    if via:
+        line += f"  via {via}"
+    if call.get("dgid"):
+        line += f"  DG-ID {call['dgid']}"
+    if call.get("text"):
+        line += f'  "{call["text"]}"'
+    return line + f"  offset {call['offset_hz']:+d} Hz"
+
+
+# dv_detect's mode names -> demodulator modes
+_DETECTABLE = {"dmr": (AdvancedRxFlowgraph.MODE_DMR, "DMR", DMR_AVAILABLE),
+               "dstar": (AdvancedRxFlowgraph.MODE_DSTAR, "D-STAR", DSTAR_AVAILABLE),
+               "c4fm": (AdvancedRxFlowgraph.MODE_C4FM, "C4FM", C4FM_AVAILABLE),
+               "m17": (AdvancedRxFlowgraph.MODE_M17, "M17", M17_AVAILABLE)}
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -192,6 +214,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # DMR log lines not yet shown, filled from the decoder's thread (see _on_dmr_event())
         self._dmr_lock = threading.Lock()
         self._dmr_pending = []
+        # likewise D-STAR and C4FM, and the digital voice mode seen on the channel (see _poll_dv())
+        self._dv_pending = []
+        self._dv_detected = None
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
@@ -1083,9 +1108,17 @@ class MainWindow(QtWidgets.QMainWindow):
             item = self.demod_combo.model().item(dmr_item_idx)
             item.setEnabled(False)
             self.demod_combo.setItemData(
-                dmr_item_idx, "libplutodmr.so not found -- see ./install.sh dmr / README",
+                dmr_item_idx, "libplutodv.so not found -- see ./install.sh digital / README",
                 QtCore.Qt.ToolTipRole,
             )
+        for label, dv_mode, available in (("D-STAR", AdvancedRxFlowgraph.MODE_DSTAR, DSTAR_AVAILABLE),
+                                          ("C4FM (System Fusion)", AdvancedRxFlowgraph.MODE_C4FM, C4FM_AVAILABLE)):
+            self.demod_combo.addItem(label, dv_mode)
+            if not available:
+                idx = self.demod_combo.findData(dv_mode)
+                self.demod_combo.model().item(idx).setEnabled(False)
+                self.demod_combo.setItemData(idx, "libplutodv.so not found -- see ./install.sh digital / README",
+                                             QtCore.Qt.ToolTipRole)
         self.demod_combo.addItem("Baseband", AdvancedRxFlowgraph.MODE_BASEBAND)
         self.demod_combo.addItem("WFM (Broadcast, Stereo)", AdvancedRxFlowgraph.MODE_WFM)
         # Always available, same reasoning as pluto_tx's own Baseband entry
@@ -1185,6 +1218,35 @@ class MainWindow(QtWidgets.QMainWindow):
         self.dmr_row_widget.setLayout(dmr_layout)
         self.dmr_row_widget.setVisible(False)
         audio_tab_layout.addWidget(self.dmr_row_widget)
+
+        # D-STAR and C4FM: the call now, below it the calls, texts and positions received
+        dv_layout = QtWidgets.QVBoxLayout()
+        dv_layout.setContentsMargins(0, 0, 0, 0)
+        self.dv_status_label = QtWidgets.QLabel("No signal")
+        dv_layout.addWidget(self.dv_status_label)
+        self.dv_log = QtWidgets.QPlainTextEdit()
+        self.dv_log.setReadOnly(True)
+        self.dv_log.setMaximumBlockCount(500)
+        self.dv_log.setMinimumHeight(110)
+        dv_layout.addWidget(self.dv_log)
+        self.dv_row_widget = QtWidgets.QWidget()
+        self.dv_row_widget.setLayout(dv_layout)
+        self.dv_row_widget.setVisible(False)
+        audio_tab_layout.addWidget(self.dv_row_widget)
+
+        # "the signal looks like another digital voice mode": offered, never switched by itself
+        hint_layout = QtWidgets.QHBoxLayout()
+        hint_layout.setContentsMargins(0, 0, 0, 0)
+        self.dv_hint_label = QtWidgets.QLabel()
+        hint_layout.addWidget(self.dv_hint_label)
+        self.dv_hint_button = QtWidgets.QPushButton("Switch")
+        self.dv_hint_button.clicked.connect(self._on_dv_switch)
+        hint_layout.addWidget(self.dv_hint_button)
+        hint_layout.addStretch(1)
+        self.dv_hint_widget = QtWidgets.QWidget()
+        self.dv_hint_widget.setLayout(hint_layout)
+        self.dv_hint_widget.setVisible(False)
+        audio_tab_layout.addWidget(self.dv_hint_widget)
 
         # Two mutually-exclusive gain panels, switched by device type (only
         # one is ever visible at a time) -- agc_gain_widget for AGC-capable
@@ -1603,6 +1665,7 @@ class MainWindow(QtWidgets.QMainWindow):
         demod_names = {AdvancedRxFlowgraph.MODE_FM: "fm", AdvancedRxFlowgraph.MODE_SSB: "ssb", AdvancedRxFlowgraph.MODE_LSB: "lsb",
                        AdvancedRxFlowgraph.MODE_RADE: "rade", AdvancedRxFlowgraph.MODE_M17: "m17", AdvancedRxFlowgraph.MODE_BASEBAND: "baseband",
                        AdvancedRxFlowgraph.MODE_DMR: "dmr",
+                       AdvancedRxFlowgraph.MODE_DSTAR: "dstar", AdvancedRxFlowgraph.MODE_C4FM: "c4fm",
                        AdvancedRxFlowgraph.MODE_WFM: "wfm"}
         no_rf = devices.DEVICE_REGISTRY[self.device_type_combo.currentData()].is_audio_only()  # no 260 kHz of band for WFM
         for combo, name_of in ((self.demod_combo, demod_names.get), (self.digimode_combo, str)):
@@ -1983,7 +2046,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # measurement estimate.
             half_bw = config.M17_DEVIATION_HZ + config.M17_SYMBOL_RATE
             self.waterfall.set_demod_band(freq - half_bw, freq + half_bw)
-        elif mode == AdvancedRxFlowgraph.MODE_DMR:
+        elif mode in AdvancedRxFlowgraph.DV_MODES:
             half_bw = config.DMR_CHANNEL_HZ / 2
             self.waterfall.set_demod_band(freq - half_bw, freq + half_bw)
         elif mode == AdvancedRxFlowgraph.MODE_BASEBAND:
@@ -2035,6 +2098,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.rade_status_label.setText("Not synced")
         if DMR_AVAILABLE:
             self._poll_dmr()
+        self._poll_dv()
         if self.demod_combo.currentData() == AdvancedRxFlowgraph.MODE_M17 and M17_AVAILABLE:
             with self._m17_lock:
                 fields = self._m17_last_fields
@@ -2054,6 +2118,43 @@ class MainWindow(QtWidgets.QMainWindow):
             slots = self.tb.dmr_decoder.status
             lines = [dmr_slot_line(s) for s in sorted(slots, key=lambda s: s["slot"])]
             self.dmr_status_label.setText("\n".join(lines) if lines else "No signal")
+
+    def _poll_dv(self):
+        with self._dmr_lock:
+            pending, self._dv_pending = self._dv_pending, []
+        for event in pending:
+            self.dv_log.appendPlainText(dmr_log_line(event))
+        mode = self.demod_combo.currentData()
+        decoder = self.tb.dv_decoders.get(mode) if mode != AdvancedRxFlowgraph.MODE_DMR else None
+        if decoder is not None:
+            lines = [dv_status_line(call) for call in decoder.status]
+            self.dv_status_label.setText("\n".join(lines) if lines else "No signal")
+        found = _DETECTABLE.get(self._dv_detected)
+        show = (found is not None and found[2] and found[0] != mode and self.tb.dv_detect is not None
+                and mode in AdvancedRxFlowgraph.DV_DETECT_MODES)
+        if show:
+            self.dv_hint_label.setText(f"The signal looks like {found[1]}.")
+        self.dv_hint_widget.setVisible(show)
+
+    def _on_dv_switch(self):
+        found = _DETECTABLE.get(self._dv_detected)
+        if found is not None:
+            self.demod_combo.setCurrentIndex(self.demod_combo.findData(found[0]))
+
+    def _on_dv_event(self, event):
+        """on_dstar_event and on_c4fm_event, called on the decoder's thread."""
+        with self._dmr_lock:
+            self._dv_pending.append(event)
+
+    def _on_dv_detected(self, mode):
+        """Called on the detector's thread; _poll_dv() reads it."""
+        self._dv_detected = mode
+
+    def _dv_kwargs(self):
+        """AdvancedRxFlowgraph's D-STAR, C4FM and detection callbacks. A new flowgraph starts without a guess."""
+        self._dv_detected = None
+        return {"on_dstar_event": self._on_dv_event, "on_c4fm_event": self._on_dv_event,
+                "on_dv_detected": self._on_dv_detected}
 
     def _on_filebroadcast_receive_toggled(self, checked):
         self._filebroadcast_receiving = checked
@@ -3088,13 +3189,14 @@ class MainWindow(QtWidgets.QMainWindow):
         is_rade_mode = mode == AdvancedRxFlowgraph.MODE_RADE
         is_m17_mode = mode == AdvancedRxFlowgraph.MODE_M17
         is_dmr_mode = mode == AdvancedRxFlowgraph.MODE_DMR
+        is_dv_mode = mode in (AdvancedRxFlowgraph.MODE_DSTAR, AdvancedRxFlowgraph.MODE_C4FM)
         self._autotune_cancel()  # leaving/re-entering RADE mode invalidates any in-flight run
         # No operator-adjustable demod width for RADE or M17 -- hide the
         # whole width control rather than leave it interactive-but-
         # meaningless, same "hide, don't just grey out" reasoning as the
         # RADE/M17 status rows.
         is_wfm_mode = mode == AdvancedRxFlowgraph.MODE_WFM
-        has_width = not (is_rade_mode or is_m17_mode or is_dmr_mode or is_wfm_mode)
+        has_width = not (is_rade_mode or is_m17_mode or is_dmr_mode or is_dv_mode or is_wfm_mode)
         self.width_slider.setVisible(has_width)
         self.width_label.setVisible(has_width)
         for w in self.wfm_widgets:
@@ -3104,6 +3206,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if not is_rade_mode:
             self.rade_status_label.setText("Not synced")
         self.dmr_row_widget.setVisible(is_dmr_mode)
+        self.dv_row_widget.setVisible(is_dv_mode)
+        self.dv_status_label.setText("No signal")
         if not is_dmr_mode:
             self.dmr_status_label.setText("No signal")
         self.m17_row_widget.setVisible(is_m17_mode)
@@ -3623,7 +3727,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
                 ssb_demod_width_hz=ssb_width, baseband_width_hz=baseband_width,
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
-                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event,
+                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event, **self._dv_kwargs(),
                 buffer_size=self.buffer_size_combo.currentData(),
                 **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
@@ -3681,7 +3785,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
                 ssb_demod_width_hz=ssb_width, baseband_width_hz=baseband_width,
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
-                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event,
+                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event, **self._dv_kwargs(),
                 buffer_size=new_buffer_size,
                 **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
@@ -3765,7 +3869,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
                 ssb_demod_width_hz=ssb_width, baseband_width_hz=baseband_width,
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
-                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event,
+                audio_device=self._audio_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event, **self._dv_kwargs(),
                 buffer_size=self.buffer_size_combo.currentData(),
                 **self._digimode_kwargs(new_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
@@ -3834,7 +3938,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
                 ssb_demod_width_hz=ssb_width, baseband_width_hz=baseband_width,
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
-                audio_device=new_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event,
+                audio_device=new_device, on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event, **self._dv_kwargs(),
                 buffer_size=self.buffer_size_combo.currentData(),
                 **self._digimode_kwargs(self.tb.active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),
@@ -4001,7 +4105,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 fm_demod_width_hz=fm_width, fm_deemphasis=self.fm_deemph_check.isChecked(),
                 ssb_demod_width_hz=ssb_width, baseband_width_hz=baseband_width,
                 device_type=device_cls.device_type, on_filebroadcast_frame=self._on_filebroadcast_frame,
-                on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event,
+                on_m17_fields=self._on_m17_fields, on_dmr_event=self._on_dmr_event, **self._dv_kwargs(),
                 audio_device=self._audio_device,
                 **self._digimode_kwargs(self._active_digimode), **self._wfm_kwargs(),
                 **self._current_gain_kwargs(device_cls),

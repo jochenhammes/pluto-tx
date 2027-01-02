@@ -94,5 +94,10 @@
   "decoder_own": "own",
   "tone": "Tone (Hz)",
   "afc_at": "AFC: listening at {hz} Hz",
-  "psk31_hint": "Tune: zoom the waterfall in and click the signal's line."
+  "psk31_hint": "Tune: zoom the waterfall in and click the signal's line.",
+  "dv_detected": "The signal looks like {mode}.",
+  "dv_switch": "Switch",
+  "dv_quiet": "No transmission.",
+  "dv_experimental": "Experimental: not yet tried with radios.",
+  "c4fm_not_decoded": "{kind}: speech is not decoded"
 }

@@ -84,6 +84,11 @@ export type DmrSlot = {
   slot: number; color_code: number; offset_hz: number; repeater: boolean;
   from?: number; to?: number; group?: boolean; encrypted?: boolean;
 };
+/** The call on a D-STAR or C4FM channel. */
+export type DvCall = {
+  mode: "dstar" | "c4fm"; offset_hz: number; from?: string; to?: string; text?: string; rpt1?: string; rpt2?: string;
+  via?: string; kind?: string; dgid?: number;
+};
 export type DmrEntry = { utc: number; at?: string; khz?: number; info: string; text: string; crc_ok?: boolean; lat?: number; lon?: number };
 
 // -- decoder results --------------------------------------------------------------------------------------------
