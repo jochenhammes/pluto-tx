@@ -57,6 +57,9 @@ class RxDevice(abc.ABC):
     # How far beside the wanted channel the flowgraph should tune this device and mix back digitally, for a receiver whose
     # own DC region spoils a narrowband signal on the centre frequency. 0: tune onto the channel.
     dc_avoid_offset_hz: float = 0.0
+    # How much of the spectrum around the tuned frequency carries signals, for a device whose sample rate is more than it
+    # receives (the ESP32-S3); None: all of it.
+    usable_bandwidth_hz: Optional[float] = None
     # What can be received, as demodulator or digimode names, or None for everything: a transceiver's audio can't carry ADS-B.
     supported_rx_modes: Optional[frozenset] = None
     # Upper bound for the waterfall's zoom slider -- FftProbe.MAX_ZOOM by

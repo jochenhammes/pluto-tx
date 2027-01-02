@@ -156,6 +156,7 @@ class EspdrDevice(TxDevice):
         self._clip_warned = False
         self._temperature_c = None
         self._mode = "fm"
+        self._limit_s = SESSION_LIMIT_S
 
     # ---- the board
     def _open_link(self):
@@ -199,6 +200,10 @@ class EspdrDevice(TxDevice):
             act.modulator.set_power(self._power_db)
 
     # ---- keying
+    def set_key_limit(self, seconds):
+        """The longest the carrier may stay on: the chip ends the session itself, whatever the host does."""
+        self._limit_s = max(1, min(int(seconds), SESSION_LIMIT_S))
+
     def select_mode(self, mode_name):
         self._mode = mode_name
 
@@ -236,7 +241,7 @@ class EspdrDevice(TxDevice):
             log.warning("the ESP32's PLL word cannot reach %.6f MHz here; the signal will be at %.6f MHz (%+.0f Hz). Change the frequency "
                         "by a few kHz or tune the receiver there", self.frequency_hz / 1e6, plan["center_hz"] / 1e6, plan["miss_hz"])
         thermal, _ = self._make_thermal(session, plan["center_hz"], UPDATE_RATE)
-        session.configure(plan["lo_hz"], UPDATE_RATE, drift_hz=SWITCH_ON_DRIFT_HZ, limit_s=SESSION_LIMIT_S)
+        session.configure(plan["lo_hz"], UPDATE_RATE, drift_hz=SWITCH_ON_DRIFT_HZ, limit_s=self._limit_s)
         session.begin(expect_word=txlink.lo_word(plan["lo_hz"]))
         modulator = polar.IqModulator(self.sample_rate_hz, UPDATE_RATE, power_db=self._power_db, static_hz=plan["static_hz"])
         streamer = txlink.Streamer(session, on_status=self._on_status)
@@ -258,7 +263,7 @@ class EspdrDevice(TxDevice):
             log.warning("no thermal model of this board (%s): the carrier drifts by some kHz in the first seconds, narrow modes such as "
                         "PSK31 will not decode", espdr_config.config_dir())
         shaper = iqengine.Shaper(self.sample_rate_hz, self._power_db, offset, gain, phase, dc, drift)
-        session.configure_iq(lo_hz, limit_s=SESSION_LIMIT_S)
+        session.configure_iq(lo_hz, limit_s=self._limit_s)
         session.begin_iq(expect_word=txlink.lo_word(lo_hz))
         streamer = txlink.Streamer(session, target_fill=iqengine.TARGET_FILL, on_status=self._on_status,
                                   max_buffered=IQ_QUEUE_RECORDS)

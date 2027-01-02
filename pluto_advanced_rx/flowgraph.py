@@ -1189,6 +1189,8 @@ class AdvancedRxFlowgraph(gr.top_block):
         reach = config.VIEW_REACH * self.sample_rate
         if self.wfm is not None:  # the wide channel has to stay inside what the device receives
             reach = min(reach, self.sample_rate / 2 - self.wfm.channel_width_hz / 2)
+        if self.device.usable_bandwidth_hz is not None:  # further out the channel would leave what the device receives
+            reach = min(reach, self.device.usable_bandwidth_hz * 0.4)
         return max(reach, self._default_lo_offset()) + margin
 
     def set_view_center(self, center_hz):
