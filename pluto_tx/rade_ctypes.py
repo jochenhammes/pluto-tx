@@ -96,6 +96,8 @@ def _load():
         lib.rade_freq_offset.argtypes = [ctypes.c_void_p]
         lib.rade_snrdB_3k_est.restype = ctypes.c_float
         lib.rade_snrdB_3k_est.argtypes = [ctypes.c_void_p]
+        lib.rade_mistune.restype = ctypes.c_int
+        lib.rade_mistune.argtypes = [ctypes.c_void_p]
     except AttributeError:
         return  # symbol missing -- unexpected build of librade.so
 
@@ -180,6 +182,10 @@ class RadeSession:
 
     def freq_offset(self) -> float:
         return float(_lib.rade_freq_offset(self._r))
+
+    def mistune(self) -> int:
+        """Without sync only: +1 if the signal sits 31..94Hz above the modem's range, -1 below it, else 0."""
+        return int(_lib.rade_mistune(self._r))
 
     def snr_db(self) -> float:
         return float(_lib.rade_snrdB_3k_est(self._r))

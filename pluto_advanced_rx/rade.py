@@ -16,6 +16,10 @@ What the V2 modem needs around it (all measured in software against rade_c 2.0):
 - A check of the sync. 125Hz (250, 375, ...) beside the signal the modem reports sync, with a good SNR, and decodes
   nonsense. Where the sync says the signal is, the spectrum has to show one, centred there; else it is not a lock and
   no audio comes out.
+- The modem's own tuning hint. Between 31 and 94Hz off it does not sync on purpose (it would do so a carrier off) and
+  says after 1.5s which way the signal lies. A step of one carrier spacing then brings it into range.
+- The last few Hz. The spectrum places the signal only to some 30Hz, and near the edge of its range the modem loses
+  sync again in the middle of an over. Half a second into a sync the shift is moved by what the modem itself measures.
 
 Exposes synced/freq_offset_hz/snr_db (synced only for a real lock), and for auto-tune users `locked` and `offset_hz`,
 where the locked signal is relative to the tuned frequency.
@@ -93,7 +97,11 @@ class BandFinder:
         band = np.convolve(power, np.ones(width) / width, mode="same")
         searched = np.flatnonzero(np.abs(self._freqs - SIGNAL_CENTER_HZ) <= self.SEARCH_HZ)
         peak = searched[np.argmax(band[searched])]
-        return self.center_near(float(self._freqs[peak]))
+        center = self.center_near(float(self._freqs[peak]))
+        # (the centre of mass may walk out of the range searched, to a carrier or a neighbour: that is not ours)
+        if center is None or abs(center - SIGNAL_CENTER_HZ) > self.SEARCH_HZ + 50:
+            return None
+        return center
 
     def center_near(self, hint_hz):
         """-> the middle of the signal found around hint_hz in the last block, or None if there is none there."""
@@ -123,6 +131,11 @@ class Tuner:
 
     RETUNE_HZ = 25.0     # the shift follows the spectrum only beyond this; the modem itself takes +-31
     DISAGREE_HZ = 70.0   # between the modem's offset and the spectrum's; the false syncs are 125 apart
+    FINE_HZ = 20.0       # a sync further off than this is not safe: on air it was lost mid-over at 26, held at 20
+    FINE_AFTER = 25      # calls in sync (0.5s) before the modem's frequency measurement is used
+    FINE_SETTLE = 150    # and this many more after a correction: the measurement lags behind the shift
+    TRUSTED_BLOCKS = 4   # for 2s after a sync the spectrum moves the shift only on a clearer disagreement
+    HINT_HZ = 62.5       # the modem's carrier spacing: takes its hint's range of 31..94Hz into the +-31 it can hold
 
     def __init__(self, auto_tune, rate=rade.RADE_MODEM_SAMPLE_RATE):
         self.auto_tune = auto_tune
@@ -130,6 +143,8 @@ class Tuner:
         self.band = BandFinder(rate)
         self.shift_hz = 0.0
         self._phase = 0.0
+        self._held = 0
+        self._trusted = 0
 
     def rotate(self, iq):
         """`iq` shifted up by shift_hz, with the phase running on from call to call."""
@@ -146,12 +161,41 @@ class Tuner:
         seen = self.band.center_near(claimed)
         return seen is not None and abs(seen - claimed) <= self.DISAGREE_HZ
 
+    def follow(self, locked, freq_offset_hz):
+        """To be called after every call of the modem. Moves the shift once a sync has been held for a while near the
+        edge of the modem's range. Only in steps: a shift that creeps costs the modem its sync again and again. Until
+        the modem has synced anew (or for a few seconds) its measurement is still the one from before the step."""
+        self._held = self._held + 1 if locked else 0
+        if self._held < self.FINE_AFTER or not self.auto_tune or abs(freq_offset_hz) <= self.FINE_HZ:
+            return
+        self.shift_hz -= freq_offset_hz
+        self._held = -self.FINE_SETTLE
+        self._trusted = self.TRUSTED_BLOCKS
+
+    def hint(self, mistune):
+        """`mistune` is the modem's: +1 signal too high, -1 too low. -> True if the shift changed, after which the modem
+        has to start anew (its evidence is from before the step)."""
+        if not mistune or not self.auto_tune or self.band.center_hz is None:  # nothing to be seen: nothing to follow
+            return False
+        self.shift_hz -= mistune * self.HINT_HZ
+        self._trusted = self.TRUSTED_BLOCKS
+        return True
+
     def update(self, iq, locked):
         """`iq` is the input before the shift. -> True if the shift changed, after which the modem has to start anew."""
-        if not self.band.feed(iq) or locked or not self.auto_tune or self.band.center_hz is None:
+        if not self.band.feed(iq):
+            return False
+        if locked:
+            self._trusted = self.TRUSTED_BLOCKS
+            return False
+        limit = self.RETUNE_HZ
+        if self._trusted:
+            self._trusted -= 1
+            limit = 2 * self.RETUNE_HZ
+        if not self.auto_tune or self.band.center_hz is None:
             return False
         wanted = SIGNAL_CENTER_HZ - self.band.center_hz
-        if abs(wanted - self.shift_hz) <= self.RETUNE_HZ:
+        if abs(wanted - self.shift_hz) <= limit:
             return False
         self.shift_hz = wanted
         return True
@@ -207,7 +251,8 @@ class RadeDecoder(gr.basic_block):
                 self.freq_offset_hz = offset - shift
                 self.offset_hz = offset - shift
                 self.snr_db = self._session.snr_db()
-            if self._tuner.update(raw, self.locked):
+            self._tuner.follow(self.synced, offset)
+            if self._tuner.update(raw, self.locked) or (not synced and self._tuner.hint(self._session.mistune())):
                 self._new_session()  # a receiver stuck in a false sync would not search again
 
             if features_out is not None and self.synced:
