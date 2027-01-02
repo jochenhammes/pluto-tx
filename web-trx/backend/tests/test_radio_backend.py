@@ -391,7 +391,7 @@ def test_rx_bands_match_the_rx_apps_demod_band_shading():
     assert bands["ssb"] == [300.0, 3300.0]             # USB above the carrier
     assert bands["lsb"] == [-3300.0, -300.0]           # mirrored below it
     assert bands["m17"] == [-5600.0, 5600.0]           # deviation + symbol rate
-    assert bands["rade"] == [750.0, 2200.0]
+    assert bands["rade"] == [1125.0, 1875.0]
     assert "ft8" not in bands                          # FT8 keeps its own audio-band marker
     assert bands["adsl"] == [-750_000.0, -350_000.0]   # both M-band channels, below the fixed LO
     assert set(bands) <= set(radio_backend.RX_DEMOD_MODES)

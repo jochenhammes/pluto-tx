@@ -112,6 +112,8 @@ _DETECTABLE = {"dmr": (AdvancedRxFlowgraph.MODE_DMR, "DMR", DMR_AVAILABLE),
                "m17": (AdvancedRxFlowgraph.MODE_M17, "M17", M17_AVAILABLE)}
 
 
+AUTOTUNE_RESULT_SHOWN_S = 5.0  # how long the end of an auto fine-tune run stays in the status label
+
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, uri, frequency_hz=config.DEFAULT_FREQUENCY, demod_mode=AdvancedRxFlowgraph.MODE_FM,
                  sample_rate=config.DEFAULT_RX_BANDWIDTH, gain_mode=config.DEFAULT_GAIN_MODE,
@@ -1181,6 +1183,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.autotune_button = QtWidgets.QPushButton("Auto Fine-Tune")
         self.autotune_button.clicked.connect(self._on_autotune_clicked)
         rade_row.addWidget(self.autotune_button)
+        self._autotune_result_until = 0.0  # until then the status label keeps showing how a run ended
         self._autotune_token = None  # set to a fresh object() while a run is in flight, checked by
         # every scheduled step so a stale QTimer callback (after cancel/disconnect/mode-change)
         # silently no-ops instead of touching a torn-down flowgraph.
@@ -2088,7 +2091,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.waterfall.push_fft_row(row)
             self._autolevel_feed(row)
         if (self.demod_combo.currentData() == AdvancedRxFlowgraph.MODE_RADE and RADE_AVAILABLE
-                and self._autotune_token is None):  # suppressed while an autotune run owns the status label
+                and self._autotune_token is None  # suppressed while an autotune run owns the status label
+                and time.monotonic() >= self._autotune_result_until):
             dec = self.tb.rade_decoder
             if dec.synced:
                 self.rade_status_label.setText(
@@ -3426,9 +3430,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _autotune_force_manual_gain(self, device_cls):
         """AGC devices reject direct gain writes while AGC is active, and a
-        live AGC adjustment mid-reception would fight RADE V1's total lack
-        of internal input-level compensation (confirmed in rade_api.h:
-        rade_rx_set_agc is V2-only) -- so force manual and leave it there."""
+        live AGC adjustment mid-reception would change the level under the
+        decoder's feet -- so force manual and leave it there."""
         if not device_cls.supports_agc_mode:
             return
         idx = self.gain_mode_combo.findData("manual")
@@ -3474,6 +3477,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._autotune_token = None
         self.autotune_button.setText("Auto Fine-Tune")
         self._autotune_set_controls_enabled(True)
+        self._autotune_result_until = time.monotonic() + AUTOTUNE_RESULT_SHOWN_S
         if success and self.tb is not None:
             dec = self.tb.rade_decoder
             self.rade_status_label.setText(
@@ -3493,6 +3497,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._autotune_token is not None:
             self._autotune_cancel()
             self.rade_status_label.setText("Auto fine-tune cancelled.")
+            self._autotune_result_until = time.monotonic() + AUTOTUNE_RESULT_SHOWN_S
             return
         if self.tb is None or self.demod_combo.currentData() != AdvancedRxFlowgraph.MODE_RADE:
             return
@@ -3513,7 +3518,7 @@ class MainWindow(QtWidgets.QMainWindow):
         zoom = max(self.zoom_slider.value(), config.RADE_AUTOTUNE_MIN_ZOOM)
         if zoom != self.zoom_slider.value():
             self.zoom_slider.setValue(zoom)
-        QtCore.QTimer.singleShot(int(config.RADE_AUTOTUNE_SETTLE_S * 1000),
+        QtCore.QTimer.singleShot(int(config.RADE_AUTOTUNE_AVERAGE_S * 1000),
                                   lambda: self._autotune_step_center_freq(token))
 
     def _autotune_step_center_freq(self, token):
@@ -3523,7 +3528,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._autotune_valid(token):
             return
         self.rade_status_label.setText("Auto fine-tune: centering frequency...")
-        row, _gen = self.tb.fft_probe.get_latest_row(-1)
+        # The mean of the recent rows: a single one of a signal this narrow can be off by hundreds of Hz.
+        rows, _gen = self.tb.fft_probe.get_rows_since(-1)
+        row = 10 * np.log10(np.mean(10 ** (np.asarray(rows) / 10), axis=0)) if rows else None
         if row is not None:
             tuned_hz = self.tb.nominal_freq_hz + self.tb.fine_offset_hz
             span_hz = self.tb.sample_rate / self.tb.fft_probe.zoom

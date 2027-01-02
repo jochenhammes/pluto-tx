@@ -209,7 +209,7 @@ for the whole process lifetime via `--digimode` at startup.
 |---|---|---|
 | `fm`, `ssb`, `lsb`, `baseband` | `--width-hz` | demod filter width |
 | `fm` | `--no-deemphasis` | turn off the 750 µs de-emphasis (on by default, like a real FM receiver) |
-| `rade` | `--auto-fine-tune` | requires `./install.sh rade`; RADE itself only finds a signal within ±50 Hz of `--freq`, with this option up to 350 Hz beside it (not for very weak signals) |
+| `rade` | `--no-auto-fine-tune` | requires `./install.sh rade` (RADE V2, not compatible with V1); a signal up to 600 Hz beside `--freq` is found and shifted into place digitally, this option turns that off (the modem itself only takes ±31 Hz) |
 | `m17` | -- | requires `./install.sh m17`; each decoded frame is emitted as an `m17_fields` event |
 | `dmr` | -- | receive only, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, everything else is emitted as `dmr_message` events; tune to within about 3 kHz |
 | `dstar` | -- | receive, experimental; requires `./install.sh digital`; speech goes to `--audio-out`, header (with the measured `offset_hz`), text and positions are emitted as `dstar_message` events; tune to within about 2 kHz |
