@@ -572,6 +572,15 @@ class GnuRadioBackend(SessionBackend):
             await asyncio.to_thread(st.tb.set_frequency, freq_hz)
         self._save_settings()
 
+    async def set_view_center(self, center_hz: float | None) -> tuple[float | None, float]:
+        tb = self.rx.tb
+        if tb is None:
+            return None, 0.0
+        center = await asyncio.to_thread(tb.set_view_center, center_hz)
+        if center is None or center_hz is None:
+            return None, 0.0
+        return center, tb.view_reach_hz()
+
     async def set_gain(self, direction: str, name: str, value: float) -> None:
         st = self._state(direction)
         if direction == "tx" and name.startswith("stage:"):
@@ -817,6 +826,13 @@ class GnuRadioBackend(SessionBackend):
         st["rate_hz"] = frame.sample_rate_hz
         self._last_mic_at = now
 
+    def _view_center_hz(self) -> float | None:
+        """The middle of the waterfall if it has been dragged aside, else None."""
+        tb = self.rx.tb
+        if getattr(tb, "view_shift_hz", None) is None:
+            return None
+        return tb.spectrum_center_hz() + tb.fft_probe.view_offset_hz
+
     def snapshot(self) -> dict:
         tx = _snapshot_direction(self.tx, self.keyed)
         tx["ft8_armed"] = self._ft8_armed()
@@ -826,7 +842,7 @@ class GnuRadioBackend(SessionBackend):
         return {
             "tx": tx,
             "rx": {**_snapshot_direction(self.rx, False), "rate_locked": self._pluto_rate_locked(),
-                   "paused": self._hd_on_air},
+                   "paused": self._hd_on_air, "view_center_hz": self._view_center_hz()},
         }
 
     async def shutdown(self) -> None:

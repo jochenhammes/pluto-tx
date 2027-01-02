@@ -86,31 +86,41 @@
     return out;
   });
 
-  // A finger dragging the spectrum or waterfall takes the frequency with it. The display moves at once; the
-  // radio gets the latest value every TUNE_EVERY_MS and the final one on release.
-  const TUNE_EVERY_MS = 80;
+  // Dragging the spectrum or waterfall moves what is shown, not the receiver: it stays on its frequency, which
+  // moves across the screen with everything else. The display moves at once; the server gets the latest centre
+  // every VIEW_EVERY_MS and the final one on release.
+  const VIEW_EVERY_MS = 80;
   let panFromHz = 0;
   let panToHz = 0;
   let panTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function panStart(): boolean {
-    if (!rx.connected || rx.fixedTune) return false;
-    panFromHz = rx.freqHz;
+  function panStart(centerHz: number): boolean {
+    if (!rx.connected || rx.fixedTune || rx.deviceType === "x6200") return false; // x6200: audio, no RF spectrum
+    panFromHz = centerHz;
     return true;
   }
   /** deltaHz: how far the centre should have moved since panStart(); returns how far it does. */
   function pan(deltaHz: number, done: boolean): number {
-    panToHz = Math.max(0, Math.round((panFromHz + deltaHz) / 100) * 100);
+    // as far as the receiver can stay on its frequency (the server says how far once the view has moved)
+    const reach = rx.viewReachHz || Infinity;
+    panToHz = Math.round(Math.max(rx.freqHz - reach, Math.min(rx.freqHz + reach, panFromHz + deltaHz)));
     const id = n;
     const send = (): void => {
       clearTimeout(panTimer);
       panTimer = undefined;
-      app.tuneRx(id, panToHz);
+      app.setViewCenter(id, panToHz);
     };
-    rx.freqHz = panToHz;
+    rx.viewCenterHz = panToHz;
     if (done) send();
-    else panTimer ??= setTimeout(send, TUNE_EVERY_MS);
+    else panTimer ??= setTimeout(send, VIEW_EVERY_MS);
     return panToHz - panFromHz;
+  }
+  $effect(() => waterfall?.settle(rx.viewCenterHz));
+
+  function viewBack(): void {
+    clearTimeout(panTimer);
+    panTimer = undefined;
+    app.setViewCenter(n, null);
   }
 
   function click(hz: number, tap?: { rows: SpectrumRow[]; radiusHz: number }): void {
@@ -156,6 +166,9 @@
     onClickFreq={click} onPanStart={panStart} onPan={pan}
     onAutoLevel={(floor, ceiling) => { display.floorDb = floor; display.ceilingDb = ceiling; }} />
   </div>
+  {#if rx.connected && rx.viewCenterHz !== null}
+    <button class="view-back" onclick={viewBack}>{$t("rx.view_back")}</button>
+  {/if}
   {#if !rx.connected}
     <div class="empty">
       <span class="dim">{$t("rx.not_connected_hint")}</span>
@@ -183,6 +196,12 @@
     flex: 1;
     min-height: 0;
     overflow: hidden;
+  }
+  .view-back {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    background: rgb(20 25 34 / 0.9);
   }
   .paused {
     position: absolute;

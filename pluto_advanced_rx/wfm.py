@@ -94,6 +94,11 @@ class WfmDecoder:
         self.pilot_gate_probe = blocks.probe_signal_f()
         self.if_probe = blocks.probe_signal_f()
 
+    def set_lo_offset(self, offset_hz):
+        """Moves the mixer of a chain built with an LO offset."""
+        self.lo_offset_hz = offset_hz
+        self.oscillator.set_frequency(-offset_hz)
+
     def build(self, tb, source):
         # --- IF: channel filter with a cheap integer decimation, then the exact rational step to 384 kS/s
         decimation = max(1, self.sample_rate // MAX_IF_RATE)
@@ -102,7 +107,8 @@ class WfmDecoder:
         channel = filter.fir_filter_ccf(decimation, taps)
         if self.lo_offset_hz:
             mixer = blocks.multiply_cc()
-            oscillator = analog.sig_source_c(self.sample_rate, analog.GR_COS_WAVE, -self.lo_offset_hz, 1.0)
+            oscillator = self.oscillator = analog.sig_source_c(
+                self.sample_rate, analog.GR_COS_WAVE, -self.lo_offset_hz, 1.0)
             tb.connect(source, (mixer, 0))
             tb.connect(oscillator, (mixer, 1))
             tb.connect(mixer, channel)

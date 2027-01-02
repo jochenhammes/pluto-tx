@@ -37,6 +37,10 @@ export class Receiver {
   features = $state.raw<Features>({});
   mode = $state("fm");
   freqHz = $state(145_500_000);
+  /** The middle of the waterfall while it is dragged aside, else null; and how far from freqHz it can go
+   * (0: not known yet). */
+  viewCenterHz = $state<number | null>(null);
+  viewReachHz = 0;
   /** RX parameters per mode, as last chosen or reported by the server. */
   params = $state<Record<string, Dict>>({
     fm: { deemphasis: true }, wfm: { stereo: true, deemphasis_us: 50 },
@@ -140,6 +144,7 @@ export class Receiver {
     if (s.device_type) this.deviceType = s.device_type;
     if (s.mode) this.mode = s.mode;
     this.freqHz = s.freq_hz;
+    this.viewCenterHz = s.view_center_hz ?? null;
     this.gains = { ...(s.gains ?? {}) };
     this.rateLocked = s.rate_locked ?? null;
     this.paused = s.paused ?? false;

@@ -112,6 +112,7 @@ class SimBackend(SessionBackend):
         self.rx = _DirectionState()
         self.keyed = False
         self._generation = 0
+        self._view_center_hz: float | None = None  # the waterfall dragged aside, see set_view_center()
         self._rng = np.random.default_rng(1)
         self._spectrum_task: asyncio.Task | None = None
         self._audio_task: asyncio.Task | None = None
@@ -253,6 +254,19 @@ class SimBackend(SessionBackend):
             self._freq_before_fixed = freq_hz  # disconnected: for the next non-ADS-L mode
             return
         self._state(direction).freq_hz = freq_hz
+        if direction == "rx":
+            self._view_center_hz = None
+
+    async def set_view_center(self, center_hz: float | None) -> tuple[float | None, float]:
+        if self.rx.connection is None or self.rx.mode in FIXED_TUNE_HZ:
+            return None, 0.0
+        if center_hz is not None:
+            center_hz = max(self.rx.freq_hz - DEFAULT_SPAN_HZ, min(self.rx.freq_hz + DEFAULT_SPAN_HZ, center_hz))
+        self._view_center_hz = center_hz
+        return center_hz, DEFAULT_SPAN_HZ if center_hz is not None else 0.0
+
+    def _spectrum_center_hz(self) -> float:
+        return self.rx.freq_hz if self._view_center_hz is None else self._view_center_hz
 
     async def set_gain(self, direction: str, name: str, value: float) -> None:
         self._state(direction).gains[name] = value
@@ -483,7 +497,7 @@ class SimBackend(SessionBackend):
         return {
             "tx": {**_snapshot_direction(self.tx, self.keyed), "ft8_armed": self._ft8_armed(),
                    "js8_armed": self._js8_armed()},
-            "rx": _snapshot_direction(self.rx, False),
+            "rx": {**_snapshot_direction(self.rx, False), "view_center_hz": self._view_center_hz},
         }
 
     async def shutdown(self) -> None:
@@ -1020,7 +1034,7 @@ class SimBackend(SessionBackend):
                 continue
             self._generation += 1
             await self._on_spectrum(SpectrumFrame(
-                row=self._synthetic_row(), center_hz=self.rx.freq_hz, span_hz=DEFAULT_SPAN_HZ,
+                row=self._synthetic_row(), center_hz=self._spectrum_center_hz(), span_hz=DEFAULT_SPAN_HZ,
                 generation=self._generation,
             ))
 
@@ -1057,12 +1071,13 @@ class SimBackend(SessionBackend):
         Only meant to give the waterfall widget something plausible-looking
         to render while developing against SimBackend."""
         row = -95.0 + self._rng.normal(0.0, 2.5, FFT_SIZE).astype(np.float32)
+        shift = int(round((self._spectrum_center_hz() - self.rx.freq_hz) / (DEFAULT_SPAN_HZ / FFT_SIZE)))
         for rel_bin, height in ((-600, 18.0), (-150, 10.0), (300, 14.0), (700, 8.0)):
-            idx = FFT_SIZE // 2 + rel_bin
+            idx = FFT_SIZE // 2 + rel_bin - shift
             if 0 <= idx < FFT_SIZE:
                 row[max(0, idx - 3):idx + 4] += height
         if self.keyed and self.tx.connection is not None:
-            offset_hz = self.tx.freq_hz - self.rx.freq_hz
+            offset_hz = self.tx.freq_hz - self._spectrum_center_hz()
             bin_width_hz = DEFAULT_SPAN_HZ / FFT_SIZE
             idx = int(FFT_SIZE // 2 + offset_hz / bin_width_hz)
             if 0 <= idx < FFT_SIZE:

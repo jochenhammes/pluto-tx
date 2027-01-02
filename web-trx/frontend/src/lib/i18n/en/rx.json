@@ -99,5 +99,6 @@
   "dv_switch": "Switch",
   "dv_quiet": "No transmission.",
   "dv_experimental": "Experimental: not yet tried with radios.",
-  "c4fm_not_decoded": "{kind}: speech is not decoded"
+  "c4fm_not_decoded": "{kind}: speech is not decoded",
+  "view_back": "Back to the frequency"
 }

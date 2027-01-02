@@ -64,6 +64,7 @@ export type DirSnapshot = {
   gains?: Record<string, number | string | boolean>; ft8_armed?: boolean; js8_armed?: boolean; keyed?: boolean;
   rate_locked?: number | null;
   paused?: boolean;
+  view_center_hz?: number | null;
 };
 
 export type Memory = {
